@@ -11,7 +11,7 @@ The nodes share an isolated experiment link. CloudLab supplies separate control 
 
 ## Profile and setup
 
-Import `profile.py` as a CloudLab profile. It defaults to Ubuntu 24.04 and Utah `c6525-25g` nodes with Mellanox ConnectX-5 NICs. Profile parameters also expose `c6620` with Intel E810 and `xl170` with Mellanox ConnectX-4.
+Import `profile.py` as a CloudLab profile. It defaults to Ubuntu 24.04 and Utah `c6525-25g` nodes with Mellanox ConnectX-5 NICs. Profile parameters also expose `c6620` with Intel E810-XXV, `d6515` with Broadcom BCM57414, and `xl170` with Mellanox ConnectX-4.
 
 At startup, `cloudlab/setup.sh` installs dependencies, builds both components and records system and NIC diagnostics. Check provisioning with:
 
@@ -34,7 +34,7 @@ export IFACE=$(ip -o -4 addr show | awk '$4 ~ /^10\.77\.0\./ {print $2; exit}')
 - `victim/ratelimit`: native-XDP GCRA limiter with shared or per-CPU values, common or per-CPU LRU policies, non-evicting controls and persistent target auditing.
 - `attacker/trafficgen`: raw IPv4 generator with ordinary and symmetric OR-XOR Toeplitz prediction, queue-targeted tuple search, matched random controls and JSON trial summaries.
 
-Both programs provide `--help` and Python regression tests. Their component READMEs contain build and trial commands.
+Both programs provide `--help` and Python regression tests.
 
 ## Automated trials
 
@@ -54,7 +54,9 @@ python3 scripts/run_trial.py \
     --plan
 ```
 
-Remove `--plan` to synchronize the remote revisions, prepare the NIC, run every experiment defined by the YAML file, capture evidence and verify each result locally from the frozen evidence. `scripts/run_trial.py` handles orchestration; the commands executed for each remote phase are kept in the named helpers under `scripts/remote/`. The controller derives blackhole routes from the generated source-key range automatically unless the value is explicitly configured. Start with `configs/cloudlab-mlx5-smoke.yaml` to validate the setup. `configs/cloudlab-mlx5-sweep.yaml` runs the full sweep over map modes, capacities and chaff strategies with repetitions. Each trial is archived under `results/<experiment-name>-<trial-id>/` on the controller with its summary, evidence, verification report, manifest, RSS configuration, diagnostics and logs. Sweep names use a compact format such as `lru-sweep_mode-percpu-local_entries-64_chaff-steered_r01-<trial-id>`.
+Remove `--plan` to synchronize the remote revisions, prepare the NIC, run every experiment defined by the YAML file, capture evidence and verify each result locally from the frozen evidence. `scripts/run_trial.py` handles orchestration; the commands executed for each remote phase are kept in the named helpers under `scripts/remote/`. Configurations with `network.expected_nic` validate the receiver's driver, model and link speed before changing NIC settings. The controller derives blackhole routes from the generated source-key range automatically unless the value is explicitly configured. Start with `configs/cloudlab-mlx5-smoke.yaml` to validate the setup. `configs/cloudlab-mlx5-sweep.yaml` runs the full sweep over map modes, capacities and chaff strategies with repetitions. Each trial is archived under `results/<experiment-name>-<trial-id>/` on the controller with its summary, evidence, verification report, manifest, RSS configuration, diagnostics and logs. Sweep names use a compact format such as `lru-sweep_mode-percpu-local_entries-64_chaff-steered_r01-<trial-id>`.
+
+The `configs/` directory also contains Intel E810-XXV and Broadcom BCM57414 smoke and sweep plans.
 
 ## Trial preparation
 

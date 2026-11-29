@@ -2,8 +2,11 @@
 
 import copy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import experiment_config
@@ -64,9 +67,39 @@ class ConfigurationTests(unittest.TestCase):
             root / "configs/cloudlab-mlx5-sweep.yaml")
         self.assertEqual(1, len(single))
         self.assertEqual(108, len(matrix))
+        self.assertEqual(108, len({trial["name"] for trial in matrix}))
         settings = single[0]["settings"]
         self.assertEqual(["10.100.0.0/16"], settings["network"]["blackhole_routes"])
         self.assertEqual(900, settings["traffic"]["deadline_ms"])
+
+    def test_proxmox_example_does_not_require_cloudlab_setup_marker(self):
+        root = Path(__file__).resolve().parents[1]
+        controller, trials = experiment_config.load_configuration(
+            root / "configs/proxmox-virtio-smoke.yaml")
+        self.assertEqual(1, len(trials))
+        self.assertFalse(controller["require_setup_ready"])
+
+    def test_config_version_must_be_an_integer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.yaml"
+            for version in (True, 1.0):
+                with self.subTest(version=version):
+                    document = {
+                        "version": version,
+                        "defaults": defaults(),
+                        "experiments": [{"name": "single"}],
+                    }
+                    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "configuration version must be 1"):
+                        experiment_config.load_configuration(path)
+
+    def test_drain_seconds_must_be_finite(self):
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                trial = defaults()
+                trial["verification"]["drain_seconds"] = value
+                with self.assertRaisesRegex(ValueError, "drain_seconds.*finite"):
+                    experiment_config.validate_trial(trial)
 
     def test_routes_and_deadline_are_derived(self):
         trial = defaults()
@@ -134,6 +167,25 @@ class ConfigurationTests(unittest.TestCase):
         trial = copy.deepcopy(defaults())
         trial["limiter"]["target_source"] = "10.77.0.3"
         with self.assertRaisesRegex(ValueError, "target_source"):
+            experiment_config.validate_trial(trial)
+
+    def test_expected_nic_requires_driver_model_and_link_speed(self):
+        trial = defaults()
+        trial["network"]["expected_nic"] = {
+            "driver": "ice",
+            "model": "E810-XXV",
+            "link_speed_mbps": 25000,
+        }
+        experiment_config.validate_trial(trial)
+
+        trial["network"]["expected_nic"]["link_speed_mbps"] = 0
+        with self.assertRaisesRegex(ValueError, "link_speed_mbps"):
+            experiment_config.validate_trial(trial)
+
+    def test_expected_nic_rejects_explicit_null(self):
+        trial = defaults()
+        trial["network"]["expected_nic"] = None
+        with self.assertRaisesRegex(ValueError, "network.expected_nic"):
             experiment_config.validate_trial(trial)
 
 

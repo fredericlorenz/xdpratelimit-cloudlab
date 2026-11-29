@@ -13,28 +13,66 @@ irq_enabled=$6
 irq_pattern=$7
 irq_cpus_csv=$8
 shift 8
+expected_driver=$1
+expected_model=$2
+expected_link_speed=$3
+shift 3
 blackhole_routes=("$@")
 
 mkdir -p "$trial_dir"
 iface=$(find_experiment_interface "$address")
 
-if [[ $stop_irqbalance == 1 ]] && \
-        systemctl list-unit-files irqbalance.service >/dev/null 2>&1; then
-    sudo systemctl stop irqbalance
+if [[ -n $expected_driver || -n $expected_model || -n $expected_link_speed ]]; then
+    if [[ -z $expected_driver || -z $expected_model ||
+            ! $expected_link_speed =~ ^[0-9]+$ ]]; then
+        echo "expected NIC driver, model and link speed must all be configured" >&2
+        exit 1
+    fi
+
+    driver_info=$(ethtool -i "$iface")
+    actual_driver=$(awk '$1 == "driver:" {print $2; exit}' <<< "$driver_info")
+    bus_info=$(awk '$1 == "bus-info:" {$1 = ""; sub(/^ /, ""); print; exit}' \
+        <<< "$driver_info")
+    if [[ $actual_driver != "$expected_driver" ]]; then
+        printf 'unexpected NIC driver on %s: expected %s, found %s\n' \
+            "$iface" "$expected_driver" "${actual_driver:-unknown}" >&2
+        exit 1
+    fi
+    if [[ -z $bus_info ]]; then
+        printf 'ethtool did not report PCI bus information for %s\n' "$iface" >&2
+        exit 1
+    fi
+
+    pci_info=$(lspci -Dnn -s "$bus_info")
+    if ! grep -Fqi -- "$expected_model" <<< "$pci_info"; then
+        printf 'unexpected NIC model on %s: expected %s; PCI reports: %s\n' \
+            "$iface" "$expected_model" "${pci_info:-unknown}" >&2
+        exit 1
+    fi
+
+    link_info=$(ethtool "$iface")
+    actual_link=$(awk -F': ' '$1 ~ /^[[:space:]]*Link detected$/ {print tolower($2); exit}' \
+        <<< "$link_info")
+    actual_speed=$(awk -F': ' '$1 ~ /^[[:space:]]*Speed$/ {
+        gsub(/[^0-9]/, "", $2)
+        print $2
+        exit
+    }' <<< "$link_info")
+    if [[ $actual_link != yes || $actual_speed != "$expected_link_speed" ]]; then
+        printf 'unexpected link on %s: expected up at %s Mb/s, found %s at %s Mb/s\n' \
+            "$iface" "$expected_link_speed" "${actual_link:-unknown}" \
+            "${actual_speed:-unknown}" >&2
+        exit 1
+    fi
+    printf 'NIC check passed: interface=%s driver=%s link=%s Mb/s\nPCI device: %s\n' \
+        "$iface" "$actual_driver" "$actual_speed" "$pci_info" |
+        tee "$trial_dir/victim-nic-check.txt"
 fi
-sudo ethtool -L "$iface" combined "$queue_count"
 
-if [[ $disable_rps == 1 ]]; then
-    for file in /sys/class/net/"$iface"/queues/rx-*/rps_cpus; do
-        test -e "$file" || continue
-        printf '0\n' | sudo tee "$file" >/dev/null
-    done
-fi
-
-for route in "${blackhole_routes[@]}"; do
-    sudo ip route replace blackhole "$route"
-done
-
+irq_cpus=()
+irq_numbers=()
+irq_patterns=()
+original_irq_affinities=()
 if [[ $irq_enabled == 1 ]]; then
     IFS=, read -r -a irq_cpus <<< "$irq_cpus_csv"
     device_path=$(readlink -f "/sys/class/net/$iface/device")
@@ -63,7 +101,6 @@ if [[ $irq_enabled == 1 ]]; then
     fi
 
     for queue in "${!irq_cpus[@]}"; do
-        cpu=${irq_cpus[$queue]}
         pattern=${irq_pattern//\{queue\}/$queue}
         irq_matches=()
         for irq in "${interface_irqs[@]}"; do
@@ -71,14 +108,163 @@ if [[ $irq_enabled == 1 ]]; then
             [[ $line == *"$pattern"* ]] && irq_matches+=("$irq")
         done
         if [[ ${#irq_matches[@]} -ne 1 ]]; then
-            printf 'expected one IRQ for queue %s pattern %s\n' "$queue" "$pattern" >&2
+            printf 'expected one IRQ for %s queue %s pattern %s; found %s on that interface\n' \
+                "$iface" "$queue" "$pattern" "${#irq_matches[@]}" >&2
             exit 1
         fi
 
         irq=${irq_matches[0]}
-        printf '%s\n' "$cpu" | sudo tee "/proc/irq/$irq/smp_affinity_list" >/dev/null
+        affinity_file=/proc/irq/"$irq"/smp_affinity_list
+        if [[ ! -r $affinity_file ]]; then
+            printf 'IRQ %s for %s queue %s has no readable affinity\n' \
+                "$irq" "$iface" "$queue" >&2
+            exit 1
+        fi
+        irq_numbers+=("$irq")
+        irq_patterns+=("$pattern")
+        original_irq_affinities+=("$(cat "$affinity_file")")
+    done
+fi
+
+channels=$(ethtool -l "$iface")
+original_combined=$(awk '
+    /Current hardware settings:/ {current = 1; next}
+    /Pre-set maximums:/ {current = 0}
+    current && $1 == "Combined:" {print $2; exit}
+' <<< "$channels")
+if [[ ! $original_combined =~ ^[0-9]+$ ]]; then
+    printf 'could not determine current combined channel count for %s\n' "$iface" >&2
+    exit 1
+fi
+
+original_rps_files=()
+original_rps_values=()
+for file in /sys/class/net/"$iface"/queues/rx-*/rps_cpus; do
+    [[ -e $file ]] || continue
+    original_rps_files+=("$file")
+    original_rps_values+=("$(cat "$file")")
+done
+
+original_routes=()
+for route in "${blackhole_routes[@]}"; do
+    original_routes+=("$(ip -o route show exact "$route")")
+done
+
+irqbalance_available=0
+irqbalance_was_active=0
+if systemctl list-unit-files irqbalance.service >/dev/null 2>&1; then
+    irqbalance_available=1
+    systemctl is-active --quiet irqbalance && irqbalance_was_active=1
+fi
+
+channels_changed=0
+rps_writes=0
+routes_replaced=0
+irq_writes=0
+irqbalance_changed=0
+
+rollback_on_error() {
+    local status=$?
+    if (( status == 0 )); then
+        return
+    fi
+
+    trap - EXIT
+    set +e
+    if (( channels_changed )); then
+        sudo ethtool -L "$iface" combined "$original_combined" ||
+            echo "rollback failed: restoring combined channels on $iface" >&2
+    fi
+    for ((index = 0; index < rps_writes; index++)); do
+        file=${original_rps_files[$index]}
+        printf '%s\n' "${original_rps_values[$index]}" |
+            sudo tee "$file" >/dev/null ||
+            echo "rollback failed: restoring $file" >&2
+    done
+    for ((index = 0; index < irq_writes; index++)); do
+        irq=${irq_numbers[$index]}
+        line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
+        if [[ -e $irq_dir/$irq && $line == *"${irq_patterns[$index]}"* ]]; then
+            printf '%s\n' "${original_irq_affinities[$index]}" |
+                sudo tee "/proc/irq/$irq/smp_affinity_list" >/dev/null ||
+                echo "rollback failed: restoring affinity for IRQ $irq" >&2
+        else
+            echo "rollback failed: IRQ $irq no longer matches its original queue on $iface" >&2
+        fi
+    done
+    for ((index = routes_replaced - 1; index >= 0; index--)); do
+        route=${blackhole_routes[$index]}
+        original_route=${original_routes[$index]}
+        if ! current_route=$(ip -o route show exact "$route"); then
+            echo "rollback failed: reading current route for $route" >&2
+            continue
+        fi
+        [[ $current_route != "$original_route" ]] || continue
+        if ! sudo ip route del blackhole "$route"; then
+            echo "rollback failed: removing replacement route for $route" >&2
+            continue
+        fi
+        if [[ -n $original_route ]]; then
+            while IFS= read -r route_line; do
+                read -r -a route_args <<< "$route_line"
+                sudo ip route replace "${route_args[@]}" ||
+                    echo "rollback failed: restoring route $route_line" >&2
+            done <<< "$original_route"
+        fi
+    done
+    if (( irqbalance_changed && irqbalance_available )); then
+        if (( irqbalance_was_active )); then
+            sudo systemctl start irqbalance ||
+                echo "rollback failed: restarting irqbalance" >&2
+        else
+            sudo systemctl stop irqbalance ||
+                echo "rollback failed: restoring irqbalance stopped state" >&2
+        fi
+    fi
+    exit "$status"
+}
+trap rollback_on_error EXIT
+
+if [[ $stop_irqbalance == 1 ]] && (( irqbalance_available )); then
+    irqbalance_changed=1
+    sudo systemctl stop irqbalance
+fi
+
+channels_changed=1
+sudo ethtool -L "$iface" combined "$queue_count"
+
+if [[ $disable_rps == 1 ]]; then
+    for file in "${original_rps_files[@]}"; do
+        rps_writes=$((rps_writes + 1))
+        printf '0\n' | sudo tee "$file" >/dev/null
+    done
+fi
+
+for route in "${blackhole_routes[@]}"; do
+    sudo ip route replace blackhole "$route"
+    routes_replaced=$((routes_replaced + 1))
+done
+
+if [[ $irq_enabled == 1 ]]; then
+    for queue in "${!irq_cpus[@]}"; do
+        irq=${irq_numbers[$queue]}
+        cpu=${irq_cpus[$queue]}
+        pattern=${irq_patterns[$queue]}
+        line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
+        if [[ ! -e $irq_dir/$irq || $line != *"$pattern"* ]]; then
+            printf 'IRQ %s no longer matches %s queue %s after channel setup\n' \
+                "$irq" "$iface" "$queue" >&2
+            exit 1
+        fi
+        irq_writes=$((irq_writes + 1))
+        printf '%s\n' "$cpu" |
+            sudo tee "/proc/irq/$irq/smp_affinity_list" >/dev/null
         effective=$(cat "/proc/irq/$irq/effective_affinity_list")
-        test "$effective" = "$cpu"
+        if [[ $effective != "$cpu" ]]; then
+            printf 'IRQ %s effective affinity is %s, expected %s\n' \
+                "$irq" "$effective" "$cpu" >&2
+            exit 1
+        fi
         printf 'queue=%s irq=%s cpu=%s effective=%s\n' \
             "$queue" "$irq" "$cpu" "$effective" >> "$trial_dir/irq-map.txt"
     done

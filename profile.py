@@ -19,7 +19,8 @@ context = portal.Context()
 
 HARDWARE_TYPES = [
     ("c6525-25g", "Utah c6525-25g: Mellanox ConnectX-5, 25 GbE"),
-    ("c6620", "Utah c6620: Intel E810, 25/100 GbE"),
+    ("c6620", "Utah c6620: Intel E810-XXV, 25 GbE"),
+    ("d6515", "Utah d6515: Broadcom BCM57414, 25 GbE"),
     ("xl170", "Utah xl170: Mellanox ConnectX-4, 10/25 GbE"),
 ]
 
@@ -29,7 +30,10 @@ context.defineParameter(
     portal.ParameterType.STRING,
     "c6525-25g",
     HARDWARE_TYPES,
-    longDescription="Select the NIC platform evaluated by the rate-limiter experiment.",
+    longDescription=(
+        "Select the receiver node type. Trial configs verify the experiment "
+        "interface's NIC model and negotiated link speed before setup."
+    ),
 )
 context.defineParameter(
     "attacker_hardware_type",
@@ -38,8 +42,8 @@ context.defineParameter(
     "c6525-25g",
     HARDWARE_TYPES,
     longDescription=(
-        "The attacker can normally remain on c6525-25g even when the victim uses c6620. "
-        "Select the same type as the victim when matching both hosts is required."
+        "Use c6525-25g as sender for E810-XXV or BCM57414 receive tests. "
+        "ConnectX-5 receive tests require c6525-25g for both nodes."
     ),
 )
 context.defineParameter(

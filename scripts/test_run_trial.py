@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_trial
@@ -77,6 +77,26 @@ class CommandTests(unittest.TestCase):
         )
         self.assertEqual(1, arguments[-2])
         self.assertEqual("", arguments[-1])
+
+    def test_prepare_command_passes_expected_nic(self):
+        settings = defaults()
+        settings["network"]["expected_nic"] = {
+            "driver": "ice",
+            "model": "E810-XXV",
+            "link_speed_mbps": 25000,
+        }
+        controller = SimpleNamespace(
+            settings={"remote_repository": "/local/repository"},
+            remote_command=Mock(),
+        )
+
+        run_trial.prepare_nodes(controller, settings, "/tmp/trial")
+
+        victim_command = controller.remote_command.call_args_list[0].args[1]
+        self.assertEqual(
+            ["ice", "E810-XXV", 25000],
+            victim_command[10:13],
+        )
 
 
 class HashTests(unittest.TestCase):

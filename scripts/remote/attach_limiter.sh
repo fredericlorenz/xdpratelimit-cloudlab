@@ -50,6 +50,7 @@ sudo ethtool -x "$iface" | \
     sudo ethtool -x "$iface"
     sudo ethtool -n "$iface" rx-flow-hash udp4
     sudo bpftool net show dev "$iface"
+    test ! -f "$trial_dir/victim-nic-check.txt" || cat "$trial_dir/victim-nic-check.txt"
     test ! -f "$trial_dir/irq-map.txt" || cat "$trial_dir/irq-map.txt"
     for file in /sys/class/net/"$iface"/queues/rx-*/rps_cpus; do
         test -e "$file" || continue

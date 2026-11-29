@@ -150,6 +150,7 @@ def prepare_nodes(controller, settings, remote_dir):
     repo = controller.settings["remote_repository"]
     network = settings["network"]
     affinity = network["irq_affinity"]
+    expected_nic = network.get("expected_nic", {})
     victim_command = [
         "bash", f"{repo}/scripts/remote/prepare_victim.sh",
         remote_dir,
@@ -160,6 +161,9 @@ def prepare_nodes(controller, settings, remote_dir):
         int(affinity["enabled"]),
         affinity["name_pattern"],
         ",".join(map(str, affinity["cpus"])),
+        expected_nic.get("driver", ""),
+        expected_nic.get("model", ""),
+        expected_nic.get("link_speed_mbps", ""),
         *network["blackhole_routes"],
     ]
     controller.remote_command("victim", victim_command, "prepare victim network")

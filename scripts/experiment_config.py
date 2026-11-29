@@ -3,6 +3,7 @@
 import copy
 import ipaddress
 import itertools
+import math
 import re
 
 import yaml
@@ -40,6 +41,7 @@ ALLOWED_SECTIONS = {
     "network": {
         "victim_experiment_ip", "attacker_experiment_ip", "queue_count",
         "stop_irqbalance", "disable_rps", "blackhole_routes", "irq_affinity",
+        "expected_nic",
     },
     "rss": {"input_transform", "apply_equal"},
     "limiter": {
@@ -54,8 +56,8 @@ ALLOWED_SECTIONS = {
     "verification": {"expect", "drain_seconds"},
     "cleanup": {"detach"},
 }
-DERIVED_OPTIONS = {
-    "network": {"blackhole_routes"},
+OPTIONAL_FIELDS = {
+    "network": {"blackhole_routes", "expected_nic"},
     "traffic": {"deadline_ms"},
 }
 
@@ -182,7 +184,7 @@ def validate_trial(trial):
         if unknown:
             fail(f"unknown {section} options: {', '.join(sorted(unknown))}")
 
-        missing_options = allowed - DERIVED_OPTIONS.get(section, set()) - set(values)
+        missing_options = allowed - OPTIONAL_FIELDS.get(section, set()) - set(values)
         if missing_options:
             fail(f"missing {section} options: {', '.join(sorted(missing_options))}")
 
@@ -205,6 +207,15 @@ def validate_trial(trial):
         fail("network.irq_affinity.cpus must contain one CPU per queue")
     for cpu in affinity["cpus"]:
         require_int(cpu, "network.irq_affinity CPU", 0)
+
+    if "expected_nic" in network:
+        expected_nic = require_mapping(network["expected_nic"], "network.expected_nic")
+        if set(expected_nic) != {"driver", "model", "link_speed_mbps"}:
+            fail("network.expected_nic requires driver, model and link_speed_mbps")
+        for key in ("driver", "model"):
+            require_string(expected_nic[key], f"network.expected_nic.{key}")
+        require_int(expected_nic["link_speed_mbps"],
+                    "network.expected_nic.link_speed_mbps", 1)
 
     rss = trial["rss"]
     if rss["input_transform"] not in TRANSFORMS:
@@ -262,9 +273,10 @@ def validate_trial(trial):
     verification = trial["verification"]
     if verification["expect"] not in EXPECTATIONS:
         fail(f"verification.expect must be one of {sorted(EXPECTATIONS)}")
-    if isinstance(verification["drain_seconds"], bool) or not isinstance(
-            verification["drain_seconds"], (int, float)) or verification["drain_seconds"] < 0:
-        fail("verification.drain_seconds must be a nonnegative number")
+    drain_seconds = verification["drain_seconds"]
+    if (isinstance(drain_seconds, bool) or not isinstance(drain_seconds, (int, float))
+            or not 0 <= drain_seconds < math.inf):
+        fail("verification.drain_seconds must be a finite nonnegative number")
     require_bool(trial["cleanup"]["detach"], "cleanup.detach")
 
     if limiter["key"] != "source" or traffic["key"] != "source":
@@ -332,7 +344,8 @@ def load_configuration(path):
         fail(f"could not read YAML configuration: {error}")
 
     document = require_mapping(document, "configuration")
-    if document.get("version") != 1:
+    version = document.get("version")
+    if type(version) is not int or version != 1:
         fail("configuration version must be 1")
     unknown = set(document) - {"version", "controller", "defaults", "experiments"}
     if unknown:

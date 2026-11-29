@@ -9,3 +9,5 @@ __pycache__/
 /victim/ratelimit/attack*.json
 /victim/ratelimit/evidence*.json
 /victim/ratelimit/verification*.json
+
+results/*
