@@ -19,7 +19,7 @@ context = portal.Context()
 
 HARDWARE_TYPES = [
     ("c6525-25g", "Utah c6525-25g: Mellanox ConnectX-5, 25 GbE"),
-    ("c6620", "Utah c6620: Intel E810-XXV, 25 GbE"),
+    ("c6620", "Utah c6620: Intel E810-C, 100 GbE"),
     ("d6515", "Utah d6515: Broadcom BCM57414, 25 GbE"),
     ("xl170", "Utah xl170: Mellanox ConnectX-4, 10/25 GbE"),
 ]
@@ -28,7 +28,7 @@ context.defineParameter(
     "victim_hardware_type",
     "Victim bare-metal node type",
     portal.ParameterType.STRING,
-    "c6620",
+    "d6515",
     HARDWARE_TYPES,
     longDescription=(
         "Select the receiver node type. Trial configs verify the experiment "
