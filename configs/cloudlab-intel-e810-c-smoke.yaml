@@ -3,12 +3,12 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/cloudlab-intel-e810-xxv
+  results_directory: results/cloudlab-intel-e810-c
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
   require_setup_ready: true
-  build: true
+  build: false
   run_tests: true
   continue_on_failure: false
   ssh_options:
@@ -26,11 +26,11 @@ defaults:
     disable_rps: true
     expected_nic:
       driver: ice
-      model: E810-XXV
-      link_speed_mbps: 25000
+      model: E810-C
+      link_speed_mbps: 100000
     irq_affinity:
       enabled: true
-      name_pattern: "TxRx-{queue}"
+      name_pattern: "ice-enp23s0f0np0-TxRx-{queue}"
       cpus: [0, 1, 2, 3]
   rss:
     input_transform: auto
