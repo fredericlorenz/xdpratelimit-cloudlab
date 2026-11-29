@@ -8,7 +8,7 @@ controller:
   require_clean: true
   require_same_commit: true
   require_setup_ready: true
-  build: true
+  build: false
   run_tests: true
   continue_on_failure: true
   ssh_options:
