@@ -105,7 +105,12 @@ if [[ $irq_enabled == 1 ]]; then
         irq_matches=()
         for irq in "${interface_irqs[@]}"; do
             line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
-            [[ $line == *"$pattern"* ]] && irq_matches+=("$irq")
+            if [[ $line == *"$pattern"* ]]; then
+                pattern_suffix=${line#*"$pattern"}
+                if [[ ! $pattern_suffix =~ ^[0-9] ]]; then
+                    irq_matches+=("$irq")
+                fi
+            fi
         done
         if [[ ${#irq_matches[@]} -ne 1 ]]; then
             printf 'expected one IRQ for %s queue %s pattern %s; found %s on that interface\n' \
