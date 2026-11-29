@@ -73,7 +73,6 @@ irq_cpus=()
 irq_numbers=()
 irq_patterns=()
 original_irq_affinities=()
-irq_ordered_fallback=0
 if [[ $irq_enabled == 1 ]]; then
     IFS=, read -r -a irq_cpus <<< "$irq_cpus_csv"
     device_path=$(readlink -f "/sys/class/net/$iface/device")
@@ -102,8 +101,7 @@ if [[ $irq_enabled == 1 ]]; then
     fi
 
     for queue in "${!irq_cpus[@]}"; do
-        pattern=${irq_pattern//\{interface\}/$iface}
-        pattern=${pattern//\{queue\}/$queue}
+        pattern=${irq_pattern//\{queue\}/$queue}
         irq_matches=()
         for irq in "${interface_irqs[@]}"; do
             line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
@@ -115,11 +113,6 @@ if [[ $irq_enabled == 1 ]]; then
             fi
         done
         if [[ ${#irq_matches[@]} -ne 1 ]]; then
-            if [[ $expected_driver == bnxt_en &&
-                    $irq_pattern == *"{interface}-TxRx-{queue}"* ]]; then
-                irq_ordered_fallback=1
-                break
-            fi
             printf 'expected one IRQ for %s queue %s pattern %s; found %s on that interface\n' \
                 "$iface" "$queue" "$pattern" "${#irq_matches[@]}" >&2
             exit 1
@@ -136,27 +129,6 @@ if [[ $irq_enabled == 1 ]]; then
         irq_patterns+=("$pattern")
         original_irq_affinities+=("$(cat "$affinity_file")")
     done
-
-    if (( irq_ordered_fallback )); then
-        irq_numbers=()
-        irq_patterns=()
-        original_irq_affinities=()
-        ordered_irqs=$(python3 "$script_dir/irq_mapping.py" \
-            "$iface" "$bus_info" "$queue_count" at-least "${interface_irqs[@]}")
-        mapfile -t ordered_irqs <<< "$ordered_irqs"
-        for queue in "${!irq_cpus[@]}"; do
-            irq=${ordered_irqs[$queue]}
-            affinity_file=/proc/irq/"$irq"/smp_affinity_list
-            if [[ ! -r $affinity_file ]]; then
-                printf 'IRQ %s for %s queue %s has no readable affinity\n' \
-                    "$irq" "$iface" "$queue" >&2
-                exit 1
-            fi
-            irq_numbers+=("$irq")
-            irq_patterns+=("$iface-TxRx-")
-            original_irq_affinities+=("$(cat "$affinity_file")")
-        done
-    fi
 fi
 
 channels=$(ethtool -l "$iface")
@@ -209,9 +181,6 @@ rollback_on_error() {
     for ((index = 0; index < irq_writes; index++)); do
         irq=${irq_numbers[$index]}
         line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
-        if (( irq_ordered_fallback )) && [[ ! -e $irq_dir/$irq ]]; then
-            continue
-        fi
         if [[ -e $irq_dir/$irq && $line == *"${irq_patterns[$index]}"* ]]; then
             printf '%s\n' "${original_irq_affinities[$index]}" |
                 sudo tee "/proc/irq/$irq/smp_affinity_list" >/dev/null ||
@@ -260,26 +229,6 @@ fi
 
 channels_changed=1
 sudo ethtool -L "$iface" combined "$queue_count"
-
-if (( irq_ordered_fallback )); then
-    mapfile -t interface_irqs < <(
-        for irq_path in "$irq_dir"/*; do
-            [[ -e $irq_path ]] && basename "$irq_path"
-        done | sort -n
-    )
-    ordered_irqs=$(python3 "$script_dir/irq_mapping.py" \
-        "$iface" "$bus_info" "$queue_count" exact "${interface_irqs[@]}")
-    mapfile -t ordered_irqs <<< "$ordered_irqs"
-    irq_numbers=()
-    irq_patterns=()
-    original_irq_affinities=()
-    for queue in "${!irq_cpus[@]}"; do
-        irq=${ordered_irqs[$queue]}
-        irq_numbers+=("$irq")
-        irq_patterns+=("$iface-TxRx-")
-        original_irq_affinities+=("$(cat "/proc/irq/$irq/smp_affinity_list")")
-    done
-fi
 
 if [[ $disable_rps == 1 ]]; then
     original_rps_files=()
