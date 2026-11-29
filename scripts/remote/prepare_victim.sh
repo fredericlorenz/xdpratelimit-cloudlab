@@ -137,14 +137,6 @@ if [[ ! $original_combined =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
-original_rps_files=()
-original_rps_values=()
-for file in /sys/class/net/"$iface"/queues/rx-*/rps_cpus; do
-    [[ -e $file ]] || continue
-    original_rps_files+=("$file")
-    original_rps_values+=("$(cat "$file")")
-done
-
 original_routes=()
 for route in "${blackhole_routes[@]}"; do
     original_routes+=("$(ip -o route show exact "$route")")
@@ -234,7 +226,16 @@ channels_changed=1
 sudo ethtool -L "$iface" combined "$queue_count"
 
 if [[ $disable_rps == 1 ]]; then
-    for file in "${original_rps_files[@]}"; do
+    original_rps_files=()
+    original_rps_values=()
+    for file in /sys/class/net/"$iface"/queues/rx-*/rps_cpus; do
+        [[ -e $file ]] || continue
+        original_rps_files+=("$file")
+        original_rps_values+=("$(cat "$file")")
+    done
+
+    for index in "${!original_rps_files[@]}"; do
+        file=${original_rps_files[$index]}
         rps_writes=$((rps_writes + 1))
         printf '0\n' | sudo tee "$file" >/dev/null
     done
