@@ -39,11 +39,11 @@ context.defineParameter(
     "attacker_hardware_type",
     "Attacker bare-metal node type",
     portal.ParameterType.STRING,
-    "c6525-25g",
+    "c6620",
     HARDWARE_TYPES,
     longDescription=(
-        "Use c6525-25g as sender for E810-XXV or BCM57414 receive tests. "
-        "ConnectX-5 receive tests require c6525-25g for both nodes."
+        "For ConnectX-5 receive tests, use c6620 as the sender. For E810-XXV "
+        "or BCM57414 receive tests, select c6525-25g as the sender."
     ),
 )
 context.defineParameter(
