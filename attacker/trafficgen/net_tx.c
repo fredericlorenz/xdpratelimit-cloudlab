@@ -22,6 +22,7 @@ struct tx_context {
 	int sock;
 	struct sockaddr_in dst;
 	uint64_t start_ns;
+	uint64_t next_send_ns;
 	uint64_t packet_index;
 	uint32_t rate_pps;
 };
@@ -146,17 +147,20 @@ static void close_tx_context(struct tx_context *tx) {
 		close(tx->sock);
 }
 
-static void wait_for_packet_slot(const struct tx_context *tx) {
+static void wait_for_packet_slot(struct tx_context *tx) {
 	uint64_t interval_ns;
-	uint64_t target_ns;
+	uint64_t now_ns;
 
 	if (tx->rate_pps == 0)
 		return;
 	interval_ns = 1000000000ULL / tx->rate_pps;
-	target_ns = tx->start_ns + tx->packet_index * interval_ns;
-	while (monotonic_ns() < target_ns) {
+	now_ns = monotonic_ns();
+	if (tx->next_send_ns < now_ns)
+		tx->next_send_ns = now_ns;
+	while (monotonic_ns() < tx->next_send_ns) {
 		// Busy-wait for sub-millisecond precision
 	}
+	tx->next_send_ns += interval_ns;
 }
 
 static ssize_t send_paced(struct tx_context *tx, const struct flow_tuple *tuples,
