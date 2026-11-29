@@ -24,6 +24,11 @@ FILES = [
     "scripts/remote/detach_limiter.sh",
     "scripts/remote/preflight.py",
 ]
+BINARY_FILES = {
+    "attacker/trafficgen/trafficgen",
+    "victim/ratelimit/ratelimit",
+    "victim/ratelimit/ratelimit.bpf.o",
+}
 
 
 def run(*arguments, cwd=None):
@@ -32,6 +37,13 @@ def run(*arguments, cwd=None):
 
 def output(*arguments):
     return subprocess.check_output(arguments, text=True).strip()
+
+
+def artifact_sha256(path, binary):
+    content = path.read_bytes()
+    if not binary:
+        content = content.replace(b"\r\n", b"\n")
+    return hashlib.sha256(content).hexdigest()
 
 
 def main():
@@ -68,7 +80,8 @@ def main():
     }
 
     for relative in FILES:
-        result["sha256"][relative] = hashlib.sha256((repo / relative).read_bytes()).hexdigest()
+        result["sha256"][relative] = artifact_sha256(
+            repo / relative, relative in BINARY_FILES)
     print(json.dumps(result))
 
 
