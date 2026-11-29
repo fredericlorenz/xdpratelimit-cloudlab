@@ -37,13 +37,39 @@ done
 
 if [[ $irq_enabled == 1 ]]; then
     IFS=, read -r -a irq_cpus <<< "$irq_cpus_csv"
+    device_path=$(readlink -f "/sys/class/net/$iface/device")
+    irq_dir=
+    search_path=$device_path
+    while [[ -n $search_path && $search_path != / ]]; do
+        if [[ -d $search_path/msi_irqs ]]; then
+            irq_dir=$search_path/msi_irqs
+            break
+        fi
+        search_path=$(dirname "$search_path")
+    done
+    if [[ -z $irq_dir ]]; then
+        printf 'no MSI IRQ directory in the device ancestry for %s (%s)\n' \
+            "$iface" "$device_path" >&2
+        exit 1
+    fi
+    mapfile -t interface_irqs < <(
+        for irq_path in "$irq_dir"/*; do
+            [[ -e $irq_path ]] && basename "$irq_path"
+        done | sort -n
+    )
+    if [[ ${#interface_irqs[@]} -eq 0 ]]; then
+        printf 'no MSI IRQs found for experiment interface %s\n' "$iface" >&2
+        exit 1
+    fi
+
     for queue in "${!irq_cpus[@]}"; do
         cpu=${irq_cpus[$queue]}
         pattern=${irq_pattern//\{queue\}/$queue}
-        mapfile -t irq_matches < <(
-            grep -F -- "$pattern" /proc/interrupts |
-                awk '{gsub(":", "", $1); print $1}'
-        )
+        irq_matches=()
+        for irq in "${interface_irqs[@]}"; do
+            line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
+            [[ $line == *"$pattern"* ]] && irq_matches+=("$irq")
+        done
         if [[ ${#irq_matches[@]} -ne 1 ]]; then
             printf 'expected one IRQ for queue %s pattern %s\n' "$queue" "$pattern" >&2
             exit 1
