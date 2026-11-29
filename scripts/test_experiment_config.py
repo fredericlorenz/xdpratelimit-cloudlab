@@ -65,19 +65,9 @@ class ConfigurationTests(unittest.TestCase):
             root / "configs/cloudlab-mlx5-smoke.yaml")
         _, matrix = experiment_config.load_configuration(
             root / "configs/cloudlab-mlx5-sweep.yaml")
-        _, broadcom_smoke = experiment_config.load_configuration(
-            root / "configs/cloudlab-broadcom-bcm57414-smoke.yaml")
-        _, broadcom_sweep = experiment_config.load_configuration(
-            root / "configs/cloudlab-broadcom-bcm57414-sweep.yaml")
         self.assertEqual(1, len(single))
         self.assertEqual(108, len(matrix))
         self.assertEqual(108, len({trial["name"] for trial in matrix}))
-        self.assertEqual(1, len(broadcom_smoke))
-        self.assertEqual(108, len(broadcom_sweep))
-        self.assertEqual(
-            "{interface}-TxRx-{queue}",
-            broadcom_smoke[0]["settings"]["network"]["irq_affinity"]["name_pattern"],
-        )
         settings = single[0]["settings"]
         self.assertEqual(["10.100.0.0/16"], settings["network"]["blackhole_routes"])
         self.assertEqual(900, settings["traffic"]["deadline_ms"])

@@ -30,7 +30,7 @@ defaults:
       link_speed_mbps: 25000
     irq_affinity:
       enabled: true
-      name_pattern: "{interface}-TxRx-{queue}"
+      name_pattern: "bnxt_en-{queue}"
       cpus: [0, 1, 2, 3]
   rss:
     input_transform: auto
