@@ -43,7 +43,7 @@ context.defineParameter(
     HARDWARE_TYPES,
     longDescription=(
         "Use c6525-25g as the sender for Intel or Broadcom receiver tests. "
-        "For ConnectX-5 receive tests, use c6620 as the sender."
+        "For ConnectX-5 receive tests, select c6525-25g for both nodes."
     ),
 )
 context.defineParameter(
