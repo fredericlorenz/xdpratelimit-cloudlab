@@ -28,7 +28,7 @@ context.defineParameter(
     "victim_hardware_type",
     "Victim bare-metal node type",
     portal.ParameterType.STRING,
-    "c6525-25g",
+    "c6620",
     HARDWARE_TYPES,
     longDescription=(
         "Select the receiver node type. Trial configs verify the experiment "
@@ -39,11 +39,11 @@ context.defineParameter(
     "attacker_hardware_type",
     "Attacker bare-metal node type",
     portal.ParameterType.STRING,
-    "c6620",
+    "c6525-25g",
     HARDWARE_TYPES,
     longDescription=(
-        "For ConnectX-5 receive tests, use c6620 as the sender. For E810-XXV "
-        "or BCM57414 receive tests, select c6525-25g as the sender."
+        "Use c6525-25g as the sender for Intel or Broadcom receiver tests. "
+        "For ConnectX-5 receive tests, use c6620 as the sender."
     ),
 )
 context.defineParameter(
