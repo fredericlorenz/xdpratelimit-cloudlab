@@ -101,6 +101,19 @@ class ConfigurationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "drain_seconds.*finite"):
                     experiment_config.validate_trial(trial)
 
+    def test_ordinal_irq_matching_does_not_require_queue_placeholder(self):
+        trial = defaults()
+        affinity = trial["network"]["irq_affinity"]
+        affinity["match_mode"] = "ordinal"
+        affinity["name_pattern"] = "TxRx-"
+        experiment_config.validate_trial(trial)
+
+    def test_name_irq_matching_requires_queue_placeholder(self):
+        trial = defaults()
+        trial["network"]["irq_affinity"]["name_pattern"] = "TxRx-"
+        with self.assertRaisesRegex(ValueError, "must contain.*queue"):
+            experiment_config.validate_trial(trial)
+
     def test_routes_and_deadline_are_derived(self):
         trial = defaults()
         del trial["network"]["blackhole_routes"]

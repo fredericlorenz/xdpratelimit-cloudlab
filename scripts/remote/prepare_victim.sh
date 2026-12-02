@@ -10,9 +10,10 @@ queue_count=$3
 stop_irqbalance=$4
 disable_rps=$5
 irq_enabled=$6
-irq_pattern=$7
-irq_cpus_csv=$8
-shift 8
+irq_match_mode=$7
+irq_pattern=$8
+irq_cpus_csv=$9
+shift 9
 expected_driver=$1
 expected_model=$2
 expected_link_speed=$3
@@ -75,6 +76,10 @@ irq_patterns=()
 original_irq_affinities=()
 if [[ $irq_enabled == 1 ]]; then
     IFS=, read -r -a irq_cpus <<< "$irq_cpus_csv"
+    if [[ $irq_match_mode != name && $irq_match_mode != ordinal ]]; then
+        printf 'unsupported IRQ match mode: %s\n' "$irq_match_mode" >&2
+        exit 1
+    fi
     device_path=$(readlink -f "/sys/class/net/$iface/device")
     irq_dir=
     search_path=$device_path
@@ -100,18 +105,37 @@ if [[ $irq_enabled == 1 ]]; then
         exit 1
     fi
 
-    for queue in "${!irq_cpus[@]}"; do
-        pattern=${irq_pattern//\{queue\}/$queue}
-        irq_matches=()
+    ordinal_matches=()
+    if [[ $irq_match_mode == ordinal ]]; then
         for irq in "${interface_irqs[@]}"; do
             line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
-            if [[ $line == *"$pattern"* ]]; then
-                pattern_suffix=${line#*"$pattern"}
-                if [[ ! $pattern_suffix =~ ^[0-9] ]]; then
-                    irq_matches+=("$irq")
-                fi
-            fi
+            [[ $line == *"$irq_pattern"* ]] && ordinal_matches+=("$irq")
         done
+        if [[ ${#ordinal_matches[@]} -lt ${#irq_cpus[@]} ]]; then
+            printf 'expected at least %s ordered IRQs for %s pattern %s; found %s\n' \
+                "${#irq_cpus[@]}" "$iface" "$irq_pattern" \
+                "${#ordinal_matches[@]}" >&2
+            exit 1
+        fi
+    fi
+
+    for queue in "${!irq_cpus[@]}"; do
+        if [[ $irq_match_mode == ordinal ]]; then
+            pattern=$irq_pattern
+            irq_matches=("${ordinal_matches[$queue]}")
+        else
+            pattern=${irq_pattern//\{queue\}/$queue}
+            irq_matches=()
+            for irq in "${interface_irqs[@]}"; do
+                line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
+                if [[ $line == *"$pattern"* ]]; then
+                    pattern_suffix=${line#*"$pattern"}
+                    if [[ ! $pattern_suffix =~ ^[0-9] ]]; then
+                        irq_matches+=("$irq")
+                    fi
+                fi
+            done
+        fi
         if [[ ${#irq_matches[@]} -ne 1 ]]; then
             printf 'expected one IRQ for %s queue %s pattern %s; found %s on that interface\n' \
                 "$iface" "$queue" "$pattern" "${#irq_matches[@]}" >&2
@@ -229,6 +253,31 @@ fi
 
 channels_changed=1
 sudo ethtool -L "$iface" combined "$queue_count"
+
+if [[ $irq_enabled == 1 && $irq_match_mode == ordinal ]]; then
+    current_ordinal_irqs=()
+    while IFS= read -r irq; do
+        line=$(awk -v irq="$irq" '$1 == irq ":" {print; exit}' /proc/interrupts)
+        [[ $line == *"$irq_pattern"* ]] && current_ordinal_irqs+=("$irq")
+    done < <(
+        for irq_path in "$irq_dir"/*; do
+            [[ -e $irq_path ]] && basename "$irq_path"
+        done | sort -n
+    )
+    if [[ ${#current_ordinal_irqs[@]} -ne ${#irq_cpus[@]} ]]; then
+        printf 'expected %s ordered IRQs for %s after channel setup; found %s\n' \
+            "${#irq_cpus[@]}" "$iface" "${#current_ordinal_irqs[@]}" >&2
+        exit 1
+    fi
+    for queue in "${!irq_cpus[@]}"; do
+        if [[ ${current_ordinal_irqs[$queue]} != "${irq_numbers[$queue]}" ]]; then
+            printf 'ordered IRQ for %s queue %s changed from %s to %s during channel setup\n' \
+                "$iface" "$queue" "${irq_numbers[$queue]}" \
+                "${current_ordinal_irqs[$queue]}" >&2
+            exit 1
+        fi
+    done
+fi
 
 if [[ $disable_rps == 1 ]]; then
     original_rps_files=()

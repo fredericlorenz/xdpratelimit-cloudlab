@@ -17,6 +17,7 @@ TRANSFORMS = {"auto", "none", "symmetric-or-xor"}
 KEY_MODES = {"source", "flow"}
 PROTOCOLS = {"udp", "tcp"}
 CHAFF_MODES = {"steered", "random"}
+IRQ_MATCH_MODES = {"name", "ordinal"}
 MATRIX_NAME_KEYS = {
     "limiter.map_mode": "mode",
     "limiter.entries": "entries",
@@ -195,12 +196,20 @@ def validate_trial(trial):
     require_bool(network["stop_irqbalance"], "network.stop_irqbalance")
     require_bool(network["disable_rps"], "network.disable_rps")
     affinity = require_mapping(network["irq_affinity"], "network.irq_affinity")
-    if set(affinity) != {"enabled", "name_pattern", "cpus"}:
-        fail("network.irq_affinity requires enabled, name_pattern and cpus")
+    required_affinity = {"enabled", "name_pattern", "cpus"}
+    allowed_affinity = required_affinity | {"match_mode"}
+    if not required_affinity <= set(affinity) or set(affinity) - allowed_affinity:
+        fail("network.irq_affinity requires enabled, name_pattern and cpus; "
+             "match_mode is optional")
     require_bool(affinity["enabled"], "network.irq_affinity.enabled")
     require_string(affinity["name_pattern"], "network.irq_affinity.name_pattern")
-    if "{queue}" not in affinity["name_pattern"]:
+    match_mode = affinity.get("match_mode", "name")
+    if match_mode not in IRQ_MATCH_MODES:
+        fail(f"network.irq_affinity.match_mode must be one of {sorted(IRQ_MATCH_MODES)}")
+    if match_mode == "name" and "{queue}" not in affinity["name_pattern"]:
         fail("network.irq_affinity.name_pattern must contain {queue}")
+    if match_mode == "ordinal" and "{queue}" in affinity["name_pattern"]:
+        fail("network.irq_affinity.name_pattern must not contain {queue} in ordinal mode")
     if not isinstance(affinity["cpus"], list):
         fail("network.irq_affinity.cpus must be a list")
     if affinity["enabled"] and len(affinity["cpus"]) != network["queue_count"]:

@@ -64,6 +64,9 @@ Before collecting results:
 
 1. Configure the intended RX queue count and RSS indirection table, then record `ethtool -i`, `-l`, `-x` and the UDP/IPv4 hash fields.
 2. Stop `irqbalance`, pin each tested RX queue IRQ to a known CPU and disable RPS on those queues.
+   IRQs are normally matched by a queue-specific `name_pattern`. For drivers
+   such as `bnxt_en` that expose identical truncated IRQ names, set
+   `match_mode: ordinal` to map the matching MSI-X vectors in numeric order.
 3. Prevent victim replies to the generated source ranges from following another route:
 
 ```sh

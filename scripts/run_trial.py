@@ -159,6 +159,7 @@ def prepare_nodes(controller, settings, remote_dir):
         int(network["stop_irqbalance"]),
         int(network["disable_rps"]),
         int(affinity["enabled"]),
+        affinity.get("match_mode", "name"),
         affinity["name_pattern"],
         ",".join(map(str, affinity["cpus"])),
         expected_nic.get("driver", ""),
