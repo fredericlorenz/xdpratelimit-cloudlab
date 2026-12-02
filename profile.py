@@ -64,6 +64,8 @@ victim = request.RawPC("victim")
 victim.hardware_type = params.victim_hardware_type
 victim.disk_image = params.disk_image
 victim_iface = victim.addInterface("experiment")
+if params.victim_hardware_type == "d6515":
+    victim_iface.component_id = "eth3"
 victim_iface.addAddress(pg.IPv4Address("10.77.0.1", "255.255.255.0"))
 victim.addService(pg.Execute(
     shell="bash",
