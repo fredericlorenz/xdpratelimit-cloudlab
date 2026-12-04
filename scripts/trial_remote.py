@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""SSH transport and remote setup shared by experiment controllers."""
+
+import hashlib
+import json
+import shlex
+import subprocess
+from pathlib import Path
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+REMOTE_HELPERS = [
+    "scripts/trial_remote.py",
+    "scripts/remote/common.sh",
+    "scripts/remote/prepare_victim.sh",
+    "scripts/remote/prepare_attacker.sh",
+    "scripts/remote/attach_limiter.sh",
+    "scripts/remote/run_traffic.sh",
+    "scripts/remote/capture_evidence.py",
+    "scripts/remote/capture_evidence.sh",
+    "scripts/remote/detach_limiter.sh",
+    "scripts/remote/preflight.py",
+]
+
+
+class TrialError(RuntimeError):
+    pass
+
+
+def shell_join(arguments):
+    return " ".join(shlex.quote(str(argument)) for argument in arguments)
+
+
+def text_sha256(path):
+    content = path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(content).hexdigest()
+
+
+class RemoteController:
+    def __init__(self, victim, attacker, settings, log_path):
+        self.hosts = {"victim": victim, "attacker": attacker}
+        self.settings = settings
+        self.log_path = log_path
+
+    def log(self, text):
+        with self.log_path.open("a", encoding="utf-8") as output:
+            output.write(text)
+            if not text.endswith("\n"):
+                output.write("\n")
+
+    def local(self, command, label, *, check=True, timeout=None):
+        self.log(f"\n## {label}\n$ {shell_join(command)}")
+        result = subprocess.run(command, check=False, text=True, capture_output=True,
+                                timeout=timeout or self.settings["command_timeout_seconds"])
+        self.log(result.stdout)
+        self.log(result.stderr)
+        if check and result.returncode:
+            raise TrialError(f"{label} failed with exit status {result.returncode}: "
+                             f"{result.stderr.strip()[-500:]}")
+        return result
+
+    def remote(self, role, script, label, *, check=True, timeout=None):
+        command = ["ssh", *self.settings["ssh_options"], self.hosts[role], "bash", "-se"]
+        self.log(f"\n## {label} on {role} ({self.hosts[role]})\n{script.rstrip()}")
+        payload = ("set -euo pipefail\n" + script).encode("utf-8")
+        completed = subprocess.run(
+            command,
+            check=False,
+            input=payload,
+            capture_output=True,
+            timeout=timeout or self.settings["command_timeout_seconds"],
+        )
+        result = subprocess.CompletedProcess(
+            completed.args,
+            completed.returncode,
+            completed.stdout.decode("utf-8", errors="replace"),
+            completed.stderr.decode("utf-8", errors="replace"),
+        )
+        self.log(result.stdout)
+        self.log(result.stderr)
+        if check and result.returncode:
+            raise TrialError(f"{label} on {role} failed with exit status "
+                             f"{result.returncode}: {result.stderr.strip()[-500:]}")
+        return result
+
+    def remote_command(self, role, arguments, label, *, check=True, timeout=None):
+        return self.remote(role, shell_join(arguments) + "\n", label,
+                           check=check, timeout=timeout)
+
+    def download(self, role, remote_path, local_path, label):
+        command = ["scp", *self.settings["ssh_options"],
+                   f"{self.hosts[role]}:{remote_path}", str(local_path)]
+        return self.local(command, label)
+
+    def upload(self, role, local_path, remote_path, label):
+        command = ["scp", *self.settings["ssh_options"], str(local_path),
+                   f"{self.hosts[role]}:{remote_path}"]
+        return self.local(command, label)
+
+
+def remote_preflight(controller, role):
+    repo = controller.settings["remote_repository"]
+    command = [
+        "python3", f"{repo}/scripts/remote/preflight.py", "--repository", repo,
+    ]
+    for option, enabled in (
+        ("--require-setup-ready", controller.settings["require_setup_ready"]),
+        ("--build", controller.settings["build"]),
+        ("--run-tests", controller.settings["run_tests"]),
+    ):
+        if enabled:
+            command.append(option)
+
+    result = controller.remote_command(role, command, "preflight")
+    try:
+        return json.loads(result.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError) as error:
+        raise TrialError(f"could not parse {role} preflight output: {error}") from error
+
+
+def verify_remote_sync(controller):
+    victim = remote_preflight(controller, "victim")
+    attacker = remote_preflight(controller, "attacker")
+
+    if controller.settings["require_clean"] and (victim["dirty"] or attacker["dirty"]):
+        raise TrialError("remote repository has tracked modifications")
+    if controller.settings["require_same_commit"] and victim["commit"] != attacker["commit"]:
+        raise TrialError("victim and attacker repository commits differ")
+    if victim["sha256"] != attacker["sha256"]:
+        raise TrialError("victim and attacker binaries/scripts differ")
+
+    local_files = ["victim/ratelimit/verify_attack.py", *REMOTE_HELPERS]
+    for relative in local_files:
+        local_hash = text_sha256(REPOSITORY_ROOT / relative)
+        if victim["sha256"].get(relative) != local_hash:
+            raise TrialError(f"controller and remote implementation differ: {relative}")
+
+    return victim["commit"], victim["sha256"], victim["possible_cpus"]
+
+
+def prepare_nodes(controller, settings, remote_dir):
+    repo = controller.settings["remote_repository"]
+    network = settings["network"]
+    affinity = network["irq_affinity"]
+    expected_nic = network.get("expected_nic", {})
+    victim_command = [
+        "bash", f"{repo}/scripts/remote/prepare_victim.sh",
+        remote_dir,
+        network["victim_experiment_ip"],
+        network["queue_count"],
+        int(network["stop_irqbalance"]),
+        int(network["disable_rps"]),
+        int(affinity["enabled"]),
+        affinity.get("match_mode", "name"),
+        affinity["name_pattern"],
+        ",".join(map(str, affinity["cpus"])),
+        expected_nic.get("driver", ""),
+        expected_nic.get("model", ""),
+        expected_nic.get("link_speed_mbps", ""),
+        *network["blackhole_routes"],
+    ]
+    controller.remote_command("victim", victim_command, "prepare victim network")
+
+    attacker_command = [
+        "bash", f"{repo}/scripts/remote/prepare_attacker.sh",
+        remote_dir,
+        network["attacker_experiment_ip"],
+        network["victim_experiment_ip"],
+    ]
+    controller.remote_command("attacker", attacker_command, "prepare attacker network")
+
+
+def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
+    repo = controller.settings["remote_repository"]
+    network = settings["network"]
+    limiter = settings["limiter"]
+    rss = settings["rss"]
+    command = [
+        "bash", f"{repo}/scripts/remote/attach_limiter.sh",
+        repo,
+        remote_dir,
+        network["victim_experiment_ip"],
+        network["queue_count"],
+        limiter["rate_pps"],
+        limiter["burst"],
+        max_entries,
+        limiter["key"],
+        limiter["map_mode"],
+        limiter["target_source"],
+        trial_id,
+        rss["input_transform"],
+        int(rss["apply_equal"]),
+    ]
+    controller.remote_command("victim", command, "attach limiter and export RSS")
+
+
+def capture_evidence(controller, settings, remote_dir):
+    repo = controller.settings["remote_repository"]
+    victim_ip = settings["network"]["victim_experiment_ip"]
+    drain = settings["verification"]["drain_seconds"]
+    command = [
+        "bash", f"{repo}/scripts/remote/capture_evidence.sh",
+        repo, victim_ip, remote_dir, drain,
+    ]
+    controller.remote_command("victim", command, "capture victim evidence")
+
+
+def detach(controller, settings):
+    repo = controller.settings["remote_repository"]
+    victim_ip = settings["network"]["victim_experiment_ip"]
+    command = [
+        "bash", f"{repo}/scripts/remote/detach_limiter.sh", repo, victim_ip,
+    ]
+    controller.remote_command("victim", command, "detach limiter", check=False)
+
+
+def cleanup_remote_trial(controller, remote_dir):
+    root = controller.settings["remote_trial_root"].rstrip("/")
+    root_name = root[len("/tmp/"):] if root.startswith("/tmp/") else ""
+    if (not root_name or not root_name[0].isalnum() or "/" in root_name or
+            any(not (character.isalnum() or character in "._-")
+                for character in root_name)):
+        raise TrialError(f"refusing to use unsafe remote trial root: {root}")
+    prefix = root + "/"
+    if not remote_dir.startswith(prefix) or not remote_dir[len(prefix):].isdigit():
+        raise TrialError(f"refusing to remove unexpected remote trial path: {remote_dir}")
+    for role in ("victim", "attacker"):
+        try:
+            controller.remote_command(
+                role, ["rm", "-rf", "--", remote_dir],
+                "remove completed trial files", check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            controller.log(f"remote cleanup failed on {role}: {error}")
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
