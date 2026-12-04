@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Load and validate no-key experiment definitions."""
+
+import copy
+import ipaddress
+import re
+
+import yaml
+
+from experiment_config import (IRQ_MATCH_MODES, LOCAL_LRU_MODES, MAP_MODES,
+                               TRANSFORMS, fail, require_bool, require_int,
+                               require_ipv4, require_mapping, require_string)
+
+WORKFLOW_MODES = {"direct", "model", "rank", "adaptive"}
+BASE_WORKFLOW_INTS = (
+    "quiet_ms", "rounds", "max_burst", "initial_keys", "max_keys",
+    "flush_keys", "chaff_packets_per_key", "profile_cycles", "replay_cycles",
+    "max_online_packets", "seed",
+)
+RANK_DEFAULTS = {
+    "rank_trials": 500,
+    "rank_subset_size": 64,
+    "source_count": 24,
+    "compare_repeats": 20,
+    "rank_calibration_repeats": 8,
+    "rank_calibration_sizes": [32, 48, 64, 80, 96],
+    "rank_evaluation_sizes": [16, 24, 32, 40, 48, 56, 64, 80],
+}
+ADAPTIVE_DEFAULTS = {"trim_packets": 13, "adaptive_cycles": 1000}
+
+
+def ipv4_network(value, name):
+    require_string(value, name)
+    try:
+        network = ipaddress.ip_network(value, strict=True)
+    except ValueError as error:
+        fail(f"{name} must be an IPv4 network: {error}")
+    if not isinstance(network, ipaddress.IPv4Network):
+        fail(f"{name} must be an IPv4 network")
+    return network
+
+
+def validate_controller(controller):
+    required = {
+        "remote_repository", "remote_trial_root", "results_directory",
+        "command_timeout_seconds", "ssh_options", "require_clean",
+        "require_same_commit", "require_setup_ready", "build", "run_tests",
+    }
+    if set(controller) != required:
+        fail(f"controller fields must be {sorted(required)}")
+
+    for name in ("remote_repository", "remote_trial_root", "results_directory"):
+        require_string(controller[name], f"controller.{name}")
+
+    if not controller["remote_repository"].startswith("/"):
+        fail("controller.remote_repository must be an absolute path")
+    if not re.fullmatch(r"/tmp/[A-Za-z0-9][A-Za-z0-9._-]*",
+                        controller["remote_trial_root"]):
+        fail("controller.remote_trial_root must be a direct child of /tmp")
+
+    require_int(controller["command_timeout_seconds"],
+                "controller.command_timeout_seconds", 30)
+    options = controller["ssh_options"]
+    if not isinstance(options, list) or not all(isinstance(item, str) for item in options):
+        fail("controller.ssh_options must be a list of strings")
+
+    for name in ("require_clean", "require_same_commit", "require_setup_ready",
+                 "build", "run_tests"):
+        require_bool(controller[name], f"controller.{name}")
+
+
+def validate_affinity(network):
+    affinity = require_mapping(network["irq_affinity"], "network.irq_affinity")
+    allowed = {"enabled", "match_mode", "name_pattern", "cpus"}
+    if not {"enabled", "name_pattern", "cpus"} <= set(affinity) or not set(affinity) <= allowed:
+        fail("network.irq_affinity requires enabled, name_pattern and cpus")
+
+    require_bool(affinity["enabled"], "network.irq_affinity.enabled")
+    require_string(affinity["name_pattern"], "network.irq_affinity.name_pattern")
+    affinity.setdefault("match_mode", "name")
+
+    if affinity["match_mode"] not in IRQ_MATCH_MODES:
+        fail(f"network.irq_affinity.match_mode must be one of {sorted(IRQ_MATCH_MODES)}")
+    if affinity["match_mode"] == "name" and "{queue}" not in affinity["name_pattern"]:
+        fail("network.irq_affinity.name_pattern must contain {queue}")
+    if affinity["match_mode"] == "ordinal" and "{queue}" in affinity["name_pattern"]:
+        fail("ordinal IRQ matching must not use {queue}")
+
+    cpus = affinity["cpus"]
+    if not isinstance(cpus, list):
+        fail("network.irq_affinity.cpus must be a list")
+    if affinity["enabled"] and len(cpus) != network["queue_count"]:
+        fail("network.irq_affinity.cpus must contain one CPU per queue")
+
+    for cpu in cpus:
+        require_int(cpu, "network.irq_affinity CPU", 0)
+
+
+def validate_network(network):
+    required = {
+        "victim_experiment_ip", "attacker_experiment_ip", "queue_count",
+        "stop_irqbalance", "disable_rps", "allow_queue_reconfiguration",
+        "irq_affinity", "blackhole_routes",
+    }
+    if not required <= set(network) or not set(network) <= required | {"expected_nic"}:
+        fail(f"network requires {sorted(required)} and optional expected_nic")
+
+    victim = require_ipv4(network["victim_experiment_ip"],
+                          "network.victim_experiment_ip")
+    attacker = require_ipv4(network["attacker_experiment_ip"],
+                            "network.attacker_experiment_ip")
+    if victim == attacker:
+        fail("victim and attacker experiment addresses must differ")
+
+    require_int(network["queue_count"], "network.queue_count", 1, 64)
+    for name in ("stop_irqbalance", "disable_rps", "allow_queue_reconfiguration"):
+        require_bool(network[name], f"network.{name}")
+    validate_affinity(network)
+
+    routes = network["blackhole_routes"]
+    if not isinstance(routes, list) or not all(isinstance(route, str) for route in routes):
+        fail("network.blackhole_routes must be a list of strings")
+    if len(routes) != len(set(routes)):
+        fail("network.blackhole_routes must not contain duplicates")
+
+    if "expected_nic" in network:
+        expected = require_mapping(network["expected_nic"], "network.expected_nic")
+        if set(expected) != {"driver", "model", "link_speed_mbps"}:
+            fail("network.expected_nic requires driver, model and link_speed_mbps")
+        require_string(expected["driver"], "network.expected_nic.driver")
+        require_string(expected["model"], "network.expected_nic.model")
+        require_int(expected["link_speed_mbps"],
+                    "network.expected_nic.link_speed_mbps", 1)
+
+
+def validate_limiter(limiter, network):
+    base = {"rate_pps", "burst", "key", "map_mode", "target_source"}
+    capacity = "entries_per_lru" if limiter.get("map_mode") in LOCAL_LRU_MODES else "max_entries"
+    if set(limiter) != base | {capacity}:
+        fail(f"limiter fields for {limiter.get('map_mode')} must be {sorted(base | {capacity})}")
+
+    for name in ("rate_pps", "burst", capacity):
+        require_int(limiter[name], f"limiter.{name}", 1)
+
+    if limiter["map_mode"] not in MAP_MODES:
+        fail(f"limiter.map_mode must be one of {sorted(MAP_MODES)}")
+    if limiter["key"] != "source":
+        fail("no-key workflow requires source-address limiter keys")
+
+    require_ipv4(limiter["target_source"], "limiter.target_source")
+    if limiter["target_source"] != network["attacker_experiment_ip"]:
+        fail("no-key workflow requires the attacker's own source-key flow")
+
+
+def validate_size_list(workflow, name):
+    sizes = workflow[name]
+    if (not isinstance(sizes, list) or not sizes or
+            any(isinstance(size, bool) or not isinstance(size, int) or size < 1
+                for size in sizes)):
+        fail(f"workflow.{name} must be a nonempty list of positive integers")
+    if len(set(sizes)) != len(sizes):
+        fail(f"workflow.{name} must not contain duplicates")
+
+    if max(sizes) >= workflow["initial_keys"]:
+        fail(f"workflow.{name} must be smaller than workflow.initial_keys")
+
+
+def validate_workflow(workflow):
+    mode = workflow.get("mode")
+    if mode not in WORKFLOW_MODES:
+        fail(f"workflow.mode must be one of {sorted(WORKFLOW_MODES)}")
+
+    base_fields = {"mode", *BASE_WORKFLOW_INTS}
+    allowed_fields = set(base_fields)
+    if mode in {"rank", "adaptive"}:
+        allowed_fields.update(RANK_DEFAULTS)
+    if mode == "adaptive":
+        allowed_fields.update(ADAPTIVE_DEFAULTS)
+    if not base_fields <= set(workflow) or not set(workflow) <= allowed_fields:
+        fail(f"invalid workflow fields for {mode}")
+
+    for name in BASE_WORKFLOW_INTS:
+        require_int(workflow.get(name), f"workflow.{name}", 1)
+
+    if workflow["rounds"] < 2:
+        fail("workflow.rounds must be at least two")
+    if workflow["max_keys"] < workflow["initial_keys"]:
+        fail("workflow.max_keys must not be smaller than workflow.initial_keys")
+    if mode == "model" and workflow["initial_keys"] < 384:
+        fail("model learning requires at least 384 initial keys")
+
+    if mode in {"rank", "adaptive"}:
+        for name, value in RANK_DEFAULTS.items():
+            workflow.setdefault(name, copy.deepcopy(value))
+        for name in ("rank_trials", "source_count", "compare_repeats", "rank_calibration_repeats"):
+            require_int(workflow[name], f"workflow.{name}", 1)
+        require_int(workflow["rank_subset_size"], "workflow.rank_subset_size", 0)
+        if workflow["rank_subset_size"] >= workflow["initial_keys"]:
+            fail("workflow.rank_subset_size must be smaller than workflow.initial_keys")
+        validate_size_list(workflow, "rank_calibration_sizes")
+        validate_size_list(workflow, "rank_evaluation_sizes")
+
+    if mode == "adaptive":
+        for name, value in ADAPTIVE_DEFAULTS.items():
+            workflow.setdefault(name, value)
+            require_int(workflow[name], f"workflow.{name}", 1)
+        duplicates = workflow["source_count"] * (workflow["chaff_packets_per_key"] - 1)
+        if workflow["trim_packets"] > duplicates:
+            fail("workflow.trim_packets exceeds the duplicate-packet count")
+
+
+def load_no_key_configuration(path):
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    required = {"controller", "network", "rss", "limiter", "oracle", "workflow"}
+    if not isinstance(document, dict) or document.get("version") != 1:
+        fail("expected a version 1 no-key configuration")
+    if set(document) != required | {"version"}:
+        fail(f"configuration sections must be {sorted(required)}")
+
+    for name in required:
+        require_mapping(document[name], name)
+
+    validate_controller(document["controller"])
+    validate_network(document["network"])
+    validate_limiter(document["limiter"], document["network"])
+    validate_workflow(document["workflow"])
+
+    rss = document["rss"]
+    if set(rss) != {"input_transform", "apply_equal"}:
+        fail("rss requires input_transform and apply_equal")
+    if rss["input_transform"] not in TRANSFORMS:
+        fail(f"rss.input_transform must be one of {sorted(TRANSFORMS)}")
+    if rss["apply_equal"] is not True:
+        fail("rss.apply_equal must be true for no-key trials")
+
+    oracle = document["oracle"]
+    required_oracle = {
+        "interface", "source_port", "destination_port", "chaff_port",
+        "candidate_network", "flush_network",
+    }
+    if set(oracle) != required_oracle:
+        fail(f"oracle fields must be {sorted(required_oracle)}")
+
+    require_string(oracle["interface"], "oracle.interface")
+    for name in ("source_port", "destination_port", "chaff_port"):
+        require_int(oracle[name], f"oracle.{name}", 1, 65535)
+    if oracle["destination_port"] == oracle["chaff_port"]:
+        fail("oracle destination and chaff ports must differ")
+
+    candidate = ipv4_network(oracle["candidate_network"], "oracle.candidate_network")
+    flush = ipv4_network(oracle["flush_network"], "oracle.flush_network")
+    endpoints = {
+        ipaddress.IPv4Address(document["network"]["victim_experiment_ip"]),
+        ipaddress.IPv4Address(document["network"]["attacker_experiment_ip"]),
+    }
+    if candidate.overlaps(flush) or any(address in pool for address in endpoints
+                                        for pool in (candidate, flush)):
+        fail("oracle source pools must be disjoint from each other and the endpoints")
+
+    if set(document["network"]["blackhole_routes"]) != {str(candidate), str(flush)}:
+        fail("network.blackhole_routes must exactly cover the oracle source pools")
+
+    if document["workflow"]["max_keys"] > candidate.num_addresses:
+        fail("workflow.max_keys exceeds the candidate source pool")
+    if document["workflow"]["flush_keys"] > flush.num_addresses:
+        fail("workflow.flush_keys exceeds the flush source pool")
+
+    if document["workflow"]["mode"] != "direct" and candidate.prefixlen != 16:
+        fail("model and ranking workflows require a /16 candidate network")
+
+    return document

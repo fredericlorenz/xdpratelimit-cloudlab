@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+
+import copy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from no_key_config import load_no_key_configuration
+
+
+def configuration():
+    return {
+        "version": 1,
+        "controller": {
+            "remote_repository": "/local/repository",
+            "remote_trial_root": "/tmp/xdp-no-key-trials",
+            "results_directory": "results/no-key",
+            "command_timeout_seconds": 300,
+            "ssh_options": ["-o", "BatchMode=yes"],
+            "require_clean": True,
+            "require_same_commit": True,
+            "require_setup_ready": True,
+            "build": True,
+            "run_tests": True,
+        },
+        "network": {
+            "victim_experiment_ip": "10.77.0.1",
+            "attacker_experiment_ip": "10.77.0.2",
+            "queue_count": 4,
+            "stop_irqbalance": True,
+            "disable_rps": True,
+            "allow_queue_reconfiguration": True,
+            "irq_affinity": {
+                "enabled": True,
+                "name_pattern": "mlx5_comp{queue}@",
+                "cpus": [0, 1, 2, 3],
+            },
+            "blackhole_routes": ["10.100.0.0/16", "10.192.0.0/11"],
+        },
+        "rss": {"input_transform": "symmetric-or-xor", "apply_equal": True},
+        "limiter": {
+            "rate_pps": 1,
+            "burst": 1,
+            "entries_per_lru": 16,
+            "key": "source",
+            "map_mode": "percpu-local",
+            "target_source": "10.77.0.2",
+        },
+        "oracle": {
+            "interface": "auto",
+            "source_port": 50000,
+            "destination_port": 1234,
+            "chaff_port": 1235,
+            "candidate_network": "10.100.0.0/16",
+            "flush_network": "10.192.0.0/11",
+        },
+        "workflow": {
+            "mode": "direct",
+            "quiet_ms": 2000,
+            "rounds": 3,
+            "max_burst": 8,
+            "initial_keys": 64,
+            "max_keys": 512,
+            "flush_keys": 512,
+            "chaff_packets_per_key": 2,
+            "profile_cycles": 3,
+            "replay_cycles": 5,
+            "max_online_packets": 4_000_000,
+            "seed": 707,
+        },
+    }
+
+
+def load(document):
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "config.yaml"
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        return load_no_key_configuration(path)
+
+
+class NoKeyConfigurationTests(unittest.TestCase):
+    def test_valid_local_lru_uses_per_partition_capacity(self):
+        parsed = load(configuration())
+        self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
+        self.assertNotIn("max_entries", parsed["limiter"])
+
+    def test_common_lru_uses_total_map_capacity(self):
+        document = configuration()
+        document["limiter"]["map_mode"] = "shared-global"
+        document["limiter"]["max_entries"] = 64
+        del document["limiter"]["entries_per_lru"]
+        parsed = load(document)
+        self.assertEqual(64, parsed["limiter"]["max_entries"])
+
+    def test_ambiguous_entries_field_is_rejected(self):
+        document = configuration()
+        document["limiter"]["entries"] = 64
+        with self.assertRaisesRegex(ValueError, "limiter fields"):
+            load(document)
+
+    def test_target_must_be_the_attacker_flow(self):
+        document = configuration()
+        document["limiter"]["target_source"] = "10.77.0.3"
+        with self.assertRaisesRegex(ValueError, "attacker's own"):
+            load(document)
+
+    def test_blackholes_must_exactly_cover_spoofed_pools(self):
+        document = configuration()
+        document["network"]["blackhole_routes"] = ["10.100.0.0/16"]
+        with self.assertRaisesRegex(ValueError, "exactly cover"):
+            load(document)
+
+    def test_rank_defaults_are_added_without_mutating_fixture(self):
+        document = configuration()
+        document["workflow"]["mode"] = "rank"
+        document["workflow"]["initial_keys"] = 128
+        original = copy.deepcopy(document)
+        parsed = load(document)
+        self.assertEqual(500, parsed["workflow"]["rank_trials"])
+        self.assertNotIn("rank_trials", original["workflow"])
+
+    def test_unsafe_remote_trial_root_is_rejected(self):
+        document = configuration()
+        document["controller"]["remote_trial_root"] = "/tmp/.."
+        with self.assertRaisesRegex(ValueError, "direct child of /tmp"):
+            load(document)
+
+
+if __name__ == "__main__":
+    unittest.main()
