@@ -11,6 +11,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from no_key_config import load_no_key_configuration
 
+CONFIG_ROOT = Path(__file__).resolve().parents[1] / "configs"
+
 
 def configuration():
     return {
@@ -83,6 +85,19 @@ def load(document):
 
 
 class NoKeyConfigurationTests(unittest.TestCase):
+    def test_direct_and_model_plans_are_valid(self):
+        names = (
+            "proxmox-virtio-no-key-direct.yaml",
+            "cloudlab-mlx5-no-key-direct.yaml",
+            "proxmox-virtio-no-key-model.yaml",
+            "cloudlab-mlx5-no-key-model.yaml",
+        )
+        for name in names:
+            with self.subTest(name=name):
+                parsed = load_no_key_configuration(CONFIG_ROOT / name)
+                self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
+                self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
+
     def test_valid_local_lru_uses_per_partition_capacity(self):
         parsed = load(configuration())
         self.assertEqual(16, parsed["limiter"]["entries_per_lru"])

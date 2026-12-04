@@ -1,0 +1,60 @@
+version: 1
+
+controller:
+  remote_repository: /root/xdp-lab
+  remote_trial_root: /tmp/xdp-no-key-trials
+  results_directory: results/proxmox-no-key-model
+  command_timeout_seconds: 7200
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: false
+  build: true
+  run_tests: true
+  ssh_options: [-o, BatchMode=yes, -o, ConnectTimeout=10]
+
+network:
+  victim_experiment_ip: 10.77.0.1
+  attacker_experiment_ip: 10.77.0.2
+  queue_count: 4
+  stop_irqbalance: true
+  disable_rps: true
+  allow_queue_reconfiguration: false
+  irq_affinity:
+    enabled: true
+    name_pattern: "virtio1-input.{queue}"
+    cpus: [0, 1, 2, 3]
+  blackhole_routes: [10.100.0.0/16, 10.192.0.0/11]
+
+rss:
+  input_transform: auto
+  apply_equal: true
+
+limiter:
+  rate_pps: 10
+  burst: 10
+  entries_per_lru: 16
+  key: source
+  map_mode: shared-local
+  target_source: 10.77.0.2
+
+oracle:
+  interface: ens19
+  source_port: 50000
+  destination_port: 1234
+  chaff_port: 1235
+  candidate_network: 10.100.0.0/16
+  flush_network: 10.192.0.0/11
+
+workflow:
+  mode: model
+  quiet_ms: 2000
+  rounds: 4
+  max_burst: 32
+  initial_keys: 512
+  max_keys: 1024
+  flush_keys: 1024
+  chaff_packets_per_key: 2
+  profile_cycles: 5
+  replay_cycles: 100
+  max_online_packets: 4000000
+  seed: 707
