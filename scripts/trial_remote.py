@@ -169,6 +169,36 @@ def prepare_nodes(controller, settings, remote_dir):
     controller.remote_command("attacker", attacker_command, "prepare attacker network")
 
 
+def check_victim_routes(controller, routes):
+    """Refuse to replace routes that existed before the trial."""
+    for route in routes:
+        result = controller.remote_command(
+            "victim", ["ip", "-o", "route", "show", "exact", route],
+            f"check route {route}",
+        )
+        if result.stdout.strip():
+            raise TrialError(f"pre-existing victim route for {route}: "
+                             f"{result.stdout.strip()}")
+
+
+def remove_victim_routes(controller, routes):
+    """Remove only blackhole routes created for the trial."""
+    errors = []
+    for route in routes:
+        quoted = shell_join([route])
+        script = (f"line=$(ip -o route show exact {quoted}); "
+                  f"if [[ $line == blackhole\\ * ]]; then sudo ip route del blackhole {quoted}; "
+                  "elif [[ -n $line ]]; then exit 1; fi\n")
+        try:
+            result = controller.remote("victim", script, f"remove route {route}",
+                                       check=False)
+            if result.returncode:
+                errors.append(f"remove route {route} exited with {result.returncode}")
+        except (OSError, TrialError, subprocess.SubprocessError) as error:
+            errors.append(f"remove route {route}: {error}")
+    return errors
+
+
 def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
     repo = controller.settings["remote_repository"]
     network = settings["network"]
@@ -210,7 +240,7 @@ def detach(controller, settings):
     command = [
         "bash", f"{repo}/scripts/remote/detach_limiter.sh", repo, victim_ip,
     ]
-    controller.remote_command("victim", command, "detach limiter", check=False)
+    return controller.remote_command("victim", command, "detach limiter", check=False)
 
 
 def cleanup_remote_trial(controller, remote_dir):

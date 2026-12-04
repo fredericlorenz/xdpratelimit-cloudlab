@@ -14,8 +14,9 @@ from pathlib import Path
 from experiment_config import LOCAL_LRU_MODES, fail, load_configuration
 from trial_remote import (REPOSITORY_ROOT, RemoteController, TrialError,
                           attach_and_export, capture_evidence,
-                          cleanup_remote_trial, detach, prepare_nodes,
-                          text_sha256, verify_remote_sync, write_json)
+                          check_victim_routes, cleanup_remote_trial, detach,
+                          prepare_nodes, remove_victim_routes, text_sha256,
+                          verify_remote_sync, write_json)
 
 UTC = timezone.utc  # noqa: UP017 - keep the controller compatible with Python 3.9/3.10
 LOCAL_VERIFIER = REPOSITORY_ROOT / "victim/ratelimit/verify_attack.py"
@@ -113,8 +114,11 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         "status": "running",
     }
     attached = False
+    routes_owned = False
 
     try:
+        check_victim_routes(controller, settings["network"]["blackhole_routes"])
+        routes_owned = True
         prepare_nodes(controller, settings, remote_dir)
         attached = True
         attach_and_export(controller, settings, trial_id, remote_dir,
@@ -181,23 +185,37 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         if verify_result.returncode:
             raise TrialError(f"verification did not produce expected outcome {expect}")
         manifest["status"] = "passed"
-        archive_trial_extras(work_dir, result_dir, manifest)
-        cleanup_remote_trial(controller, remote_dir)
-        return True, result_dir
 
     except (OSError, ValueError, TrialError, subprocess.SubprocessError,
             json.JSONDecodeError) as error:
         manifest["status"] = "failed"
         manifest["error"] = str(error)
-        archive_trial_extras(work_dir, result_dir, manifest)
-        return False, result_dir
 
     finally:
         try:
+            cleanup_errors = []
             if attached and settings["cleanup"]["detach"]:
-                detach(controller, settings)
+                try:
+                    result = detach(controller, settings)
+                    if result.returncode:
+                        cleanup_errors.append(
+                            f"detach limiter exited with {result.returncode}")
+                except (OSError, TrialError, subprocess.SubprocessError) as error:
+                    cleanup_errors.append(f"detach limiter: {error}")
+            if routes_owned:
+                cleanup_errors.extend(remove_victim_routes(
+                    controller, settings["network"]["blackhole_routes"]))
+            if cleanup_errors:
+                manifest["status"] = "failed"
+                manifest["cleanup_errors"] = cleanup_errors
+            manifest["finished_utc"] = datetime.now(UTC).isoformat()
+            archive_trial_extras(work_dir, result_dir, manifest)
+            if manifest["status"] == "passed":
+                cleanup_remote_trial(controller, remote_dir)
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
+
+    return manifest["status"] == "passed", result_dir
 
 
 def main():

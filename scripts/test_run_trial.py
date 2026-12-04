@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -204,6 +205,32 @@ class ResultArchiveTests(unittest.TestCase):
             self.assertEqual("canonical", (result / "verification.json").read_text())
             self.assertEqual("rss", (result / "rss.conf").read_text())
             self.assertIn('"passed"', (result / "manifest.json").read_text())
+
+
+class RouteLifecycleTests(unittest.TestCase):
+    @patch("run_trial.remove_victim_routes", return_value=["route removal failed"])
+    @patch("run_trial.prepare_nodes", side_effect=run_trial.TrialError("attacker setup failed"))
+    @patch("run_trial.check_victim_routes")
+    def test_failed_setup_attempts_route_cleanup_and_records_error(
+            self, check_routes, prepare, remove_routes):
+        settings = defaults()
+        controller = SimpleNamespace(
+            hosts={"victim": "victim", "attacker": "attacker"},
+            settings={"remote_trial_root": "/tmp/xdp-rss-trials"},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            passed, result_dir = run_trial.run_one_trial(
+                controller, {"name": "failed-setup", "settings": settings},
+                "commit", {}, 32, Path(directory),
+            )
+            manifest = json.loads((result_dir / "manifest.json").read_text())
+
+        self.assertFalse(passed)
+        self.assertEqual("failed", manifest["status"])
+        self.assertEqual(["route removal failed"], manifest["cleanup_errors"])
+        check_routes.assert_called_once_with(controller, ["10.100.0.0/16"])
+        prepare.assert_called_once()
+        remove_routes.assert_called_once_with(controller, ["10.100.0.0/16"])
 
 
 if __name__ == "__main__":
