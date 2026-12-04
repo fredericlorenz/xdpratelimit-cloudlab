@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -120,6 +121,42 @@ class CapacityTests(unittest.TestCase):
         settings["limiter"]["entries_per_lru"] = 0xffffffff
         with self.assertRaisesRegex(run_trial.TrialError, "32-bit limit"):
             run_trial.resolve_capacity(settings, 2)
+
+
+class CleanupTests(unittest.TestCase):
+    def test_cleanup_removes_only_numeric_trial_directory(self):
+        controller = SimpleNamespace(
+            settings={"remote_trial_root": "/tmp/xdp-rss-trials"},
+            remote_command=Mock(),
+            log=Mock(),
+        )
+        run_trial.cleanup_remote_trial(controller, "/tmp/xdp-rss-trials/123")
+        self.assertEqual(2, controller.remote_command.call_count)
+        self.assertEqual(
+            ["rm", "-rf", "--", "/tmp/xdp-rss-trials/123"],
+            controller.remote_command.call_args_list[0].args[1],
+        )
+
+        with self.assertRaisesRegex(run_trial.TrialError, "refusing to remove"):
+            run_trial.cleanup_remote_trial(controller, "/tmp/xdp-rss-trials/not-numeric")
+
+        controller.settings["remote_trial_root"] = "/"
+        with self.assertRaisesRegex(run_trial.TrialError, "unsafe remote trial root"):
+            run_trial.cleanup_remote_trial(controller, "/123")
+
+        controller.settings["remote_trial_root"] = "/tmp/.."
+        with self.assertRaisesRegex(run_trial.TrialError, "unsafe remote trial root"):
+            run_trial.cleanup_remote_trial(controller, "/tmp/../123")
+
+    def test_cleanup_transport_failure_does_not_fail_completed_trial(self):
+        controller = SimpleNamespace(
+            settings={"remote_trial_root": "/tmp/xdp-rss-trials"},
+            remote_command=Mock(side_effect=subprocess.TimeoutExpired("ssh", 10)),
+            log=Mock(),
+        )
+        run_trial.cleanup_remote_trial(controller, "/tmp/xdp-rss-trials/123")
+        self.assertEqual(2, controller.remote_command.call_count)
+        self.assertEqual(2, controller.log.call_count)
 
 
 class HashTests(unittest.TestCase):

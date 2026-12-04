@@ -381,6 +381,9 @@ def load_configuration(path):
     if not controller["remote_repository"].startswith("/") or not controller[
             "remote_trial_root"].startswith("/"):
         fail("remote repository and trial root must be absolute paths")
+    if not re.fullmatch(r"/tmp/[A-Za-z0-9][A-Za-z0-9._-]*",
+                        controller["remote_trial_root"]):
+        fail("controller.remote_trial_root must be a direct child of /tmp")
     if not isinstance(controller["ssh_options"], list) or not all(
             isinstance(option, str) for option in controller["ssh_options"]):
         fail("controller.ssh_options must be a list of strings")

@@ -11,6 +11,7 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 mkdir -p /local
+install -d -m 1777 /tmp/xdp-rss-trials
 exec > >(tee -a "$log") 2>&1
 trap 'code=$?; if (( code != 0 )); then printf "failed (exit %s)\n" "$code" >"$status"; fi' EXIT
 printf 'running\n' >"$status"

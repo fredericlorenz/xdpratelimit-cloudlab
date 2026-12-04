@@ -20,7 +20,7 @@ expected_link_speed=$3
 shift 3
 blackhole_routes=("$@")
 
-mkdir -p "$trial_dir"
+install -d -m 0700 "$trial_dir"
 iface=$(find_experiment_interface "$address")
 
 if [[ -n $expected_driver || -n $expected_model || -n $expected_link_speed ]]; then

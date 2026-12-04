@@ -94,6 +94,21 @@ class ConfigurationTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "configuration version must be 1"):
                         experiment_config.load_configuration(path)
 
+    def test_remote_trial_root_must_be_directly_under_tmp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.yaml"
+            for root in ("/var/tmp/trials", "/tmp/.", "/tmp/..", "/tmp/.hidden"):
+                with self.subTest(root=root):
+                    document = {
+                        "version": 1,
+                        "controller": {"remote_trial_root": root},
+                        "defaults": defaults(),
+                        "experiments": [{"name": "single"}],
+                    }
+                    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "direct child of /tmp"):
+                        experiment_config.load_configuration(path)
+
     def test_drain_seconds_must_be_finite(self):
         for value in (float("nan"), float("inf"), float("-inf")):
             with self.subTest(value=value):

@@ -282,6 +282,26 @@ def detach(controller, settings):
     controller.remote_command("victim", command, "detach limiter", check=False)
 
 
+def cleanup_remote_trial(controller, remote_dir):
+    root = controller.settings["remote_trial_root"].rstrip("/")
+    root_name = root[len("/tmp/"):] if root.startswith("/tmp/") else ""
+    if (not root_name or not root_name[0].isalnum() or "/" in root_name or
+            any(not (character.isalnum() or character in "._-")
+                for character in root_name)):
+        raise TrialError(f"refusing to use unsafe remote trial root: {root}")
+    prefix = root + "/"
+    if not remote_dir.startswith(prefix) or not remote_dir[len(prefix):].isdigit():
+        raise TrialError(f"refusing to remove unexpected remote trial path: {remote_dir}")
+    for role in ("victim", "attacker"):
+        try:
+            controller.remote_command(
+                role, ["rm", "-rf", "--", remote_dir],
+                "remove completed trial files", check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            controller.log(f"remote cleanup failed on {role}: {error}")
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
@@ -314,6 +334,7 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         "artifact_sha256": hashes,
         "settings": settings,
         "capacity": capacity,
+        "remote_trial_dir": remote_dir,
         "status": "running",
     }
     attached = False
@@ -386,6 +407,7 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             raise TrialError(f"verification did not produce expected outcome {expect}")
         manifest["status"] = "passed"
         archive_trial_extras(work_dir, result_dir, manifest)
+        cleanup_remote_trial(controller, remote_dir)
         return True, result_dir
 
     except (OSError, ValueError, TrialError, subprocess.SubprocessError,
