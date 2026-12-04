@@ -98,6 +98,19 @@ class NoKeyConfigurationTests(unittest.TestCase):
                 self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
                 self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
 
+    def test_rank_and_adaptive_plans_are_valid(self):
+        names = (
+            "proxmox-virtio-no-key-rank.yaml",
+            "cloudlab-mlx5-no-key-rank.yaml",
+            "proxmox-virtio-no-key-adaptive.yaml",
+            "cloudlab-mlx5-no-key-adaptive.yaml",
+        )
+        for name in names:
+            with self.subTest(name=name):
+                parsed = load_no_key_configuration(CONFIG_ROOT / name)
+                self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
+                self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
+
     def test_valid_local_lru_uses_per_partition_capacity(self):
         parsed = load(configuration())
         self.assertEqual(16, parsed["limiter"]["entries_per_lru"])

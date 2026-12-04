@@ -1,0 +1,68 @@
+version: 1
+
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-no-key-trials
+  results_directory: results/cloudlab-mlx5-no-key-rank
+  command_timeout_seconds: 7200
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  ssh_options: [-o, BatchMode=yes, -o, ConnectTimeout=10]
+
+network:
+  victim_experiment_ip: 10.77.0.1
+  attacker_experiment_ip: 10.77.0.2
+  queue_count: 4
+  stop_irqbalance: true
+  disable_rps: true
+  allow_queue_reconfiguration: true
+  expected_nic: {driver: mlx5_core, model: ConnectX-5, link_speed_mbps: 25000}
+  irq_affinity:
+    enabled: true
+    name_pattern: "mlx5_comp{queue}@"
+    cpus: [0, 1, 2, 3]
+  blackhole_routes: [10.100.0.0/16, 10.192.0.0/11]
+
+rss:
+  input_transform: symmetric-or-xor
+  apply_equal: true
+
+limiter:
+  rate_pps: 1
+  burst: 1
+  entries_per_lru: 16
+  key: source
+  map_mode: shared-local
+  target_source: 10.77.0.2
+
+oracle:
+  interface: auto
+  source_port: 50000
+  destination_port: 1234
+  chaff_port: 1235
+  candidate_network: 10.100.0.0/16
+  flush_network: 10.192.0.0/11
+
+workflow:
+  mode: rank
+  quiet_ms: 2000
+  rounds: 3
+  max_burst: 8
+  initial_keys: 128
+  max_keys: 512
+  flush_keys: 512
+  chaff_packets_per_key: 2
+  profile_cycles: 3
+  replay_cycles: 5
+  max_online_packets: 4000000
+  seed: 707
+  rank_trials: 500
+  rank_subset_size: 0
+  rank_calibration_sizes: [4, 8, 12, 16, 20, 24, 28, 32]
+  rank_calibration_repeats: 12
+  rank_evaluation_sizes: [24, 28, 32]
+  source_count: 24
+  compare_repeats: 20
