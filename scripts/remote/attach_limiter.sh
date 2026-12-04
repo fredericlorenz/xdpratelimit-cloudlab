@@ -20,6 +20,17 @@ apply_equal=${13}
 
 iface=$(find_experiment_interface "$address")
 cd "$repo/victim/ratelimit"
+attached_here=0
+rollback_attachment() {
+    local status=$?
+    if (( status != 0 && attached_here )); then
+        sudo ./ratelimit --interface "$iface" --detach ||
+            echo "could not detach limiter after attachment failed" >&2
+    fi
+    return "$status"
+}
+trap rollback_attachment EXIT
+
 sudo ./ratelimit \
     --interface "$iface" \
     --rate "$rate_pps" \
@@ -28,8 +39,21 @@ sudo ./ratelimit \
     --key "$key_mode" \
     --map-mode "$map_mode" \
     --target-source "$target_source" \
-    --trial-id "$trial_id" \
-    --replace
+    --trial-id "$trial_id"
+attached_here=1
+
+# RSS cannot steer packets while receive hashing is disabled. Check it after
+# attaching XDP because attachment can change the effective NIC configuration.
+rxhash=$(ethtool -k "$iface" | awk '$1 == "receive-hashing:" {print $2; exit}')
+if [[ $rxhash == off ]]; then
+    sudo ethtool -K "$iface" rxhash on
+fi
+rxhash=$(ethtool -k "$iface" | awk '$1 == "receive-hashing:" {print $2; exit}')
+if [[ $rxhash != on ]]; then
+    printf 'receive hashing is not enabled on %s (state: %s)\n' \
+        "$iface" "${rxhash:-unknown}" >&2
+    exit 1
+fi
 
 if [[ $apply_equal == 1 ]]; then
     sudo ethtool -X "$iface" equal "$queue_count"
@@ -48,6 +72,7 @@ sudo ethtool -x "$iface" | \
     sudo ethtool -i "$iface"
     sudo ethtool -l "$iface"
     sudo ethtool -x "$iface"
+    ethtool -k "$iface" | grep '^receive-hashing:'
     sudo ethtool -n "$iface" rx-flow-hash udp4
     sudo bpftool net show dev "$iface"
     test ! -f "$trial_dir/victim-nic-check.txt" || cat "$trial_dir/victim-nic-check.txt"

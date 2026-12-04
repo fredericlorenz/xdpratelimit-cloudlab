@@ -74,7 +74,7 @@ sudo ip route replace blackhole 10.100.0.0/16
 sudo ip route replace blackhole 10.200.0.0/16
 ```
 
-4. Attach a fresh limiter for every run, reapply RSS after the final attachment, and export the current key and indirection table.
+4. Attach a fresh limiter without replacing another XDP program, verify receive hashing, reapply RSS after the attachment and export the current key and indirection table.
 5. Validate a small steered batch against `rl_queue_stats` before running an attack.
 6. Keep generated traffic on the experiment link and transfer RSS configuration and evidence through the control network.
 
