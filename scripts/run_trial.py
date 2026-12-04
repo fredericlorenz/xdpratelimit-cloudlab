@@ -11,7 +11,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from experiment_config import LOCAL_LRU_MODES, fail, load_configuration
+from experiment_config import fail, load_configuration
+from limiter_capacity import resolve_capacity
 from trial_remote import (REPOSITORY_ROOT, RemoteController, TrialError,
                           attach_and_export, capture_evidence,
                           check_victim_routes, cleanup_remote_trial, detach,
@@ -20,38 +21,6 @@ from trial_remote import (REPOSITORY_ROOT, RemoteController, TrialError,
 
 UTC = timezone.utc  # noqa: UP017 - keep the controller compatible with Python 3.9/3.10
 LOCAL_VERIFIER = REPOSITORY_ROOT / "victim/ratelimit/verify_attack.py"
-
-
-def resolve_capacity(settings, possible_cpus):
-    limiter = settings["limiter"]
-    map_mode = limiter["map_mode"]
-    affinity = settings["network"]["irq_affinity"]
-    active_cpus = sorted(set(affinity["cpus"])) if affinity["enabled"] else None
-
-    if map_mode in LOCAL_LRU_MODES:
-        entries_per_lru = limiter["entries_per_lru"]
-        max_entries = entries_per_lru * possible_cpus
-        if max_entries > 0xffffffff:
-            raise TrialError("derived map capacity exceeds the BPF 32-bit limit")
-        effective = entries_per_lru * len(active_cpus) if active_cpus is not None else None
-        return {
-            "unit": "entries-per-cpu-lru",
-            "requested_entries_per_lru": entries_per_lru,
-            "possible_cpus": possible_cpus,
-            "configured_active_cpus": active_cpus,
-            "derived_max_entries": max_entries,
-            "effective_active_capacity": effective,
-        }
-
-    max_entries = limiter["max_entries"]
-    return {
-        "unit": "max-entries",
-        "requested_max_entries": max_entries,
-        "possible_cpus": possible_cpus,
-        "configured_active_cpus": active_cpus,
-        "derived_max_entries": max_entries,
-        "effective_active_capacity": max_entries,
-    }
 
 
 def traffic_arguments(settings, trial_id, rss_path, summary_path, repo, dry_run=False):

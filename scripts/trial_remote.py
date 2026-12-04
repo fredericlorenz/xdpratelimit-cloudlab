@@ -9,6 +9,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 REMOTE_HELPERS = [
+    "scripts/limiter_capacity.py",
     "scripts/trial_remote.py",
     "scripts/remote/common.sh",
     "scripts/remote/prepare_victim.sh",

@@ -14,6 +14,7 @@ FILES = [
     "victim/ratelimit/ratelimit",
     "victim/ratelimit/ratelimit.bpf.o",
     "victim/ratelimit/verify_attack.py",
+    "scripts/limiter_capacity.py",
     "scripts/trial_remote.py",
     "scripts/remote/common.sh",
     "scripts/remote/prepare_victim.sh",
