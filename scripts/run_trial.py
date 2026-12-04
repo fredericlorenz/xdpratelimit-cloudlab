@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from experiment_config import fail, load_configuration
+from experiment_config import LOCAL_LRU_MODES, fail, load_configuration
 
 UTC = timezone.utc  # noqa: UP017 - keep the controller compatible with Python 3.9/3.10
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -143,7 +143,39 @@ def verify_remote_sync(controller):
         if victim["sha256"].get(relative) != local_hash:
             raise TrialError(f"controller and remote implementation differ: {relative}")
 
-    return victim["commit"], victim["sha256"]
+    return victim["commit"], victim["sha256"], victim["possible_cpus"]
+
+
+def resolve_capacity(settings, possible_cpus):
+    limiter = settings["limiter"]
+    map_mode = limiter["map_mode"]
+    affinity = settings["network"]["irq_affinity"]
+    active_cpus = sorted(set(affinity["cpus"])) if affinity["enabled"] else None
+
+    if map_mode in LOCAL_LRU_MODES:
+        entries_per_lru = limiter["entries_per_lru"]
+        max_entries = entries_per_lru * possible_cpus
+        if max_entries > 0xffffffff:
+            raise TrialError("derived map capacity exceeds the BPF 32-bit limit")
+        effective = entries_per_lru * len(active_cpus) if active_cpus is not None else None
+        return {
+            "unit": "entries-per-cpu-lru",
+            "requested_entries_per_lru": entries_per_lru,
+            "possible_cpus": possible_cpus,
+            "configured_active_cpus": active_cpus,
+            "derived_max_entries": max_entries,
+            "effective_active_capacity": effective,
+        }
+
+    max_entries = limiter["max_entries"]
+    return {
+        "unit": "max-entries",
+        "requested_max_entries": max_entries,
+        "possible_cpus": possible_cpus,
+        "configured_active_cpus": active_cpus,
+        "derived_max_entries": max_entries,
+        "effective_active_capacity": max_entries,
+    }
 
 
 def prepare_nodes(controller, settings, remote_dir):
@@ -178,7 +210,7 @@ def prepare_nodes(controller, settings, remote_dir):
     controller.remote_command("attacker", attacker_command, "prepare attacker network")
 
 
-def attach_and_export(controller, settings, trial_id, remote_dir):
+def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
     repo = controller.settings["remote_repository"]
     network = settings["network"]
     limiter = settings["limiter"]
@@ -191,7 +223,7 @@ def attach_and_export(controller, settings, trial_id, remote_dir):
         network["queue_count"],
         limiter["rate_pps"],
         limiter["burst"],
-        limiter["entries"],
+        max_entries,
         limiter["key"],
         limiter["map_mode"],
         limiter["target_source"],
@@ -262,7 +294,7 @@ def archive_trial_extras(work_dir, result_dir, manifest):
     write_json(result_dir / "manifest.json", manifest)
 
 
-def run_one_trial(controller, experiment, commit, hashes, results_root):
+def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results_root):
     settings = experiment["settings"]
     trial_id = time.time_ns()
     result_dir = results_root / f"{experiment['name']}-{trial_id}"
@@ -270,6 +302,7 @@ def run_one_trial(controller, experiment, commit, hashes, results_root):
         raise TrialError(f"result directory already exists: {result_dir}")
     work_dir = Path(tempfile.mkdtemp(prefix=f"xdp-rss-{trial_id}-"))
     remote_dir = f"{controller.settings['remote_trial_root'].rstrip('/')}/{trial_id}"
+    capacity = resolve_capacity(settings, possible_cpus)
     manifest = {
         "version": 1,
         "name": experiment["name"],
@@ -280,6 +313,7 @@ def run_one_trial(controller, experiment, commit, hashes, results_root):
         "repository_commit": commit,
         "artifact_sha256": hashes,
         "settings": settings,
+        "capacity": capacity,
         "status": "running",
     }
     attached = False
@@ -287,7 +321,8 @@ def run_one_trial(controller, experiment, commit, hashes, results_root):
     try:
         prepare_nodes(controller, settings, remote_dir)
         attached = True
-        attach_and_export(controller, settings, trial_id, remote_dir)
+        attach_and_export(controller, settings, trial_id, remote_dir,
+                          capacity["derived_max_entries"])
         rss_local = work_dir / "rss.conf"
         controller.download("victim", f"{remote_dir}/rss.conf", rss_local,
                             "download RSS configuration")
@@ -322,6 +357,15 @@ def run_one_trial(controller, experiment, commit, hashes, results_root):
                             "download attack summary")
         controller.download("victim", f"{remote_dir}/evidence.json", evidence_local,
                             "download victim evidence")
+
+        evidence = json.loads(evidence_local.read_text(encoding="utf-8"))
+        try:
+            actual_max_entries = evidence["maps"]["rl_state"]["info"]["max_entries"]
+        except (KeyError, TypeError) as error:
+            raise TrialError("evidence does not contain state-map capacity") from error
+        capacity["actual_max_entries"] = actual_max_entries
+        if actual_max_entries != capacity["derived_max_entries"]:
+            raise TrialError("actual state-map capacity differs from the resolved capacity")
 
         expect = settings["verification"]["expect"]
         verify_result = controller.local([
@@ -382,13 +426,13 @@ def main():
         log_path = results_root / f"orchestrator-{session}.log"
         controller = RemoteController(args.victim, args.attacker,
                                       controller_settings, log_path)
-        commit, hashes = verify_remote_sync(controller)
+        commit, hashes, possible_cpus = verify_remote_sync(controller)
 
         failures = []
         for number, experiment in enumerate(experiments, 1):
             print(f"[{number}/{len(experiments)}] {experiment['name']}", flush=True)
             passed, result_dir = run_one_trial(controller, experiment, commit, hashes,
-                                               results_root)
+                                               possible_cpus, results_root)
             print(f"  {'PASS' if passed else 'FAIL'}: {result_dir}", flush=True)
             if not passed:
                 failures.append(experiment["name"])

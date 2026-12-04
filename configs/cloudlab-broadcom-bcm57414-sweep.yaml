@@ -39,9 +39,10 @@ defaults:
   limiter:
     rate_pps: 1
     burst: 10
-    entries: 64
+    entries_per_lru: 16
+    max_entries: 64
     key: source
-    map_mode: percpu-local
+    map_mode: shared-local
     target_source: 10.77.0.2
   traffic:
     destination: 10.77.0.1
@@ -65,15 +66,17 @@ defaults:
     detach: true
 
 experiments:
-  - name: lru-sweep
+  - name: local-lru-sweep
     repetitions: 3
     matrix:
-      limiter.map_mode:
-        - shared-global
-        - shared-local
-        - percpu-global
-        - percpu-local
-      limiter.entries: [64, 128, 256]
+      limiter.map_mode: [shared-local, percpu-local]
+      limiter.entries_per_lru: [16, 32, 64]
+      traffic.chaff: [steered, random]
+  - name: common-lru-sweep
+    repetitions: 3
+    matrix:
+      limiter.map_mode: [shared-global, percpu-global]
+      limiter.max_entries: [64, 128, 256]
       traffic.chaff: [steered, random]
   - name: non-evicting-controls
     repetitions: 3
@@ -82,5 +85,5 @@ experiments:
         expect: retained
     matrix:
       limiter.map_mode: [hash-shared, hash-percpu]
-      limiter.entries: [64, 128, 256]
+      limiter.max_entries: [64, 128, 256]
       traffic.chaff: [steered, random]

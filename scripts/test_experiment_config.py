@@ -31,7 +31,8 @@ def defaults():
         "limiter": {
             "rate_pps": 1,
             "burst": 10,
-            "entries": 64,
+            "entries_per_lru": 16,
+            "max_entries": 64,
             "key": "source",
             "map_mode": "percpu-local",
             "target_source": "10.77.0.2",
@@ -137,18 +138,18 @@ class ConfigurationTests(unittest.TestCase):
                 "name": "sweep",
                 "repetitions": 2,
                 "matrix": {
-                    "limiter.map_mode": ["percpu-local", "shared-global"],
-                    "limiter.entries": [64, 128],
+                    "limiter.map_mode": ["percpu-local", "shared-local"],
+                    "limiter.entries_per_lru": [16, 32],
                     "traffic.chaff": ["steered", "random"],
                 },
             }],
         }
         trials = experiment_config.expand_experiments(document)
         self.assertEqual(16, len(trials))
-        self.assertEqual({64, 128}, {
-            trial["settings"]["limiter"]["entries"] for trial in trials})
+        self.assertEqual({16, 32}, {
+            trial["settings"]["limiter"]["entries_per_lru"] for trial in trials})
         self.assertEqual(
-            "sweep_mode-percpu-local_entries-64_chaff-steered_r01",
+            "sweep_mode-percpu-local_lru-entries-16_chaff-steered_r01",
             trials[0]["name"],
         )
         self.assertTrue(all("." not in trial["name"] and "__" not in trial["name"]
@@ -167,6 +168,18 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(2, len(trials))
         self.assertTrue(all(trial["settings"]["verification"]["expect"] == "retained"
                             for trial in trials))
+
+    def test_capacity_field_depends_on_map_mode(self):
+        trial = defaults()
+        del trial["limiter"]["entries_per_lru"]
+        with self.assertRaisesRegex(ValueError, "entries_per_lru"):
+            experiment_config.validate_trial(trial)
+
+        trial = defaults()
+        trial["limiter"]["map_mode"] = "shared-global"
+        del trial["limiter"]["max_entries"]
+        with self.assertRaisesRegex(ValueError, "max_entries"):
+            experiment_config.validate_trial(trial)
 
     def test_unknown_matrix_path_is_rejected(self):
         document = {

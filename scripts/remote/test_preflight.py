@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from preflight import artifact_sha256
+from preflight import artifact_sha256, cpu_list_count
 
 
 class ArtifactHashTests(unittest.TestCase):
@@ -23,6 +23,16 @@ class ArtifactHashTests(unittest.TestCase):
             lf_hash = artifact_sha256(path, binary=True)
             path.write_bytes(b"first\r\nsecond\r\n")
             self.assertNotEqual(artifact_sha256(path, binary=True), lf_hash)
+
+
+class CpuListTests(unittest.TestCase):
+    def test_counts_ranges_and_individual_cpus(self):
+        self.assertEqual(32, cpu_list_count("0-31\n"))
+        self.assertEqual(5, cpu_list_count("0-2,8,10"))
+
+    def test_rejects_reversed_range(self):
+        with self.assertRaises(ValueError):
+            cpu_list_count("3-1")
 
 
 if __name__ == "__main__":

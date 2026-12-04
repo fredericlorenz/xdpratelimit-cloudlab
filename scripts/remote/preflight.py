@@ -46,6 +46,18 @@ def artifact_sha256(path, binary):
     return hashlib.sha256(content).hexdigest()
 
 
+def cpu_list_count(value):
+    count = 0
+    for item in value.strip().split(","):
+        bounds = item.split("-", 1)
+        first = int(bounds[0])
+        last = int(bounds[-1])
+        if first < 0 or last < first:
+            raise ValueError(f"invalid CPU range: {item}")
+        count += last - first + 1
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True, type=Path)
@@ -76,6 +88,9 @@ def main():
     result = {
         "commit": output("git", "-C", repo, "rev-parse", "HEAD"),
         "dirty": output("git", "-C", repo, "status", "--porcelain", "--untracked-files=no"),
+        "possible_cpus": cpu_list_count(
+            Path("/sys/devices/system/cpu/possible").read_text(encoding="ascii")
+        ),
         "sha256": {},
     }
 

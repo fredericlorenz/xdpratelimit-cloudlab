@@ -30,7 +30,8 @@ def defaults():
         "limiter": {
             "rate_pps": 1,
             "burst": 10,
-            "entries": 64,
+            "entries_per_lru": 16,
+            "max_entries": 64,
             "key": "source",
             "map_mode": "percpu-local",
             "target_source": "10.77.0.2",
@@ -98,6 +99,27 @@ class CommandTests(unittest.TestCase):
             ["ice", "E810-XXV", 25000],
             victim_command[11:14],
         )
+
+class CapacityTests(unittest.TestCase):
+    def test_local_lru_capacity_uses_possible_cpus(self):
+        capacity = run_trial.resolve_capacity(defaults(), 32)
+        self.assertEqual(16, capacity["requested_entries_per_lru"])
+        self.assertEqual(512, capacity["derived_max_entries"])
+        self.assertEqual(64, capacity["effective_active_capacity"])
+        self.assertEqual([0, 1, 2, 3], capacity["configured_active_cpus"])
+
+    def test_common_lru_capacity_uses_max_entries(self):
+        settings = defaults()
+        settings["limiter"]["map_mode"] = "shared-global"
+        capacity = run_trial.resolve_capacity(settings, 32)
+        self.assertEqual(64, capacity["derived_max_entries"])
+        self.assertEqual(64, capacity["effective_active_capacity"])
+
+    def test_local_lru_capacity_rejects_bpf_size_overflow(self):
+        settings = defaults()
+        settings["limiter"]["entries_per_lru"] = 0xffffffff
+        with self.assertRaisesRegex(run_trial.TrialError, "32-bit limit"):
+            run_trial.resolve_capacity(settings, 2)
 
 
 class HashTests(unittest.TestCase):

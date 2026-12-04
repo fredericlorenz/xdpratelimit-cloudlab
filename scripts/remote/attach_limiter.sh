@@ -10,7 +10,7 @@ address=$3
 queue_count=$4
 rate_pps=$5
 burst=$6
-entries=$7
+max_entries=$7
 key_mode=$8
 map_mode=$9
 target_source=${10}
@@ -24,7 +24,7 @@ sudo ./ratelimit \
     --interface "$iface" \
     --rate "$rate_pps" \
     --burst "$burst" \
-    --entries "$entries" \
+    --entries "$max_entries" \
     --key "$key_mode" \
     --map-mode "$map_mode" \
     --target-source "$target_source" \

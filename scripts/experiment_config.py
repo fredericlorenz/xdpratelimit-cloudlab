@@ -12,6 +12,7 @@ MAP_MODES = {
     "shared-global", "shared-local", "percpu-global", "percpu-local",
     "hash-shared", "hash-percpu",
 }
+LOCAL_LRU_MODES = {"shared-local", "percpu-local"}
 EXPECTATIONS = {"reset", "retained", "either"}
 TRANSFORMS = {"auto", "none", "symmetric-or-xor"}
 KEY_MODES = {"source", "flow"}
@@ -20,7 +21,8 @@ CHAFF_MODES = {"steered", "random"}
 IRQ_MATCH_MODES = {"name", "ordinal"}
 MATRIX_NAME_KEYS = {
     "limiter.map_mode": "mode",
-    "limiter.entries": "entries",
+    "limiter.entries_per_lru": "lru-entries",
+    "limiter.max_entries": "max-entries",
     "traffic.chaff": "chaff",
 }
 
@@ -46,7 +48,8 @@ ALLOWED_SECTIONS = {
     },
     "rss": {"input_transform", "apply_equal"},
     "limiter": {
-        "rate_pps", "burst", "entries", "key", "map_mode", "target_source",
+        "rate_pps", "burst", "entries_per_lru", "max_entries", "key", "map_mode",
+        "target_source",
     },
     "traffic": {
         "destination", "source", "key", "protocol", "target_queue", "keys",
@@ -59,6 +62,7 @@ ALLOWED_SECTIONS = {
 }
 OPTIONAL_FIELDS = {
     "network": {"blackhole_routes", "expected_nic"},
+    "limiter": {"entries_per_lru", "max_entries"},
     "traffic": {"deadline_ms"},
 }
 
@@ -234,11 +238,18 @@ def validate_trial(trial):
     limiter = trial["limiter"]
     require_int(limiter["rate_pps"], "limiter.rate_pps", 1)
     require_int(limiter["burst"], "limiter.burst", 1)
-    require_int(limiter["entries"], "limiter.entries", 1)
     if limiter["key"] not in KEY_MODES:
         fail(f"limiter.key must be one of {sorted(KEY_MODES)}")
     if limiter["map_mode"] not in MAP_MODES:
         fail(f"limiter.map_mode must be one of {sorted(MAP_MODES)}")
+    if "entries_per_lru" in limiter:
+        require_int(limiter["entries_per_lru"], "limiter.entries_per_lru", 1, 0xffffffff)
+    if "max_entries" in limiter:
+        require_int(limiter["max_entries"], "limiter.max_entries", 1, 0xffffffff)
+    if (limiter["map_mode"] in LOCAL_LRU_MODES and "entries_per_lru" not in limiter):
+        fail("local-LRU map modes require limiter.entries_per_lru")
+    if limiter["map_mode"] not in LOCAL_LRU_MODES and "max_entries" not in limiter:
+        fail("common-LRU and hash map modes require limiter.max_entries")
     require_ipv4(limiter["target_source"], "limiter.target_source")
 
     traffic = trial["traffic"]
