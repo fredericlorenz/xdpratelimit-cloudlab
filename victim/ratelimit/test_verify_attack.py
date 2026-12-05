@@ -184,6 +184,53 @@ class VerifyAttackTests(unittest.TestCase):
                          [{"queue": 1, "cpu": 1, "packets": 12},
                           {"queue": 2, "cpu": 1, "packets": 512}])
 
+    def test_expected_missteering_is_valid_and_preserves_limiter_outcome(self):
+        summary, evidence = trial()
+        summary["target_queue"] = 2
+        queue_entries = evidence["maps"]["rl_queue_stats"]["entries"]
+        target_queue = queue_entries[0]["values"][0]["value"]
+        target_queue.update(passed=11, dropped=1)
+        queue_entries.append({
+            "key": 2,
+            "values": [{"cpu": 1, "value": {
+                "passed": 512, "dropped": 0, "bypassed": 0, "new_entries": 0,
+                "map_inserts": 0, "insert_fail": 0, "contention_drop": 0,
+            }}],
+        })
+
+        report = evaluate(summary, evidence, expect="missteered")
+
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual("missteered", report["outcome"])
+        self.assertEqual("reset", report["limiter_outcome"])
+        self.assertEqual("missteered", report["steering_outcome"])
+        self.assertEqual({1: 0, 2: 512}, report["chaff_packets_by_queue"])
+
+    def test_missteered_is_an_accepted_cli_expectation(self):
+        summary, evidence = trial()
+        summary["target_queue"] = 2
+        queue_entries = evidence["maps"]["rl_queue_stats"]["entries"]
+        queue_entries[0]["values"][0]["value"].update(passed=11, dropped=1)
+        queue_entries.append({
+            "key": 2,
+            "values": [{"cpu": 1, "value": {
+                "passed": 512, "dropped": 0, "bypassed": 0, "new_entries": 0,
+                "map_inserts": 0, "insert_fail": 0, "contention_drop": 0,
+            }}],
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "attack.json").write_text(json.dumps(summary))
+            (root / "capture.json").write_text(json.dumps(evidence))
+            argv = ["verify_attack.py", "--summary", str(root / "attack.json"),
+                    "--evidence", str(root / "capture.json"), "--expect", "missteered"]
+            with patch("sys.argv", argv), patch("verify_attack.RESULTS_DIR", root / "results"), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(), 0)
+            report = json.loads(
+                (root / "results" / "123" / "verification.json").read_text())
+            self.assertEqual("missteered", report["outcome"])
+
     def test_inconsistent_cpu_counters_rejected(self):
         summary, evidence = trial()
         evidence["maps"]["rl_stats"]["entries"][0]["values"][0]["cpu"] = 2

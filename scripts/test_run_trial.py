@@ -170,6 +170,24 @@ class HashTests(unittest.TestCase):
             crlf.write_bytes(b"first\r\nsecond\r\n")
             self.assertEqual(run_trial.text_sha256(lf), run_trial.text_sha256(crlf))
 
+    def test_prediction_rss_config_changes_only_sender_transform(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            actual = root / "rss.conf"
+            predicted = root / "rss-prediction.conf"
+            actual.write_text("key=01:02\nindir=0,1,2,3\nxfrm=symmetric-or-xor\n")
+
+            run_trial.write_prediction_rss(actual, predicted, "none")
+
+            self.assertEqual(
+                "key=01:02\nindir=0,1,2,3\nxfrm=none\n",
+                predicted.read_text(),
+            )
+            self.assertEqual(
+                "key=01:02\nindir=0,1,2,3\nxfrm=symmetric-or-xor\n",
+                actual.read_text(),
+            )
+
 
 class RemoteControllerTests(unittest.TestCase):
     @patch("run_trial.subprocess.run")

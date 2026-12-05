@@ -73,12 +73,59 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(["10.100.0.0/16"], settings["network"]["blackhole_routes"])
         self.assertEqual(900, settings["traffic"]["deadline_ms"])
 
-    def test_proxmox_example_does_not_require_cloudlab_setup_marker(self):
+    def test_cloudlab_mlx5_sensitivity_configs_expand_with_targeted_conditions(self):
         root = Path(__file__).resolve().parents[1]
-        controller, trials = experiment_config.load_configuration(
-            root / "configs/proxmox-virtio-smoke.yaml")
-        self.assertEqual(1, len(trials))
-        self.assertFalse(controller["require_setup_ready"])
+        expected_trials = {
+            "cloudlab-mlx5-queue-count.yaml": 9,
+            "cloudlab-mlx5-local-capacity.yaml": 18,
+            "cloudlab-mlx5-map-controls.yaml": 9,
+            "cloudlab-mlx5-traffic-sensitivity.yaml": 36,
+            "cloudlab-mlx5-limiter-sensitivity.yaml": 24,
+            "cloudlab-mlx5-rss-transform-check.yaml": 6,
+        }
+        expanded = {}
+        for filename, count in expected_trials.items():
+            with self.subTest(config=filename):
+                _, trials = experiment_config.load_configuration(root / "configs" / filename)
+                self.assertEqual(count, len(trials))
+                self.assertEqual(count, len({trial["name"] for trial in trials}))
+                expanded[filename] = trials
+
+        queue_trials = expanded["cloudlab-mlx5-queue-count.yaml"]
+        queue_cpu_pairs = {
+            (trial["settings"]["network"]["queue_count"],
+             tuple(trial["settings"]["network"]["irq_affinity"]["cpus"]))
+            for trial in queue_trials
+        }
+        self.assertEqual(
+            {(1, (0,)), (4, (0, 1, 2, 3)),
+             (8, (0, 1, 2, 3, 4, 5, 6, 7))},
+            queue_cpu_pairs,
+        )
+
+        capacity_trials = expanded["cloudlab-mlx5-local-capacity.yaml"]
+        capacity_expectations = {
+            (trial["settings"]["limiter"]["entries_per_lru"],
+             trial["settings"]["verification"]["expect"])
+            for trial in capacity_trials
+        }
+        self.assertEqual(
+            {(64, "reset"), (128, "reset"), (192, "reset"),
+             (256, "either"), (320, "retained"), (512, "retained")},
+            capacity_expectations,
+        )
+
+        map_trials = expanded["cloudlab-mlx5-map-controls.yaml"]
+        map_expectations = {
+            (trial["settings"]["limiter"]["map_mode"],
+             trial["settings"]["verification"]["expect"])
+            for trial in map_trials
+        }
+        self.assertEqual(
+            {("shared-local", "reset"), ("shared-global", "reset"),
+             ("hash-shared", "retained")},
+            map_expectations,
+        )
 
     def test_config_version_must_be_an_integer(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -194,6 +241,19 @@ class ConfigurationTests(unittest.TestCase):
         trial["limiter"]["map_mode"] = "shared-global"
         del trial["limiter"]["max_entries"]
         with self.assertRaisesRegex(ValueError, "max_entries"):
+            experiment_config.validate_trial(trial)
+
+    def test_missteered_expectation_requires_a_different_sender_transform(self):
+        trial = defaults()
+        trial["verification"]["expect"] = "missteered"
+        with self.assertRaisesRegex(ValueError, "prediction_transform"):
+            experiment_config.validate_trial(trial)
+
+        trial["traffic"]["prediction_transform"] = "none"
+        experiment_config.validate_trial(trial)
+
+        trial["traffic"]["chaff"] = "random"
+        with self.assertRaisesRegex(ValueError, "requires steered chaff"):
             experiment_config.validate_trial(trial)
 
     def test_unknown_matrix_path_is_rejected(self):

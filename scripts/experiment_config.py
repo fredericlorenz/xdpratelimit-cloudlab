@@ -13,7 +13,7 @@ MAP_MODES = {
     "hash-shared", "hash-percpu",
 }
 LOCAL_LRU_MODES = {"shared-local", "percpu-local"}
-EXPECTATIONS = {"reset", "retained", "either"}
+EXPECTATIONS = {"reset", "retained", "either", "missteered"}
 TRANSFORMS = {"auto", "none", "symmetric-or-xor"}
 KEY_MODES = {"source", "flow"}
 PROTOCOLS = {"udp", "tcp"}
@@ -55,6 +55,7 @@ ALLOWED_SECTIONS = {
         "destination", "source", "key", "protocol", "target_queue", "keys",
         "packets_per_key", "rate_pps", "source_port", "destination_port",
         "warmup_packets", "retry_packets", "deadline_ms", "chaff",
+        "prediction_transform",
         "dry_run_first",
     },
     "verification": {"expect", "drain_seconds"},
@@ -63,7 +64,7 @@ ALLOWED_SECTIONS = {
 OPTIONAL_FIELDS = {
     "network": {"blackhole_routes", "expected_nic"},
     "limiter": {"entries_per_lru", "max_entries"},
-    "traffic": {"deadline_ms"},
+    "traffic": {"deadline_ms", "prediction_transform"},
 }
 
 
@@ -261,6 +262,11 @@ def validate_trial(trial):
         fail(f"traffic.protocol must be one of {sorted(PROTOCOLS)}")
     if traffic["chaff"] not in CHAFF_MODES:
         fail(f"traffic.chaff must be one of {sorted(CHAFF_MODES)}")
+    prediction_transform = traffic.get("prediction_transform")
+    if prediction_transform is not None and (
+            not isinstance(prediction_transform, str) or
+            prediction_transform not in {"none", "symmetric-or-xor"}):
+        fail("traffic.prediction_transform must be none or symmetric-or-xor")
     if traffic["target_queue"] is not None:
         require_int(traffic["target_queue"], "traffic.target_queue", 0,
                     network["queue_count"] - 1)
@@ -293,6 +299,15 @@ def validate_trial(trial):
     verification = trial["verification"]
     if verification["expect"] not in EXPECTATIONS:
         fail(f"verification.expect must be one of {sorted(EXPECTATIONS)}")
+    if verification["expect"] == "missteered":
+        if traffic["chaff"] != "steered":
+            fail("verification.expect missteered requires steered chaff")
+        if prediction_transform is None:
+            fail("verification.expect missteered requires traffic.prediction_transform")
+        if rss["input_transform"] == "auto":
+            fail("verification.expect missteered requires an explicit NIC RSS transform")
+        if prediction_transform == rss["input_transform"]:
+            fail("missteering requires a prediction transform different from the NIC transform")
     drain_seconds = verification["drain_seconds"]
     if (isinstance(drain_seconds, bool) or not isinstance(drain_seconds, (int, float))
             or not 0 <= drain_seconds < math.inf):

@@ -1,16 +1,16 @@
 version: 1
 
 controller:
-  remote_repository: /root/xdp-lab
+  remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/proxmox
+  results_directory: results/cloudlab-mlx5-map-controls
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
-  require_setup_ready: false
-  build: true
+  require_setup_ready: true
+  build: false
   run_tests: true
-  continue_on_failure: false
+  continue_on_failure: true
   ssh_options:
     - -o
     - BatchMode=yes
@@ -24,17 +24,22 @@ defaults:
     queue_count: 4
     stop_irqbalance: true
     disable_rps: true
+    expected_nic:
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
     irq_affinity:
       enabled: true
-      name_pattern: "virtio1-input.{queue}"
+      name_pattern: "mlx5_comp{queue}@"
       cpus: [0, 1, 2, 3]
   rss:
-    input_transform: auto
+    input_transform: symmetric-or-xor
     apply_equal: true
   limiter:
     rate_pps: 1
     burst: 10
-    entries_per_lru: 16
+    entries_per_lru: 64
+    max_entries: 64
     key: source
     map_mode: shared-local
     target_source: 10.77.0.2
@@ -52,7 +57,7 @@ defaults:
     warmup_packets: 11
     retry_packets: 1
     chaff: steered
-    dry_run_first: true
+    dry_run_first: false
   verification:
     expect: reset
     drain_seconds: 1.0
@@ -60,4 +65,17 @@ defaults:
     detach: true
 
 experiments:
-  - name: proxmox-virtio-percpu-local
+  - name: map-control-shared-local
+    repetitions: 3
+  - name: map-control-shared-global
+    repetitions: 3
+    overrides:
+      limiter:
+        map_mode: shared-global
+  - name: map-control-hash-shared
+    repetitions: 3
+    overrides:
+      limiter:
+        map_mode: hash-shared
+      verification:
+        expect: retained

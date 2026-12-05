@@ -85,11 +85,9 @@ def load(document):
 
 
 class NoKeyConfigurationTests(unittest.TestCase):
-    def test_direct_and_model_plans_are_valid(self):
+    def test_cloudlab_direct_and_model_plans_are_valid(self):
         names = (
-            "proxmox-virtio-no-key-direct.yaml",
             "cloudlab-mlx5-no-key-direct.yaml",
-            "proxmox-virtio-no-key-model.yaml",
             "cloudlab-mlx5-no-key-model.yaml",
         )
         for name in names:
@@ -98,11 +96,9 @@ class NoKeyConfigurationTests(unittest.TestCase):
                 self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
                 self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
 
-    def test_rank_and_adaptive_plans_are_valid(self):
+    def test_cloudlab_rank_and_adaptive_plans_are_valid(self):
         names = (
-            "proxmox-virtio-no-key-rank.yaml",
             "cloudlab-mlx5-no-key-rank.yaml",
-            "proxmox-virtio-no-key-adaptive.yaml",
             "cloudlab-mlx5-no-key-adaptive.yaml",
         )
         for name in names:

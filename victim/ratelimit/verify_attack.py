@@ -2,6 +2,7 @@
 """Capture program-scoped evidence and verify a fresh, isolated source-key trial."""
 
 import argparse
+from collections import Counter
 import json
 import re
 import socket
@@ -107,8 +108,8 @@ def packet_counts(entries):
     return counts
 
 
-def evaluate(summary, evidence):
-    """Separate invalid trials from valid resets and valid retained-state controls."""
+def evaluate(summary, evidence, expect="either"):
+    """Separate invalid trials from limiter outcomes and RSS steering outcomes."""
     config, stats, events = unpack_evidence(evidence)
     failures = []
     def require(condition, message):
@@ -172,10 +173,33 @@ def evaluate(summary, evidence):
             "target did not start with a fresh global insertion")
     require(all(e["cpu"] == first["cpu"] and e["queue"] == first["queue"] for e in events),
             "target moved CPU or RX queue")
-    require(first["queue"] == summary["target_queue"], "target RSS prediction was incorrect")
+    if expect != "missteered":
+        require(first["queue"] == summary["target_queue"],
+                "target RSS prediction was incorrect")
+    target_counts = Counter((event["queue"], event["cpu"]) for event in events)
+    chaff_by_queue = Counter()
+    for (queue, cpu), count in queue_counts.items():
+        target_count = target_counts.get((queue, cpu), 0)
+        require(count >= target_count, "queue counters are below observed target packets")
+        if count >= target_count:
+            chaff_by_queue[queue] += count - target_count
+    for key, target_count in target_counts.items():
+        require(queue_counts.get(key, 0) >= target_count,
+                "target event is missing from queue counters")
+    require(sum(chaff_by_queue.values()) == summary["chaff_sent"],
+            "queue counters do not account for all chaff packets")
+    chaff_on_target_queue = chaff_by_queue[first["queue"]]
+    steering_outcome = "not-applicable"
     if summary["chaff_profile"] == "steered":
-        require(queue_counts.get((first["queue"], first["cpu"]), 0) == expected_packets,
-                "steered chaff did not all reach the target queue and CPU")
+        steering_outcome = ("steered" if chaff_on_target_queue == summary["chaff_sent"]
+                            else "missteered")
+        if expect != "missteered":
+            require(chaff_on_target_queue == summary["chaff_sent"],
+                    "steered chaff did not all reach the target queue")
+            require(queue_counts.get((first["queue"], first["cpu"]), 0) == expected_packets,
+                    "steered chaff did not all reach the target queue and CPU")
+    elif expect == "missteered":
+        require(False, "missteered expectation requires steered chaff")
     require(all(e["observed_ns"] > 0 for e in events) and
             all(a["observed_ns"] <= b["observed_ns"] for a, b in zip(events, events[1:])),
             "target event timestamps are incomplete or unordered")
@@ -213,8 +237,17 @@ def evaluate(summary, evidence):
     require(reset or retained, "retry is neither a proven reinsertion nor retained-state rate drop")
     if config["map_mode"] in (4, 5):
         require(not reset, "unexpected reinsertion in non-evicting control")
-    return {"valid": not failures, "outcome": "invalid" if failures else
-            ("reset" if reset else "retained"), "failures": failures,
+    limiter_outcome = "reset" if reset else "retained"
+    outcome = ("missteered" if expect == "missteered" and
+               steering_outcome == "missteered" else limiter_outcome)
+    return {"valid": not failures,
+            "outcome": "invalid" if failures else outcome,
+            "limiter_outcome": limiter_outcome,
+            "steering_outcome": steering_outcome,
+            "sender_predicted_target_queue": summary["target_queue"],
+            "actual_target_queue": first["queue"],
+            "chaff_packets_by_queue": dict(sorted(chaff_by_queue.items())),
+            "failures": failures,
             "recover_at_ns": recover_at, "victim_margin_ns": margin,
             **diagnostics,
             "config": config, "target_stats": stats}
@@ -238,7 +271,8 @@ def main():
                         help="archive root (default: repository results directory)")
     parser.add_argument("--result-name", type=result_name,
                         help="descriptive prefix for the archived trial directory")
-    parser.add_argument("--expect", choices=("reset", "retained", "either"), default="reset")
+    parser.add_argument("--expect", choices=("reset", "retained", "either", "missteered"),
+                        default="reset")
     args = parser.parse_args()
 
     summary = evidence = None
@@ -248,7 +282,7 @@ def main():
                     capture(args.program_id))
         if args.save_evidence:
             save_json(args.save_evidence, evidence)
-        report = evaluate(summary, evidence)
+        report = evaluate(summary, evidence, args.expect)
     except (OSError, ValueError, KeyError, TypeError, IndexError, struct.error,
             subprocess.CalledProcessError) as error:
         report = {"valid": False, "outcome": "invalid", "failures": [str(error)]}

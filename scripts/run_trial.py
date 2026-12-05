@@ -51,6 +51,16 @@ def traffic_arguments(settings, trial_id, rss_path, summary_path, repo, dry_run=
     ]
 
 
+def write_prediction_rss(source, destination, transform):
+    lines = source.read_text(encoding="utf-8").splitlines()
+    transform_lines = [index for index, line in enumerate(lines)
+                       if line.startswith("xfrm=")]
+    if len(transform_lines) != 1:
+        raise TrialError("exported RSS config must contain exactly one xfrm field")
+    lines[transform_lines[0]] = f"xfrm={transform}"
+    destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def archive_trial_extras(work_dir, result_dir, manifest):
     result_dir.mkdir(parents=True, exist_ok=True)
     for source in work_dir.iterdir():
@@ -97,20 +107,29 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
                             "download RSS configuration")
         controller.download("victim", f"{remote_dir}/victim-diagnostics.txt",
                             work_dir / "victim-diagnostics.txt", "download diagnostics")
-        controller.upload("attacker", rss_local, f"{remote_dir}/rss.conf",
-                          "upload RSS configuration")
+        rss_remote_path = f"{remote_dir}/rss.conf"
+        prediction_transform = settings["traffic"].get("prediction_transform")
+        if prediction_transform is None:
+            controller.upload("attacker", rss_local, rss_remote_path,
+                              "upload RSS configuration")
+        else:
+            prediction_rss = work_dir / "rss-prediction.conf"
+            write_prediction_rss(rss_local, prediction_rss, prediction_transform)
+            rss_remote_path = f"{remote_dir}/rss-prediction.conf"
+            controller.upload("attacker", prediction_rss, rss_remote_path,
+                              "upload RSS prediction configuration")
 
         repo = controller.settings["remote_repository"]
         if settings["traffic"]["dry_run_first"]:
             controller.remote_command(
                 "attacker",
-                traffic_arguments(settings, trial_id, f"{remote_dir}/rss.conf", "",
+                traffic_arguments(settings, trial_id, rss_remote_path, "",
                                   repo, True),
                 "attack dry run",
             )
         attack_result = controller.remote_command(
             "attacker",
-            traffic_arguments(settings, trial_id, f"{remote_dir}/rss.conf",
+            traffic_arguments(settings, trial_id, rss_remote_path,
                               f"{remote_dir}/attack.json", repo),
             "execute attack",
         )
