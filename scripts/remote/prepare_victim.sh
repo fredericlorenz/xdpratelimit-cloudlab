@@ -251,6 +251,11 @@ if [[ $stop_irqbalance == 1 ]] && (( irqbalance_available )); then
     sudo systemctl stop irqbalance
 fi
 
+# mlx5 rejects channel reductions while RSS still references queues being removed.
+if (( queue_count < original_combined )); then
+    sudo ethtool -X "$iface" equal "$queue_count"
+fi
+
 channels_changed=1
 sudo ethtool -L "$iface" combined "$queue_count"
 
