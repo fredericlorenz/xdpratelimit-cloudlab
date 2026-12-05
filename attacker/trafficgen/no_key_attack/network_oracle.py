@@ -110,7 +110,12 @@ class NetworkOracle:
         self.probe.close()
         self.raw.close()
 
+    def ensure_budget(self, packets):
+        if self.sent_packets + packets > self.settings.max_online_packets:
+            raise OracleError("online packet budget exhausted")
+
     def send_chaff(self, flows):
+        self.ensure_budget(len(flows))
         for flow in flows:
             packet = udp_packet(flow, self.settings.destination, self.sequence)
             self.sequence += 1
@@ -137,6 +142,7 @@ class NetworkOracle:
             time.sleep(self.settings.settle_ms / 1000)
 
     def target_probe(self, trial_id, phase, timeout_ms):
+        self.ensure_budget(1)
         payload = MAGIC + struct.pack("!III", self.sequence & 0xffffffff,
                                       trial_id & 0xffffffff, phase & 0xffffffff)
         self.sequence += 1

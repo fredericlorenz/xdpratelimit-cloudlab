@@ -1,0 +1,88 @@
+"""Offline tests for direct admission-oracle calibration and discovery."""
+
+import json
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+from no_key_attack.calibrate import choose_window
+from no_key_attack.direct import discover, load_set
+from no_key_attack.network_oracle import ChaffTuple, OracleError
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_discovery_doubles_the_batch_and_confirms_it(self):
+        class FakeOracle:
+            def __init__(self):
+                self.calls = []
+
+            def score(self, flows, label, repeats, required):
+                self.calls.append((label, len(flows), repeats, required))
+                return label in ("search-4", "confirm")
+
+        pool = [ChaffTuple(f"10.100.0.{index}", 20000 + index, 1235)
+                for index in range(1, 9)]
+        oracle = FakeOracle()
+        learned = discover(oracle, pool, 2, 8, 3, 2, 5)
+        self.assertEqual(learned, pool[:4])
+        self.assertEqual(
+            oracle.calls,
+            [
+                ("no-chaff-control", 0, 3, 1),
+                ("search-2", 2, 3, 2),
+                ("search-4", 4, 3, 2),
+                ("confirm", 4, 5, 4),
+            ],
+        )
+
+    def test_no_chaff_admission_invalidates_the_oracle(self):
+        oracle = types.SimpleNamespace(score=lambda *_: True)
+        with self.assertRaisesRegex(OracleError, "no-chaff control"):
+            discover(oracle, [], 1, 1, 1, 1, 1)
+
+
+class CalibrationTests(unittest.TestCase):
+    def test_window_uses_sixty_percent_of_shortest_recovery(self):
+        self.assertEqual(choose_window([105, 99], 10, 5), (59, 7))
+        with self.assertRaisesRegex(OracleError, "too short"):
+            choose_window([10, 12], 10, 5)
+
+
+class ReplaySetTests(unittest.TestCase):
+    def test_replay_set_must_match_the_current_target(self):
+        configuration = {
+            "source": "10.77.0.2",
+            "destination": "10.77.0.1",
+            "source_port": 50000,
+            "destination_port": 1234,
+            "chaff_port": 1235,
+            "candidate_network": "10.100.0.0/16",
+        }
+        document = {
+            "schema_version": 1,
+            "status": "complete",
+            "set_confirmed": True,
+            "configuration": configuration,
+            "learned_set": [{
+                "source": "10.100.0.1",
+                "source_port": 20001,
+                "destination_port": 1235,
+            }],
+        }
+        settings = types.SimpleNamespace(**{
+            field: configuration[field] for field in configuration
+            if field != "candidate_network"
+        })
+        args = types.SimpleNamespace(candidate_network="10.100.0.0/16")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "set.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(len(load_set(path, args, settings)), 1)
+            settings.source_port = 50001
+            with self.assertRaisesRegex(ValueError, "source_port differs"):
+                load_set(path, args, settings)
+
+
+if __name__ == "__main__":
+    unittest.main()

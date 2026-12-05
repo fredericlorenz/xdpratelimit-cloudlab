@@ -17,7 +17,8 @@ def source_pool(document):
     if document.get("schema_version") != 1:
         raise ValueError("source file must use schema version 1")
 
-    if document.get("set_confirmed") is True:
+    if (document.get("status") == "complete" and
+            document.get("set_confirmed") is True):
         entries = document.get("learned_set")
         config = document.get("configuration")
     elif (document.get("method") == "binary-oracle-group-testing" and

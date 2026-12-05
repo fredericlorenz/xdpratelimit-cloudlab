@@ -5,8 +5,14 @@ import struct
 import types
 import unittest
 
-from no_key_attack.network_oracle import (ChaffTuple, NetworkOracle, candidates,
-                                          checksum, udp_packet)
+from no_key_attack.network_oracle import (
+    ChaffTuple,
+    NetworkOracle,
+    OracleError,
+    candidates,
+    checksum,
+    udp_packet,
+)
 
 
 class PacketTests(unittest.TestCase):
@@ -33,6 +39,14 @@ class PacketTests(unittest.TestCase):
 
 
 class TargetStateTests(unittest.TestCase):
+    def test_packet_budget_is_a_hard_ceiling(self):
+        oracle = object.__new__(NetworkOracle)
+        oracle.settings = types.SimpleNamespace(max_online_packets=10)
+        oracle.sent_packets = 9
+        oracle.ensure_budget(1)
+        with self.assertRaisesRegex(OracleError, "budget exhausted"):
+            oracle.ensure_budget(2)
+
     def test_target_blocked_consumes_burst_and_reuses_first_admission(self):
         class Fake:
             settings = types.SimpleNamespace(

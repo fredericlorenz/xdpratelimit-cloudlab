@@ -90,6 +90,7 @@ class CandidatePoolTests(unittest.TestCase):
     def test_confirmed_pool_enforces_network_and_destination_port(self):
         document = {
             "schema_version": 1,
+            "status": "complete",
             "set_confirmed": True,
             "configuration": {
                 "candidate_network": "10.100.0.0/16",
@@ -104,6 +105,10 @@ class CandidatePoolTests(unittest.TestCase):
         self.assertEqual(1, len(source_pool(document)[0]))
         document["learned_set"][0]["destination_port"] = 1234
         with self.assertRaisesRegex(ValueError, "destination port"):
+            source_pool(document)
+
+        document["status"] = "failed"
+        with self.assertRaisesRegex(ValueError, "no confirmed batch"):
             source_pool(document)
 
     def test_size_list_sorts_and_deduplicates(self):

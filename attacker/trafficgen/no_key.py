@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Entry point for attack workflows that do not use the victim's RSS key."""
+
+import importlib
+import sys
+
+
+STAGES = {
+    "profile": (
+        "no_key_attack.calibrate",
+        "calibrate the owned-flow oracle and discover a candidate set",
+    ),
+    "direct": (
+        "no_key_attack.direct",
+        "learn or replay a direct eviction set",
+    ),
+}
+
+
+def main(argv=None):
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if not arguments or arguments[0] in ("-h", "--help"):
+        print("usage: no_key.py STAGE [stage options]\n")
+        for name, (_, description) in STAGES.items():
+            print(f"  {name:10} {description}")
+        return 0 if arguments else 2
+
+    stage, *stage_arguments = arguments
+    if stage not in STAGES:
+        print(f"unknown no-key stage: {stage}; use --help", file=sys.stderr)
+        return 2
+    module = importlib.import_module(STAGES[stage][0])
+    result = module.main(stage_arguments)
+    return 0 if result is None else result
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

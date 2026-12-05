@@ -24,6 +24,7 @@ DEFAULTS = {
     "pace_us": 0,
     "burst_packets": 1,
     "chaff_packets_per_key": 2,
+    "max_online_packets": 4_000_000,
 }
 TARGET_FIELDS = (
     "interface", "source", "destination", "source_port", "destination_port",
@@ -32,6 +33,7 @@ TARGET_FIELDS = (
 POSITIVE_FIELDS = (
     "flush_keys", "anchor_timeout_ms", "timeout_ms", "deadline_ms",
     "recovery_wait_ms", "burst_packets", "chaff_packets_per_key",
+    "max_online_packets",
 )
 NONNEGATIVE_FIELDS = ("seed", "settle_ms", "pace_us")
 
@@ -45,6 +47,8 @@ def add_profile_options(parser, *, timing=True):
                         help="packets sent per distinct chaff source key")
     parser.add_argument("--recovery-wait-ms", type=int,
                         help="wait before retrying an unavailable anchor")
+    parser.add_argument("--max-online-packets", type=int,
+                        help="hard ceiling for packets sent by this process")
     if timing:
         parser.add_argument("--timeout-ms", type=int)
         parser.add_argument("--anchor-timeout-ms", type=int)
