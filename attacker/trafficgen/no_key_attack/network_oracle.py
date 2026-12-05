@@ -17,6 +17,10 @@ class OracleError(RuntimeError):
     """A trial could not give a trustworthy admission decision."""
 
 
+class IncompleteTrialError(OracleError):
+    """A transient timing condition invalidated one admission trial."""
+
+
 @dataclass(frozen=True)
 class ChaffTuple:
     source: str
@@ -87,6 +91,7 @@ class NetworkOracle:
         self.flush_cursor = 1
         self.sent_packets = 0
         self.trials = []
+        self.retry_events = []
         self.sequence = 1
         self.raw = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
         try:
@@ -184,7 +189,8 @@ class NetworkOracle:
                 trial_id, phase, self.settings.anchor_timeout_ms)
             phase += 1
             if not admitted:
-                raise OracleError("target burst ended before the calibrated count")
+                raise IncompleteTrialError(
+                    "target burst ended before the calibrated count")
 
         baseline, _ = self.target_probe(trial_id, phase, self.settings.timeout_ms)
         phase += 1
@@ -206,7 +212,8 @@ class NetworkOracle:
             trial_id, phase, self.settings.timeout_ms)
         elapsed_ms = (retry_started - started) / 1_000_000
         if elapsed_ms >= self.settings.deadline_ms:
-            raise OracleError("retry missed recovery deadline; shorten trial or lower rate")
+            raise IncompleteTrialError(
+                "retry missed recovery deadline; shorten trial or lower rate")
 
         self.trials.append({
             "label": label,
@@ -242,7 +249,7 @@ class NetworkOracle:
             phase += 1
             elapsed_ms = (retry_started - started) / 1_000_000
             if elapsed_ms >= self.settings.deadline_ms:
-                raise OracleError("cycle retry missed recovery deadline")
+                raise IncompleteTrialError("cycle retry missed recovery deadline")
             outcomes.append(admitted)
             if not admitted:
                 break
