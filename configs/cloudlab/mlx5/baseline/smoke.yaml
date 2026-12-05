@@ -3,14 +3,14 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results
+  results_directory: results/raw/cloudlab/mlx5/baseline
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
   require_setup_ready: true
   build: false
   run_tests: true
-  continue_on_failure: true
+  continue_on_failure: false
   ssh_options:
     - -o
     - BatchMode=yes
@@ -39,7 +39,6 @@ defaults:
     rate_pps: 1
     burst: 10
     entries_per_lru: 16
-    max_entries: 64
     key: source
     map_mode: shared-local
     target_source: 10.77.0.2
@@ -57,32 +56,12 @@ defaults:
     warmup_packets: 11
     retry_packets: 1
     chaff: steered
-    dry_run_first: false
+    dry_run_first: true
   verification:
-    expect: either
+    expect: reset
     drain_seconds: 1.0
   cleanup:
     detach: true
 
 experiments:
-  - name: local-lru-sweep
-    repetitions: 3
-    matrix:
-      limiter.map_mode: [shared-local, percpu-local]
-      limiter.entries_per_lru: [16, 32, 64]
-      traffic.chaff: [steered, random]
-  - name: common-lru-sweep
-    repetitions: 3
-    matrix:
-      limiter.map_mode: [shared-global, percpu-global]
-      limiter.max_entries: [64, 128, 256]
-      traffic.chaff: [steered, random]
-  - name: non-evicting-controls
-    repetitions: 3
-    overrides:
-      verification:
-        expect: retained
-    matrix:
-      limiter.map_mode: [hash-shared, hash-percpu]
-      limiter.max_entries: [64, 128, 256]
-      traffic.chaff: [steered, random]
+  - name: mlx5-percpu-local

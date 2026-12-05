@@ -87,8 +87,8 @@ def load(document):
 class NoKeyConfigurationTests(unittest.TestCase):
     def test_cloudlab_direct_and_model_plans_are_valid(self):
         names = (
-            "cloudlab-mlx5-no-key-direct.yaml",
-            "cloudlab-mlx5-no-key-model.yaml",
+            "cloudlab/mlx5/no-key/direct.yaml",
+            "cloudlab/mlx5/no-key/model.yaml",
         )
         for name in names:
             with self.subTest(name=name):
@@ -98,8 +98,8 @@ class NoKeyConfigurationTests(unittest.TestCase):
 
     def test_cloudlab_rank_and_adaptive_plans_are_valid(self):
         names = (
-            "cloudlab-mlx5-no-key-rank.yaml",
-            "cloudlab-mlx5-no-key-adaptive.yaml",
+            "cloudlab/mlx5/no-key/rank.yaml",
+            "cloudlab/mlx5/no-key/adaptive.yaml",
         )
         for name in names:
             with self.subTest(name=name):

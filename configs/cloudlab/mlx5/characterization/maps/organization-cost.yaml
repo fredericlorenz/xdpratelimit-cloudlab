@@ -3,7 +3,7 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/cloudlab-intel-e810-c
+  results_directory: results/raw/cloudlab/mlx5/characterization/maps/organization-cost
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
@@ -25,21 +25,21 @@ defaults:
     stop_irqbalance: true
     disable_rps: true
     expected_nic:
-      driver: ice
-      model: E810-C
-      link_speed_mbps: 100000
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
     irq_affinity:
       enabled: true
-      name_pattern: "ice-enp23s0f0np0-TxRx-{queue}"
+      name_pattern: "mlx5_comp{queue}@"
       cpus: [0, 1, 2, 3]
   rss:
-    input_transform: auto
+    input_transform: symmetric-or-xor
     apply_equal: true
   limiter:
     rate_pps: 1
     burst: 10
-    entries_per_lru: 16
-    max_entries: 64
+    entries_per_lru: 64
+    max_entries: 256
     key: source
     map_mode: shared-local
     target_source: 10.77.0.2
@@ -65,24 +65,25 @@ defaults:
     detach: true
 
 experiments:
-  - name: local-lru-sweep
-    repetitions: 3
+  - name: map-cost-shared-local
+    repetitions: 5
     matrix:
-      limiter.map_mode: [shared-local, percpu-local]
-      limiter.entries_per_lru: [16, 32, 64]
-      traffic.chaff: [steered, random]
-  - name: common-lru-sweep
-    repetitions: 3
-    matrix:
-      limiter.map_mode: [shared-global, percpu-global]
-      limiter.max_entries: [64, 128, 256]
-      traffic.chaff: [steered, random]
-  - name: non-evicting-controls
-    repetitions: 3
+      traffic.keys: [64, 128, 256, 512]
+
+  - name: map-cost-shared-global
+    repetitions: 5
     overrides:
+      limiter:
+        map_mode: shared-global
+    matrix:
+      traffic.keys: [64, 128, 256, 512]
+
+  - name: map-cost-hash-shared
+    repetitions: 5
+    overrides:
+      limiter:
+        map_mode: hash-shared
       verification:
         expect: retained
     matrix:
-      limiter.map_mode: [hash-shared, hash-percpu]
-      limiter.max_entries: [64, 128, 256]
-      traffic.chaff: [steered, random]
+      traffic.keys: [64, 128, 256, 512]

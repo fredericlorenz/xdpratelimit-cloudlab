@@ -3,7 +3,7 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/cloudlab-mlx5-traffic-sensitivity
+  results_directory: results/raw/cloudlab/mlx5/characterization/sensitivity/limiter
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
@@ -64,9 +64,24 @@ defaults:
     detach: true
 
 experiments:
-  - name: traffic-workload-sensitivity
+  - name: limiter-sensitivity-burst-10
     repetitions: 3
+    overrides:
+      limiter:
+        burst: 10
+      traffic:
+        warmup_packets: 11
     matrix:
-      traffic.keys: [32, 64, 256]
-      traffic.rate_pps: [0, 10000]
-      traffic.chaff: [steered, random]
+      limiter.map_mode: [shared-local, percpu-local]
+      limiter.rate_pps: [1, 10]
+
+  - name: limiter-sensitivity-burst-50
+    repetitions: 3
+    overrides:
+      limiter:
+        burst: 50
+      traffic:
+        warmup_packets: 51
+    matrix:
+      limiter.map_mode: [shared-local, percpu-local]
+      limiter.rate_pps: [1, 10]

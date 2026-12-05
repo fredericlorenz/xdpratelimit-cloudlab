@@ -63,9 +63,9 @@ class ConfigurationTests(unittest.TestCase):
     def test_example_configs(self):
         root = Path(__file__).resolve().parents[1]
         _, single = experiment_config.load_configuration(
-            root / "configs/cloudlab-mlx5-smoke.yaml")
+            root / "configs/cloudlab/mlx5/baseline/smoke.yaml")
         _, matrix = experiment_config.load_configuration(
-            root / "configs/cloudlab-mlx5-sweep.yaml")
+            root / "configs/cloudlab/mlx5/baseline/sweep.yaml")
         self.assertEqual(1, len(single))
         self.assertEqual(108, len(matrix))
         self.assertEqual(108, len({trial["name"] for trial in matrix}))
@@ -73,15 +73,15 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(["10.100.0.0/16"], settings["network"]["blackhole_routes"])
         self.assertEqual(900, settings["traffic"]["deadline_ms"])
 
-    def test_cloudlab_mlx5_sensitivity_configs_expand_with_targeted_conditions(self):
+    def test_cloudlab_mlx5_characterization_configs_expand_with_targeted_conditions(self):
         root = Path(__file__).resolve().parents[1]
         expected_trials = {
-            "cloudlab-mlx5-queue-count.yaml": 9,
-            "cloudlab-mlx5-local-capacity.yaml": 18,
-            "cloudlab-mlx5-map-controls.yaml": 9,
-            "cloudlab-mlx5-traffic-sensitivity.yaml": 36,
-            "cloudlab-mlx5-limiter-sensitivity.yaml": 24,
-            "cloudlab-mlx5-rss-transform-check.yaml": 6,
+            "cloudlab/mlx5/characterization/topology/queue-count.yaml": 9,
+            "cloudlab/mlx5/characterization/capacity/local-capacity.yaml": 18,
+            "cloudlab/mlx5/characterization/maps/controls.yaml": 9,
+            "cloudlab/mlx5/characterization/sensitivity/traffic.yaml": 36,
+            "cloudlab/mlx5/characterization/sensitivity/limiter.yaml": 24,
+            "cloudlab/mlx5/characterization/steering/rss-transform-check.yaml": 6,
         }
         expanded = {}
         for filename, count in expected_trials.items():
@@ -91,7 +91,7 @@ class ConfigurationTests(unittest.TestCase):
                 self.assertEqual(count, len({trial["name"] for trial in trials}))
                 expanded[filename] = trials
 
-        queue_trials = expanded["cloudlab-mlx5-queue-count.yaml"]
+        queue_trials = expanded["cloudlab/mlx5/characterization/topology/queue-count.yaml"]
         queue_cpu_pairs = {
             (trial["settings"]["network"]["queue_count"],
              tuple(trial["settings"]["network"]["irq_affinity"]["cpus"]))
@@ -103,7 +103,8 @@ class ConfigurationTests(unittest.TestCase):
             queue_cpu_pairs,
         )
 
-        capacity_trials = expanded["cloudlab-mlx5-local-capacity.yaml"]
+        capacity_trials = expanded[
+            "cloudlab/mlx5/characterization/capacity/local-capacity.yaml"]
         capacity_expectations = {
             (trial["settings"]["limiter"]["entries_per_lru"],
              trial["settings"]["verification"]["expect"])
@@ -115,7 +116,7 @@ class ConfigurationTests(unittest.TestCase):
             capacity_expectations,
         )
 
-        map_trials = expanded["cloudlab-mlx5-map-controls.yaml"]
+        map_trials = expanded["cloudlab/mlx5/characterization/maps/controls.yaml"]
         map_expectations = {
             (trial["settings"]["limiter"]["map_mode"],
              trial["settings"]["verification"]["expect"])

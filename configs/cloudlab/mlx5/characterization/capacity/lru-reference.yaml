@@ -3,14 +3,14 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/cloudlab-broadcom-bcm57414
+  results_directory: results/raw/cloudlab/mlx5/characterization/capacity/lru-reference
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
   require_setup_ready: true
   build: false
   run_tests: true
-  continue_on_failure: false
+  continue_on_failure: true
   ssh_options:
     - -o
     - BatchMode=yes
@@ -25,21 +25,20 @@ defaults:
     stop_irqbalance: true
     disable_rps: true
     expected_nic:
-      driver: bnxt_en
-      model: BCM57414
+      driver: mlx5_core
+      model: ConnectX-5
       link_speed_mbps: 25000
     irq_affinity:
       enabled: true
-      match_mode: ordinal
-      name_pattern: "TxRx-"
+      name_pattern: "mlx5_comp{queue}@"
       cpus: [0, 1, 2, 3]
   rss:
-    input_transform: auto
+    input_transform: symmetric-or-xor
     apply_equal: true
   limiter:
     rate_pps: 1
     burst: 10
-    entries_per_lru: 16
+    entries_per_lru: 64
     key: source
     map_mode: shared-local
     target_source: 10.77.0.2
@@ -57,12 +56,16 @@ defaults:
     warmup_packets: 11
     retry_packets: 1
     chaff: steered
-    dry_run_first: true
+    dry_run_first: false
   verification:
-    expect: reset
+    expect: either
     drain_seconds: 1.0
   cleanup:
     detach: true
 
 experiments:
-  - name: percpu-local-smoke
+  - name: lru-reference-pressure
+    repetitions: 5
+    matrix:
+      traffic.keys: [64, 128, 192, 256]
+      traffic.packets_per_key: [1, 2]

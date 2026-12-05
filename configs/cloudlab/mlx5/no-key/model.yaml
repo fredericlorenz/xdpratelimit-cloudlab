@@ -3,7 +3,7 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-no-key-trials
-  results_directory: results/cloudlab-mlx5-no-key-model
+  results_directory: results/raw/cloudlab/mlx5/no-key/model
   command_timeout_seconds: 7200
   require_clean: true
   require_same_commit: true

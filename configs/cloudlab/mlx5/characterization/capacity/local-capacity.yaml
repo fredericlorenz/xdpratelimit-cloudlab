@@ -3,7 +3,7 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/cloudlab-mlx5-lru-reference
+  results_directory: results/raw/cloudlab/mlx5/characterization/capacity/local-capacity
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
@@ -48,8 +48,8 @@ defaults:
     key: source
     protocol: udp
     target_queue: null
-    keys: 256
-    packets_per_key: 2
+    keys: 255
+    packets_per_key: 1
     rate_pps: 0
     source_port: 50000
     destination_port: 1234
@@ -58,14 +58,27 @@ defaults:
     chaff: steered
     dry_run_first: false
   verification:
-    expect: either
+    expect: reset
     drain_seconds: 1.0
   cleanup:
     detach: true
 
 experiments:
-  - name: lru-reference-pressure
-    repetitions: 5
+  - name: shared-local-capacity-reset
+    repetitions: 3
     matrix:
-      traffic.keys: [64, 128, 192, 256]
-      traffic.packets_per_key: [1, 2]
+      limiter.entries_per_lru: [64, 128, 192]
+  - name: shared-local-capacity-boundary
+    repetitions: 3
+    overrides:
+      limiter:
+        entries_per_lru: 256
+      verification:
+        expect: either
+  - name: shared-local-capacity-retained
+    repetitions: 3
+    overrides:
+      verification:
+        expect: retained
+    matrix:
+      limiter.entries_per_lru: [320, 512]

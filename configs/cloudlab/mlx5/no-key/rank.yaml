@@ -3,8 +3,8 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-no-key-trials
-  results_directory: results/cloudlab-mlx5-no-key-direct
-  command_timeout_seconds: 300
+  results_directory: results/raw/cloudlab/mlx5/no-key/rank
+  command_timeout_seconds: 7200
   require_clean: true
   require_same_commit: true
   require_setup_ready: true
@@ -47,11 +47,11 @@ oracle:
   flush_network: 10.192.0.0/11
 
 workflow:
-  mode: direct
+  mode: rank
   quiet_ms: 2000
   rounds: 3
   max_burst: 8
-  initial_keys: 64
+  initial_keys: 128
   max_keys: 512
   flush_keys: 512
   chaff_packets_per_key: 2
@@ -59,3 +59,10 @@ workflow:
   replay_cycles: 5
   max_online_packets: 4000000
   seed: 707
+  rank_trials: 500
+  rank_subset_size: 0
+  rank_calibration_sizes: [4, 8, 12, 16, 20, 24, 28, 32]
+  rank_calibration_repeats: 12
+  rank_evaluation_sizes: [24, 28, 32]
+  source_count: 24
+  compare_repeats: 20

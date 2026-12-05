@@ -3,7 +3,7 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/cloudlab-mlx5-rss-transform-check
+  results_directory: results/raw/cloudlab/mlx5/characterization/sensitivity/traffic
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true
@@ -64,12 +64,9 @@ defaults:
     detach: true
 
 experiments:
-  - name: rss-transform-positive-control
+  - name: traffic-workload-sensitivity
     repetitions: 3
-  - name: rss-transform-negative-control
-    repetitions: 3
-    overrides:
-      traffic:
-        prediction_transform: none
-      verification:
-        expect: missteered
+    matrix:
+      traffic.keys: [32, 64, 256]
+      traffic.rate_pps: [0, 10000]
+      traffic.chaff: [steered, random]
