@@ -14,6 +14,10 @@ STAGES = {
         "no_key_attack.direct",
         "learn or replay a direct eviction set",
     ),
+    "rank": (
+        "no_key_attack.rank",
+        "learn and refine a ranked eviction set",
+    ),
 }
 
 
