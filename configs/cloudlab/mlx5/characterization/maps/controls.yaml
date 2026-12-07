@@ -50,7 +50,7 @@ defaults:
     protocol: udp
     target_queue: null
     keys: 256
-    packets_per_key: 1
+    packets_per_key: 2
     rate_pps: 0
     source_port: 50000
     destination_port: 1234
