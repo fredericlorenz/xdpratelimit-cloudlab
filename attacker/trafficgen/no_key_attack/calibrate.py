@@ -169,20 +169,27 @@ def discover_eviction(oracle, settings, args, result):
         "candidate_seed": args.candidate_seed,
         "working_keys": 0,
         "replay_admissions": [],
+        "validation_attempts": [],
     }
     result["eviction_discovery"] = discovery
     try:
         pool = candidates(args.candidate_network, args.max_keys,
                           args.candidate_seed, settings.chaff_port)
+
+        def replayable(flows):
+            replay = oracle.cycle(flows, args.validation_cycles, "calibration-replay")
+            discovery["working_keys"] = len(flows)
+            discovery["replay_admissions"] = replay
+            discovery["validation_attempts"].append({
+                "keys": len(flows),
+                "admissions": replay,
+            })
+            return len(replay) == args.validation_cycles and all(replay)
+
         learned = discover(
             oracle, pool, args.initial_keys, args.max_keys,
-            args.repeats, args.required, args.confirm_repeats)
-        replay = oracle.cycle(learned, args.validation_cycles,
-                              "calibration-replay")
-        discovery["working_keys"] = len(learned)
-        discovery["replay_admissions"] = replay
-        if len(replay) != args.validation_cycles or not all(replay):
-            raise OracleError("working batch failed continuous replay")
+            args.repeats, args.required, args.confirm_repeats, replayable)
+        replay = discovery["replay_admissions"]
         discovery["status"] = "complete"
         if args.set_output:
             configuration = settings_document(settings)

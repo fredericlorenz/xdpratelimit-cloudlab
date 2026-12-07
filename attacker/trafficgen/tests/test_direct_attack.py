@@ -36,6 +36,31 @@ class DiscoveryTests(unittest.TestCase):
             ],
         )
 
+    def test_failed_continuous_replay_resumes_with_a_larger_batch(self):
+        class FakeOracle:
+            def __init__(self):
+                self.calls = []
+
+            def score(self, flows, label, repeats, required):
+                self.calls.append((label, len(flows), repeats, required))
+                return label != "no-chaff-control"
+
+        pool = [ChaffTuple(f"10.100.0.{index}", 20000 + index, 1235)
+                for index in range(1, 9)]
+        validated = []
+
+        def replayable(flows):
+            validated.append(len(flows))
+            return len(flows) == 4
+
+        oracle = FakeOracle()
+        learned = discover(oracle, pool, 2, 8, 3, 2, 5, replayable)
+
+        self.assertEqual(pool[:4], learned)
+        self.assertEqual([2, 4], validated)
+        self.assertIn(("confirm", 2, 5, 4), oracle.calls)
+        self.assertIn(("confirm", 4, 5, 4), oracle.calls)
+
     def test_no_chaff_admission_invalidates_the_oracle(self):
         oracle = types.SimpleNamespace(score=lambda *_: True)
         with self.assertRaisesRegex(OracleError, "no-chaff control"):

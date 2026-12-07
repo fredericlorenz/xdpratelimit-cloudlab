@@ -96,7 +96,7 @@ def load_set(path, args, settings):
 
 
 def discover(oracle, pool, initial_keys, max_keys, repeats, required,
-             confirm_repeats):
+             confirm_repeats, validator=None):
     if oracle.score([], "no-chaff-control", repeats, 1):
         raise OracleError("no-chaff control admitted a blocked target")
 
@@ -104,15 +104,15 @@ def discover(oracle, pool, initial_keys, max_keys, repeats, required,
     while True:
         selected = pool[:count]
         if oracle.score(selected, f"search-{count}", repeats, required):
-            break
+            threshold = math.ceil(confirm_repeats * required / repeats)
+            confirmed = oracle.score(
+                selected, "confirm", confirm_repeats, threshold)
+            if confirmed and (validator is None or validator(selected)):
+                return selected
         if count == max_keys:
-            raise OracleError("no evicting batch found within --max-keys")
+            kind = "stable evicting" if validator is not None else "evicting"
+            raise OracleError(f"no {kind} batch found within --max-keys")
         count = min(max_keys, count * 2)
-
-    threshold = math.ceil(confirm_repeats * required / repeats)
-    if not oracle.score(selected, "confirm", confirm_repeats, threshold):
-        raise OracleError("candidate set failed independent confirmation")
-    return selected
 
 
 def main(argv=None):
@@ -136,10 +136,17 @@ def main(argv=None):
         if args.mode == "learn":
             pool = candidates(args.candidate_network, args.max_keys,
                               settings.seed, settings.chaff_port)
-            learned = discover(
-                oracle, pool, args.initial_keys, args.max_keys,
-                args.repeats, args.required, args.confirm_repeats)
-        outcomes = oracle.cycle(learned, args.cycles, "replay-cycles")
+
+            def replayable(flows):
+                nonlocal outcomes
+                outcomes = oracle.cycle(flows, args.cycles, "replay-cycles")
+                return len(outcomes) == args.cycles and all(outcomes)
+
+            learned = discover(oracle, pool, args.initial_keys, args.max_keys,
+                               args.repeats, args.required, args.confirm_repeats,
+                               replayable)
+        else:
+            outcomes = oracle.cycle(learned, args.cycles, "replay-cycles")
     except (OSError, ValueError, KeyError, OracleError, KeyboardInterrupt) as error:
         error_text = str(error) or type(error).__name__
     finally:
