@@ -22,6 +22,10 @@ STAGES = {
         "no_key_attack.learn_class_model",
         "infer and validate reusable RSS equivalence classes",
     ),
+    "replay-schedule": (
+        "no_key_attack.replay_schedule",
+        "replay a validated packet schedule",
+    ),
     "blind-sweep": (
         "no_key_attack.blind_sweep",
         "measure reset probability for random identity sets",
