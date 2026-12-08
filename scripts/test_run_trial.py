@@ -61,6 +61,30 @@ def defaults():
 
 
 class CommandTests(unittest.TestCase):
+    def test_no_key_configuration_dispatches_to_no_key_controller(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "no-key.yaml"
+            config.write_text(
+                "version: 1\noracle: {}\nworkflow: {}\n", encoding="utf-8")
+
+            with patch("run_no_key_trial.main", return_value=0) as no_key_main:
+                result = run_trial.main([
+                    "--victim", "victim",
+                    "--attacker", "attacker",
+                    "--config", str(config),
+                    "--allow-dirty",
+                    "--plan",
+                ])
+
+        self.assertEqual(0, result)
+        no_key_main.assert_called_once_with([
+            "--victim", "victim",
+            "--attacker", "attacker",
+            "--config", str(config),
+            "--allow-dirty",
+            "--plan",
+        ])
+
     def test_attack_command_contains_static_options(self):
         arguments = run_trial.traffic_arguments(
             defaults(), 123, "/tmp/rss.conf", "/tmp/attack.json", "/local/repository"

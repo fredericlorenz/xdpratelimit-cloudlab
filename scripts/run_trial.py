@@ -11,6 +11,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 from experiment_config import fail, load_configuration
 from limiter_capacity import resolve_capacity
 from trial_remote import (REPOSITORY_ROOT, RemoteController, TrialError,
@@ -21,6 +23,28 @@ from trial_remote import (REPOSITORY_ROOT, RemoteController, TrialError,
 
 UTC = timezone.utc  # noqa: UP017 - keep the controller compatible with Python 3.9/3.10
 LOCAL_VERIFIER = REPOSITORY_ROOT / "victim/ratelimit/verify_attack.py"
+
+
+def configuration_kind(path):
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if isinstance(document, dict) and {"oracle", "workflow"} <= set(document):
+        return "no-key"
+
+    return "standard"
+
+
+def no_key_arguments(args):
+    arguments = [
+        "--victim", args.victim,
+        "--attacker", args.attacker,
+        "--config", str(args.config),
+    ]
+    if args.allow_dirty:
+        arguments.append("--allow-dirty")
+    if args.plan:
+        arguments.append("--plan")
+
+    return arguments
 
 
 def traffic_arguments(settings, trial_id, rss_path, summary_path, repo, dry_run=False):
@@ -206,19 +230,27 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
     return manifest["status"] == "passed", result_dir
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--victim", required=True, help="victim management SSH destination")
     parser.add_argument("--attacker", required=True, help="attacker management SSH destination")
     parser.add_argument("--config", required=True, type=Path, help="YAML experiment definition")
+    parser.add_argument("--allow-dirty", action="store_true",
+                        help="allow synchronized uncommitted remote files")
     parser.add_argument("--plan", action="store_true",
                         help="validate and print expanded trials only")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     try:
         if args.victim == args.attacker:
             fail("victim and attacker SSH destinations must differ")
+        if configuration_kind(args.config) == "no-key":
+            from run_no_key_trial import main as run_no_key_main
+            return run_no_key_main(no_key_arguments(args))
+
         controller_settings, experiments = load_configuration(args.config)
+        if args.allow_dirty:
+            controller_settings["require_clean"] = False
         if args.plan:
             print(json.dumps(experiments, indent=2))
             return 0
