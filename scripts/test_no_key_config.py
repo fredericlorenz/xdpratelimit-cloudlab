@@ -14,6 +14,25 @@ from no_key_config import load_no_key_configuration
 CONFIG_ROOT = Path(__file__).resolve().parents[1] / "configs"
 
 
+def workflow(mode, **stages):
+    return {
+        "mode": mode,
+        "seed": 707,
+        "flush_keys": 512,
+        "chaff_packets_per_key": 2,
+        "max_online_packets": 4_000_000,
+        "profile": {
+            "quiet_ms": 2000,
+            "rounds": 3,
+            "max_burst": 8,
+            "initial_keys": 64,
+            "max_keys": 512,
+            "validation_cycles": 3,
+        },
+        **stages,
+    }
+
+
 def configuration():
     return {
         "version": 1,
@@ -60,20 +79,7 @@ def configuration():
             "candidate_network": "10.100.0.0/16",
             "flush_network": "10.192.0.0/11",
         },
-        "workflow": {
-            "mode": "direct",
-            "quiet_ms": 2000,
-            "rounds": 3,
-            "max_burst": 8,
-            "initial_keys": 64,
-            "max_keys": 512,
-            "flush_keys": 512,
-            "chaff_packets_per_key": 2,
-            "profile_cycles": 3,
-            "replay_cycles": 5,
-            "max_online_packets": 4_000_000,
-            "seed": 707,
-        },
+        "workflow": workflow("direct", direct={"replay_cycles": 5}),
     }
 
 
@@ -141,8 +147,8 @@ class NoKeyConfigurationTests(unittest.TestCase):
 
     def test_rank_defaults_are_added_without_mutating_fixture(self):
         document = configuration()
-        document["workflow"]["mode"] = "rank"
-        document["workflow"]["initial_keys"] = 128
+        document["workflow"] = workflow("rank", rank={})
+        document["workflow"]["profile"]["initial_keys"] = 128
         original = copy.deepcopy(document)
         parsed = load(document)
         self.assertEqual(500, parsed["workflow"]["rank_trials"])
@@ -150,29 +156,27 @@ class NoKeyConfigurationTests(unittest.TestCase):
 
     def test_rank_generalization_defaults_are_validated(self):
         document = configuration()
-        document["workflow"]["mode"] = "rank-generalization"
-        document["workflow"]["initial_keys"] = 128
+        document["workflow"] = workflow(
+            "rank-generalization", rank={}, generalization={})
+        document["workflow"]["profile"]["initial_keys"] = 128
         parsed = load(document)
 
         self.assertEqual([16, 20, 24], parsed["workflow"]["generalization_counts"])
         self.assertEqual(20, parsed["workflow"]["generalization_repeats"])
 
-        document["workflow"]["generalization_seeds"] = [708, 708]
+        document["workflow"]["generalization"]["seeds"] = [708, 708]
         with self.assertRaisesRegex(ValueError, "must not contain duplicates"):
             load(document)
 
     def test_blind_sweep_settings_are_validated(self):
         document = configuration()
-        document["workflow"].update({
-            "mode": "blind",
-            "blind_sizes": [16, 32, 64],
-            "blind_trials": 20,
-        })
+        document["workflow"] = workflow(
+            "blind", blind={"sizes": [16, 32, 64], "trials": 20})
 
         parsed = load(document)
         self.assertEqual([16, 32, 64], parsed["workflow"]["blind_sizes"])
 
-        document["workflow"]["blind_sizes"] = [16, 16]
+        document["workflow"]["blind"]["sizes"] = [16, 16]
         with self.assertRaisesRegex(ValueError, "must not contain duplicates"):
             load(document)
 

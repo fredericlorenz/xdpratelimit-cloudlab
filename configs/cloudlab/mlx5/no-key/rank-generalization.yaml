@@ -48,22 +48,24 @@ oracle:
 
 workflow:
   mode: rank-generalization
-  quiet_ms: 2000
-  rounds: 3
-  max_burst: 8
-  initial_keys: 128
-  max_keys: 512
+  seed: 707
   flush_keys: 512
   chaff_packets_per_key: 2
-  profile_cycles: 3
-  replay_cycles: 5
   max_online_packets: 4000000
-  seed: 707
-  rank_trials: 500
-  rank_subset_size: 0
-  rank_calibration_sizes: [4, 8, 12, 16, 20, 24, 28, 32]
-  rank_calibration_repeats: 12
-  rank_evaluation_sizes: [24, 28, 32]
-  generalization_counts: [16, 20, 24]
-  generalization_seeds: [708, 709, 710]
-  generalization_repeats: 20
+  profile:
+    quiet_ms: 2000
+    rounds: 3
+    max_burst: 8
+    initial_keys: 128
+    max_keys: 512
+    validation_cycles: 3
+  rank:
+    trials: 500
+    subset_size: 0
+    calibration_sizes: auto
+    calibration_repeats: 12
+    evaluation_sizes: auto
+  generalization:
+    counts: [16, 20, 24]
+    seeds: [708, 709, 710]
+    repeats: 20

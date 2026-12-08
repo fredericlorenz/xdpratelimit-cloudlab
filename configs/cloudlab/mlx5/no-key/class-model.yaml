@@ -48,14 +48,16 @@ oracle:
 
 workflow:
   mode: class-model
-  quiet_ms: 2000
-  rounds: 4
-  max_burst: 32
-  initial_keys: 512
-  max_keys: 1024
+  seed: 707
   flush_keys: 1024
   chaff_packets_per_key: 2
-  profile_cycles: 5
-  replay_cycles: 100
   max_online_packets: 4000000
-  seed: 707
+  profile:
+    quiet_ms: 2000
+    rounds: 4
+    max_burst: 32
+    initial_keys: 512
+    max_keys: 1024
+    validation_cycles: 5
+  class_model:
+    replay_cycles: 100

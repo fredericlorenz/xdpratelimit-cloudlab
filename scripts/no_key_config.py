@@ -16,9 +16,50 @@ WORKFLOW_MODES = {
 }
 BASE_WORKFLOW_INTS = (
     "quiet_ms", "rounds", "max_burst", "initial_keys", "max_keys",
-    "flush_keys", "chaff_packets_per_key", "profile_cycles", "replay_cycles",
+    "flush_keys", "chaff_packets_per_key", "profile_cycles",
     "max_online_packets", "seed",
 )
+WORKFLOW_COMMON_FIELDS = (
+    "seed", "flush_keys", "chaff_packets_per_key", "max_online_packets",
+)
+PROFILE_FIELDS = {
+    "quiet_ms": "quiet_ms",
+    "rounds": "rounds",
+    "max_burst": "max_burst",
+    "initial_keys": "initial_keys",
+    "max_keys": "max_keys",
+    "validation_cycles": "profile_cycles",
+}
+RANK_FIELDS = {
+    "trials": "rank_trials",
+    "subset_size": "rank_subset_size",
+    "calibration_sizes": "rank_calibration_sizes",
+    "calibration_repeats": "rank_calibration_repeats",
+    "evaluation_sizes": "rank_evaluation_sizes",
+}
+STAGE_FIELDS = {
+    "direct": {"direct": {"replay_cycles": "replay_cycles"}},
+    "class-model": {"class_model": {"replay_cycles": "replay_cycles"}},
+    "rank": {"rank": RANK_FIELDS},
+    "rank-generalization": {
+        "rank": RANK_FIELDS,
+        "generalization": {
+            "counts": "generalization_counts",
+            "seeds": "generalization_seeds",
+            "repeats": "generalization_repeats",
+        },
+    },
+    "adaptive": {
+        "rank": RANK_FIELDS,
+        "adaptive": {
+            "source_count": "source_count",
+            "compare_repeats": "compare_repeats",
+            "trim_packets": "trim_packets",
+            "cycles": "adaptive_cycles",
+        },
+    },
+    "blind": {"blind": {"sizes": "blind_sizes", "trials": "blind_trials"}},
+}
 RANK_DEFAULTS = {
     "rank_trials": 500,
     "rank_subset_size": 64,
@@ -178,6 +219,45 @@ def validate_size_list(workflow, name):
         fail(f"workflow.{name} must be smaller than workflow.initial_keys")
 
 
+def validate_size_spec(workflow, name):
+    if workflow[name] == "auto":
+        return
+    validate_size_list(workflow, name)
+
+
+def flatten_section(workflow, section, fields, *, require_all=False):
+    values = require_mapping(workflow[section], f"workflow.{section}")
+    if not set(values) <= set(fields):
+        fail(f"invalid workflow.{section} fields")
+    if require_all and set(values) != set(fields):
+        fail(f"workflow.{section} fields must be {sorted(fields)}")
+
+    return {internal: values[external]
+            for external, internal in fields.items() if external in values}
+
+
+def normalize_workflow(workflow):
+    mode = workflow.get("mode")
+    if mode not in WORKFLOW_MODES:
+        fail(f"workflow.mode must be one of {sorted(WORKFLOW_MODES)}")
+
+    sections = STAGE_FIELDS[mode]
+    expected = {"mode", *WORKFLOW_COMMON_FIELDS, "profile", *sections}
+    if set(workflow) != expected:
+        fail(f"workflow fields for {mode} must be {sorted(expected)}")
+
+    normalized = {"mode": mode}
+    for name in WORKFLOW_COMMON_FIELDS:
+        normalized[name] = workflow[name]
+    normalized.update(flatten_section(
+        workflow, "profile", PROFILE_FIELDS, require_all=True))
+
+    for section, fields in sections.items():
+        normalized.update(flatten_section(workflow, section, fields))
+
+    return normalized
+
+
 def validate_workflow(workflow):
     mode = workflow.get("mode")
     if mode not in WORKFLOW_MODES:
@@ -185,6 +265,8 @@ def validate_workflow(workflow):
 
     base_fields = {"mode", *BASE_WORKFLOW_INTS}
     allowed_fields = set(base_fields)
+    if mode in {"direct", "class-model"}:
+        allowed_fields.add("replay_cycles")
     if mode in {"rank", "rank-generalization", "adaptive"}:
         allowed_fields.update(RANK_DEFAULTS)
     if mode == "blind":
@@ -203,6 +285,8 @@ def validate_workflow(workflow):
         fail("workflow.rounds must be at least two")
     if workflow["max_keys"] < workflow["initial_keys"]:
         fail("workflow.max_keys must not be smaller than workflow.initial_keys")
+    if mode in {"direct", "class-model"}:
+        require_int(workflow.get("replay_cycles"), "workflow.replay_cycles", 1)
     if mode == "class-model" and workflow["initial_keys"] < 384:
         fail("class-model learning requires at least 384 initial keys")
 
@@ -214,8 +298,8 @@ def validate_workflow(workflow):
         require_int(workflow["rank_subset_size"], "workflow.rank_subset_size", 0)
         if workflow["rank_subset_size"] >= workflow["initial_keys"]:
             fail("workflow.rank_subset_size must be smaller than workflow.initial_keys")
-        validate_size_list(workflow, "rank_calibration_sizes")
-        validate_size_list(workflow, "rank_evaluation_sizes")
+        validate_size_spec(workflow, "rank_calibration_sizes")
+        validate_size_spec(workflow, "rank_evaluation_sizes")
 
     if mode == "blind":
         sizes = workflow.get("blind_sizes")
@@ -258,6 +342,8 @@ def load_no_key_configuration(path):
 
     for name in required:
         require_mapping(document[name], name)
+
+    document["workflow"] = normalize_workflow(document["workflow"])
 
     validate_controller(document["controller"])
     validate_network(document["network"])

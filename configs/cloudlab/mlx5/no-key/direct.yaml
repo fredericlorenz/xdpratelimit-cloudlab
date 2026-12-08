@@ -48,14 +48,16 @@ oracle:
 
 workflow:
   mode: direct
-  quiet_ms: 2000
-  rounds: 3
-  max_burst: 8
-  initial_keys: 64
-  max_keys: 512
+  seed: 707
   flush_keys: 512
   chaff_packets_per_key: 2
-  profile_cycles: 3
-  replay_cycles: 5
   max_online_packets: 4000000
-  seed: 707
+  profile:
+    quiet_ms: 2000
+    rounds: 3
+    max_burst: 8
+    initial_keys: 64
+    max_keys: 512
+    validation_cycles: 3
+  direct:
+    replay_cycles: 5
