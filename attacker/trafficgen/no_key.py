@@ -18,6 +18,10 @@ STAGES = {
         "no_key_attack.rank",
         "learn and refine a ranked eviction set",
     ),
+    "blind-sweep": (
+        "no_key_attack.blind_sweep",
+        "measure reset probability for random identity sets",
+    ),
 }
 
 
