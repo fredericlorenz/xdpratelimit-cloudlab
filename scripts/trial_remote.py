@@ -15,11 +15,13 @@ REMOTE_HELPERS = [
     "scripts/remote/prepare_victim.sh",
     "scripts/remote/prepare_attacker.sh",
     "scripts/remote/attach_limiter.sh",
+    "scripts/remote/echo_endpoint.sh",
     "scripts/remote/run_traffic.sh",
     "scripts/remote/capture_evidence.py",
     "scripts/remote/capture_evidence.sh",
     "scripts/remote/detach_limiter.sh",
     "scripts/remote/preflight.py",
+    "victim/ratelimit/echo_endpoint.py",
 ]
 
 
