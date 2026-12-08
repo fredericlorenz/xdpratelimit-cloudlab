@@ -18,6 +18,10 @@ STAGES = {
         "no_key_attack.rank",
         "learn and refine a ranked eviction set",
     ),
+    "rank-generalization": (
+        "no_key_attack.rank_generalization",
+        "derive fresh schedules from a ranked set",
+    ),
     "learn-class-model": (
         "no_key_attack.learn_class_model",
         "infer and validate reusable RSS equivalence classes",
