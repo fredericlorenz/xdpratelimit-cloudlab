@@ -8,6 +8,11 @@ import subprocess
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+NO_KEY_HELPERS = [
+    "attacker/trafficgen/no_key.py",
+    *sorted(path.relative_to(REPOSITORY_ROOT).as_posix()
+            for path in (REPOSITORY_ROOT / "attacker/trafficgen/no_key_attack").glob("*.py")),
+]
 REMOTE_HELPERS = [
     "scripts/limiter_capacity.py",
     "scripts/trial_remote.py",
@@ -22,6 +27,7 @@ REMOTE_HELPERS = [
     "scripts/remote/detach_limiter.sh",
     "scripts/remote/preflight.py",
     "victim/ratelimit/echo_endpoint.py",
+    *NO_KEY_HELPERS,
 ]
 
 

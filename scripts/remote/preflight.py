@@ -35,6 +35,14 @@ BINARY_FILES = {
 }
 
 
+def no_key_files(repository):
+    trafficgen = repository / "attacker/trafficgen"
+    paths = [trafficgen / "no_key.py", *sorted(
+        (trafficgen / "no_key_attack").glob("*.py"))]
+
+    return [path.relative_to(repository).as_posix() for path in paths]
+
+
 def run(*arguments, cwd=None):
     subprocess.run(arguments, cwd=cwd, check=True)
 
@@ -86,6 +94,8 @@ def main():
     if args.run_tests:
         run(sys.executable, "-m", "unittest", "-v", "test_rss.py",
             cwd=repo / "attacker/trafficgen")
+        run(sys.executable, "-m", "unittest", "discover", "-s", "tests",
+            "-p", "test_*.py", "-q", cwd=repo / "attacker/trafficgen")
         run(sys.executable, "-m", "unittest", "-v", "test_stats.py",
             "test_rss_check.py", "test_verify_attack.py", cwd=repo / "victim/ratelimit")
 
@@ -98,7 +108,7 @@ def main():
         "sha256": {},
     }
 
-    for relative in FILES:
+    for relative in [*FILES, *no_key_files(repo)]:
         result["sha256"][relative] = artifact_sha256(
             repo / relative, relative in BINARY_FILES)
     print(json.dumps(result))

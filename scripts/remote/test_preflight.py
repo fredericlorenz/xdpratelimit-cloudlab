@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from preflight import artifact_sha256, cpu_list_count
+from preflight import artifact_sha256, cpu_list_count, no_key_files
 
 
 class ArtifactHashTests(unittest.TestCase):
@@ -33,6 +33,23 @@ class CpuListTests(unittest.TestCase):
     def test_rejects_reversed_range(self):
         with self.assertRaises(ValueError):
             cpu_list_count("3-1")
+
+
+class NoKeyFileTests(unittest.TestCase):
+    def test_discovers_entrypoint_and_stage_modules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory)
+            stages = repository / "attacker/trafficgen/no_key_attack"
+            stages.mkdir(parents=True)
+            (repository / "attacker/trafficgen/no_key.py").touch()
+            (stages / "rank.py").touch()
+            (stages / "direct.py").touch()
+
+            self.assertEqual([
+                "attacker/trafficgen/no_key.py",
+                "attacker/trafficgen/no_key_attack/direct.py",
+                "attacker/trafficgen/no_key_attack/rank.py",
+            ], no_key_files(repository))
 
 
 if __name__ == "__main__":
