@@ -1,5 +1,6 @@
 """Validate victim evidence and summarize no-key workflow results."""
 
+import hashlib
 import json
 import socket
 import sys
@@ -8,6 +9,17 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT / "victim/ratelimit"))
 from verify_attack import MAP_MODES, unpack_aggregate_evidence  # noqa: E402
+
+
+def index_result_files(result_directory):
+    return {
+        path.name: {
+            "bytes": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+        for path in sorted(result_directory.iterdir())
+        if path.is_file() and path.name != "manifest.json"
+    }
 
 
 def verify_victim_evidence(evidence, config, capacity, trial_id):
