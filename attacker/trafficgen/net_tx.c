@@ -13,19 +13,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "trafficgen.h"
+#include "tx_internal.h"
 
 #define BATCH_SIZE 64
 #define PAYLOAD_LEN 16
-
-struct tx_context {
-	int sock;
-	struct sockaddr_in dst;
-	uint64_t start_ns;
-	uint64_t next_send_ns;
-	uint64_t packet_index;
-	uint32_t rate_pps;
-};
 
 static uint32_t checksum_add(const void *data, size_t len, uint32_t sum) {
 	const uint8_t *bytes = data;
@@ -92,7 +83,7 @@ static size_t build_packet(uint8_t *buf, const struct flow_tuple *tuple) {
 	return total_len;
 }
 
-static uint64_t monotonic_ns(void) {
+uint64_t monotonic_ns(void) {
 	struct timespec ts;
 
 	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
@@ -100,15 +91,15 @@ static uint64_t monotonic_ns(void) {
 	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
-static int checked_packet_count(size_t tuples, uint32_t packets_per_tuple,
-				size_t *total) {
+int checked_packet_count(size_t tuples, uint32_t packets_per_tuple,
+			 size_t *total) {
 	if (packets_per_tuple != 0 && tuples > SIZE_MAX / packets_per_tuple)
 		return -1;
 	*total = tuples * packets_per_tuple;
 	return 0;
 }
 
-static int open_tx_context(const struct tg_options *opts, struct tx_context *tx) {
+int open_tx_context(const struct tg_options *opts, struct tx_context *tx) {
 	int one = 1;
 
 	memset(tx, 0, sizeof(*tx));
@@ -142,7 +133,7 @@ static int open_tx_context(const struct tg_options *opts, struct tx_context *tx)
 	return 0;
 }
 
-static void close_tx_context(struct tx_context *tx) {
+void close_tx_context(struct tx_context *tx) {
 	if (tx->sock >= 0)
 		close(tx->sock);
 }
@@ -253,8 +244,8 @@ static ssize_t send_batched(struct tx_context *tx, const struct flow_tuple *tupl
 	return sent_total;
 }
 
-static ssize_t send_sequence(struct tx_context *tx, const struct flow_tuple *tuples,
-			     size_t num_tuples, uint32_t packets_per_tuple) {
+ssize_t send_sequence(struct tx_context *tx, const struct flow_tuple *tuples,
+		      size_t num_tuples, uint32_t packets_per_tuple) {
 	if (tx->rate_pps > 0)
 		return send_paced(tx, tuples, num_tuples, packets_per_tuple);
 	return send_batched(tx, tuples, num_tuples, packets_per_tuple);
