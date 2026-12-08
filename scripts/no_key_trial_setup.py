@@ -12,6 +12,7 @@ STAGE_FILES = {
         "class-model-schedule.json",
     ),
     "class-model-replay": ("class-model-replay.json",),
+    "rank-generalization": ("rank-generalization.json",),
 }
 
 WORKFLOW_STAGES = {
@@ -19,6 +20,7 @@ WORKFLOW_STAGES = {
     "rank": ("profile", "rank"),
     "blind": ("profile", "blind"),
     "class-model": ("profile", "class-model", "class-model-replay"),
+    "rank-generalization": ("profile", "rank", "rank-generalization"),
 }
 
 
@@ -145,6 +147,27 @@ def class_model_replay_command(config, remote_directory):
     ]
 
 
+def rank_generalization_command(config, remote_directory):
+    oracle = config["oracle"]
+    workflow = config["workflow"]
+    command = executable(config) + [
+        "validate-rank-generalization",
+        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
+        "--rank-result", f"{remote_directory}/rank-result.json",
+        "--source-network", oracle["candidate_network"],
+        "--repeats", workflow["generalization_repeats"],
+        "--seed", workflow["seed"],
+        "--output", f"{remote_directory}/rank-generalization.json",
+    ]
+
+    for count in workflow["generalization_counts"]:
+        command.extend(("--count", count))
+    for seed in workflow["generalization_seeds"]:
+        command.extend(("--holdout-seed", seed))
+
+    return command
+
+
 STAGE_COMMANDS = {
     "profile": profile_command,
     "direct": direct_command,
@@ -152,6 +175,7 @@ STAGE_COMMANDS = {
     "blind": blind_command,
     "class-model": class_model_command,
     "class-model-replay": class_model_replay_command,
+    "rank-generalization": rank_generalization_command,
 }
 
 

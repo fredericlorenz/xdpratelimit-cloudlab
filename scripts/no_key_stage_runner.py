@@ -36,6 +36,7 @@ def validate_stage_artifacts(result_directory, stage):
         "blind": ("blind-sweep.json", "complete"),
         "class-model": ("class-model-result.json", "validated"),
         "class-model-replay": ("class-model-replay.json", "complete"),
+        "rank-generalization": ("rank-generalization.json", "complete"),
     }[stage]
     report_name, expected_status = expected
     report = json.loads((result_directory / report_name).read_text(encoding="utf-8"))

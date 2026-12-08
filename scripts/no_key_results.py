@@ -158,4 +158,24 @@ def workflow_outcome(result_directory, mode):
             "chaff_packets_per_cycle": replay.get("chaff_packets_per_cycle"),
         }
 
+    if mode == "rank-generalization":
+        report = read_report(result_directory, "rank-generalization.json")
+        trials = report.get("trials", [])
+        counts = {
+            kind: admission_counts(
+                [row for row in trials if row.get("kind") == kind], "count")
+            for kind in ("predicted", "control")
+        }
+        complete = (
+            report.get("status") == "complete" and
+            all(counts.values())
+        )
+
+        return {
+            "kind": "rank-generalization",
+            "outcome": "completed" if complete else "incomplete",
+            "holdout_sets": len(report.get("holdouts", [])),
+            "counts": counts,
+        }
+
     raise ValueError(f"unsupported no-key workflow mode: {mode}")

@@ -92,6 +92,15 @@ class NoKeyResultTests(unittest.TestCase):
                 "admissions": [True, True],
                 "chaff_packets_per_cycle": 48,
             },
+            "rank-generalization.json": {
+                "status": "complete",
+                "holdouts": [{"count": 16}, {"count": 20}],
+                "trials": [
+                    {"kind": "predicted", "count": 16, "admitted": True},
+                    {"kind": "predicted", "count": 16, "admitted": False},
+                    {"kind": "control", "count": 16, "admitted": False},
+                ],
+            },
         }
 
         with tempfile.TemporaryDirectory() as directory:
@@ -103,12 +112,18 @@ class NoKeyResultTests(unittest.TestCase):
             rank = workflow_outcome(root, "rank")
             blind = workflow_outcome(root, "blind")
             class_model = workflow_outcome(root, "class-model")
+            generalization = workflow_outcome(root, "rank-generalization")
 
         self.assertEqual("completed", direct["outcome"])
         self.assertEqual(1, rank["selected_size"])
         self.assertEqual({"trials": 2, "admitted": 1}, blind["counts"]["16"])
         self.assertEqual("completed", class_model["outcome"])
         self.assertEqual(48, class_model["chaff_packets_per_cycle"])
+        self.assertEqual(2, generalization["holdout_sets"])
+        self.assertEqual(
+            {"trials": 2, "admitted": 1},
+            generalization["counts"]["predicted"]["16"],
+        )
 
 
 if __name__ == "__main__":

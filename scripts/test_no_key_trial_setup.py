@@ -46,6 +46,9 @@ def configuration(mode):
             "rank_evaluation_sizes": [16, 24, 32],
             "blind_sizes": [16, 32, 64],
             "blind_trials": 20,
+            "generalization_counts": [16, 20, 24],
+            "generalization_seeds": [708, 709, 710],
+            "generalization_repeats": 20,
         },
     }
 
@@ -58,6 +61,10 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertEqual(
             ("profile", "class-model", "class-model-replay"),
             WORKFLOW_STAGES["class-model"],
+        )
+        self.assertEqual(
+            ("profile", "rank", "rank-generalization"),
+            WORKFLOW_STAGES["rank-generalization"],
         )
 
     def test_profile_and_rank_commands_use_configured_limits(self):
@@ -85,6 +92,21 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertIn("/tmp/trial/class-model-schedule.json", learning)
         self.assertIn("/tmp/trial/class-model-schedule.json", replay)
         self.assertEqual("5", str(replay[replay.index("--cycles") + 1]))
+
+    def test_rank_generalization_command_contains_counts_and_seeds(self):
+        command = command_for_stage(
+            configuration("rank-generalization"),
+            "/tmp/trial",
+            "rank-generalization",
+        )
+        counts = [command[index + 1] for index, value in enumerate(command)
+                  if value == "--count"]
+        seeds = [command[index + 1] for index, value in enumerate(command)
+                 if value == "--holdout-seed"]
+
+        self.assertEqual([16, 20, 24], counts)
+        self.assertEqual([708, 709, 710], seeds)
+        self.assertIn("/tmp/trial/rank-result.json", command)
 
 
 if __name__ == "__main__":
