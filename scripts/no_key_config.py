@@ -11,7 +11,7 @@ from experiment_config import (IRQ_MATCH_MODES, LOCAL_LRU_MODES, MAP_MODES,
                                TRANSFORMS, fail, require_bool, require_int,
                                require_ipv4, require_mapping, require_string)
 
-WORKFLOW_MODES = {"direct", "model", "rank", "adaptive", "blind"}
+WORKFLOW_MODES = {"direct", "class-model", "rank", "adaptive", "blind"}
 BASE_WORKFLOW_INTS = (
     "quiet_ms", "rounds", "max_burst", "initial_keys", "max_keys",
     "flush_keys", "chaff_packets_per_key", "profile_cycles", "replay_cycles",
@@ -188,8 +188,8 @@ def validate_workflow(workflow):
         fail("workflow.rounds must be at least two")
     if workflow["max_keys"] < workflow["initial_keys"]:
         fail("workflow.max_keys must not be smaller than workflow.initial_keys")
-    if mode == "model" and workflow["initial_keys"] < 384:
-        fail("model learning requires at least 384 initial keys")
+    if mode == "class-model" and workflow["initial_keys"] < 384:
+        fail("class-model learning requires at least 384 initial keys")
 
     if mode in {"rank", "adaptive"}:
         for name, value in RANK_DEFAULTS.items():

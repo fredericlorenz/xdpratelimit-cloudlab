@@ -12,6 +12,7 @@ from no_key_attack.model_learning import (
     parse_counts,
     validate_model,
 )
+from no_key_attack.learn_class_model import parser
 from no_key_attack.network_oracle import IncompleteTrialError, OracleError
 from no_key_attack.rss_class_model import syndrome, tuple_vector
 
@@ -113,6 +114,17 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(parse_counts("12,4,8,4"), [4, 8, 12])
         with self.assertRaisesRegex(ValueError, "positive"):
             parse_counts("0,4")
+
+    def test_class_model_cli_preserves_experiment_defaults(self):
+        args = parser().parse_args([
+            "--source-file", "pool.json",
+            "--source-network", "10.100.0.0/16",
+            "--output", "result.json",
+            "--model-output", "model.json",
+            "--schedule-output", "schedule.json",
+        ])
+        self.assertEqual(20_000, args.fit_attempts)
+        self.assertEqual(1_000, args.replay_cycles)
 
 
 if __name__ == "__main__":

@@ -85,10 +85,10 @@ def load(document):
 
 
 class NoKeyConfigurationTests(unittest.TestCase):
-    def test_cloudlab_direct_and_model_plans_are_valid(self):
+    def test_cloudlab_direct_and_class_model_plans_are_valid(self):
         names = (
             "cloudlab/mlx5/no-key/direct.yaml",
-            "cloudlab/mlx5/no-key/model.yaml",
+            "cloudlab/mlx5/no-key/class-model.yaml",
         )
         for name in names:
             with self.subTest(name=name):
