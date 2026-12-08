@@ -2,6 +2,7 @@
 victim/ratelimit/ratelimit
 attacker/trafficgen/trafficgen
 __pycache__/
+.venv/
 
 /attacker/trafficgen/rss.conf
 

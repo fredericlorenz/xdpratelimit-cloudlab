@@ -94,8 +94,12 @@ class VerifyAttackTests(unittest.TestCase):
                 (root / "capture.json").write_text(json.dumps(evidence))
                 argv = ["verify_attack.py", "--summary", str(root / "attack.json"),
                         "--evidence", str(root / "capture.json"), "--expect", "either"]
-                with patch("sys.argv", argv), patch("verify_attack.RESULTS_DIR", root / "results"), \
-                        redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                with (
+                    patch("sys.argv", argv),
+                    patch("verify_attack.RESULTS_DIR", root / "results"),
+                    redirect_stdout(io.StringIO()),
+                    redirect_stderr(io.StringIO()),
+                ):
                     status = main()
                 saved = root / "results" / "123"
                 self.assertEqual(json.loads((saved / "summary.json").read_text()), summary)
@@ -177,7 +181,8 @@ class VerifyAttackTests(unittest.TestCase):
             {"key": 2, "values": [{"cpu": 1, "value": {"passed": 512, "dropped": 0}}]})
         report = evaluate(summary, evidence)
         self.assertFalse(report["valid"])
-        self.assertIn("steered chaff did not all reach the target queue and CPU", report["failures"])
+        self.assertIn(
+            "steered chaff did not all reach the target queue and CPU", report["failures"])
         summary["chaff_profile"] = "random"
         report = evaluate(summary, evidence)
         self.assertTrue(report["valid"], report["failures"])
@@ -251,7 +256,8 @@ class VerifyAttackTests(unittest.TestCase):
         summary, evidence = trial()
         retry = evidence["maps"]["rl_events"]["entries"][-1]["value"]
         retry["observed_ns"] = retry["created_ns"] = 11_000_000_000
-        evidence["maps"]["rl_target_stats"]["entries"][0]["value"]["latest_created_ns"] = 11_000_000_000
+        stats = evidence["maps"]["rl_target_stats"]["entries"][0]["value"]
+        stats["latest_created_ns"] = 11_000_000_000
         report = evaluate(summary, evidence)
         self.assertFalse(report["valid"])
         self.assertIn("retry reached victim at or after natural recovery", report["failures"])

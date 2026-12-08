@@ -2,10 +2,10 @@
 
 import json
 import sys
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rss_check import default_interface, queue_map_id

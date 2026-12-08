@@ -1,7 +1,7 @@
 """Regression tests for controller and remote artifact hashing."""
 
-import tempfile
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 

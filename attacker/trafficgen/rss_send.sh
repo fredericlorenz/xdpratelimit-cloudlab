@@ -28,7 +28,8 @@ case ${1:-send} in
             --profile random --key source --proto udp --keys 256 --pkts-per-key 1
         ;;
     *)
-        printf 'Usage: bash %s [prepare|send] (IFACE=<experiment-iface> VICTIM_IP=10.77.0.1)\n' "$0" >&2
+        printf 'Usage: bash %s [prepare|send] (IFACE=<experiment-iface> VICTIM_IP=10.77.0.1)\n' \
+            "$0" >&2
         exit 2
         ;;
 esac

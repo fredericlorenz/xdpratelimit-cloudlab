@@ -1,10 +1,10 @@
 """Offline RSS portability checks; no sockets or NIC privileges needed."""
 
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
 # Intel's IPv4 RSS verification vector, also used by DPDK's test_thash.c:
