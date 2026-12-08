@@ -41,7 +41,7 @@ Both programs provide `--help` and Python regression tests. Their component READ
 Install the controller's YAML dependency on a machine with management SSH access to both nodes:
 
 ```sh
-python3 -m pip install -r scripts/requirements.txt
+python3 -m pip install -r requirements.txt
 ```
 
 Validate and inspect the expanded experiments without connecting to CloudLab:

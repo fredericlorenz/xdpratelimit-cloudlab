@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parent.parent
 # Intel's IPv4 RSS verification vector, also used by DPDK's test_thash.c:
 # https://github.com/DPDK/dpdk/blob/main/app/test/test_thash.c
 KEY = bytes.fromhex("6d5a56da255b0ec24167253d43a38fb0d0ca2bcbae7b30b4"

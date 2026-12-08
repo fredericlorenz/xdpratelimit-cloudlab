@@ -1,9 +1,11 @@
 """Regression tests for controller and remote artifact hashing."""
 
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "remote"))
 from preflight import artifact_sha256, cpu_list_count, no_key_files
 
 

@@ -92,12 +92,10 @@ def main():
         run("make", "-B", "-C", repo / "attacker/trafficgen")
 
     if args.run_tests:
-        run(sys.executable, "-m", "unittest", "-v", "test_rss.py",
-            cwd=repo / "attacker/trafficgen")
         run(sys.executable, "-m", "unittest", "discover", "-s", "tests",
             "-p", "test_*.py", "-q", cwd=repo / "attacker/trafficgen")
-        run(sys.executable, "-m", "unittest", "-v", "test_stats.py",
-            "test_rss_check.py", "test_verify_attack.py", cwd=repo / "victim/ratelimit")
+        run(sys.executable, "-m", "unittest", "discover", "-s", "tests",
+            "-p", "test_*.py", "-q", cwd=repo / "victim/ratelimit")
 
     result = {
         "commit": output("git", "-C", repo, "rev-parse", "HEAD"),

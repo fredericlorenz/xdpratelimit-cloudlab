@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import experiment_config
 
 
@@ -61,7 +61,7 @@ def defaults():
 
 class ConfigurationTests(unittest.TestCase):
     def test_example_configs(self):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2]
         _, single = experiment_config.load_configuration(
             root / "configs/cloudlab/mlx5/baseline/smoke.yaml")
         _, matrix = experiment_config.load_configuration(
@@ -74,7 +74,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(900, settings["traffic"]["deadline_ms"])
 
     def test_cloudlab_mlx5_characterization_configs_expand_with_targeted_conditions(self):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2]
         expected_trials = {
             "cloudlab/mlx5/characterization/topology/queue-count.yaml": 9,
             "cloudlab/mlx5/characterization/capacity/local-capacity.yaml": 18,
