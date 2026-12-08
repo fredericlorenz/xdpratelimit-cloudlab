@@ -140,4 +140,22 @@ def workflow_outcome(result_directory, mode):
             "counts": counts,
         }
 
+    if mode == "class-model":
+        model = read_report(result_directory, "class-model-result.json")
+        replay = read_report(result_directory, "class-model-replay.json")
+        admissions = replay.get("admissions", [])
+        complete = (
+            model.get("status") == "validated" and
+            replay.get("status") == "complete" and
+            bool(admissions)
+        )
+
+        return {
+            "kind": "rss-class-model",
+            "outcome": "completed" if complete else "incomplete",
+            "observations": len(admissions),
+            "admitted": sum(bool(value) for value in admissions),
+            "chaff_packets_per_cycle": replay.get("chaff_packets_per_cycle"),
+        }
+
     raise ValueError(f"unsupported no-key workflow mode: {mode}")

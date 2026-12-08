@@ -29,14 +29,17 @@ def download_if_present(controller, role, remote_directory, result_directory, na
 
 
 def validate_stage_artifacts(result_directory, stage):
-    report_name = {
-        "profile": "oracle-profile.json",
-        "direct": "direct-replay.json",
-        "rank": "rank-result.json",
-        "blind": "blind-sweep.json",
+    expected = {
+        "profile": ("oracle-profile.json", "complete"),
+        "direct": ("direct-replay.json", "complete"),
+        "rank": ("rank-result.json", "complete"),
+        "blind": ("blind-sweep.json", "complete"),
+        "class-model": ("class-model-result.json", "validated"),
+        "class-model-replay": ("class-model-replay.json", "complete"),
     }[stage]
+    report_name, expected_status = expected
     report = json.loads((result_directory / report_name).read_text(encoding="utf-8"))
-    if report.get("status") != "complete":
+    if report.get("status") != expected_status:
         raise TrialError(f"{stage} reported status {report.get('status')!r}")
 
     if (stage == "profile" and

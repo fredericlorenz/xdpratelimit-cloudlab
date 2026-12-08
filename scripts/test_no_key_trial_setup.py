@@ -55,6 +55,10 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertEqual(("profile", "direct"), WORKFLOW_STAGES["direct"])
         self.assertEqual(("profile", "rank"), WORKFLOW_STAGES["rank"])
         self.assertEqual(("profile", "blind"), WORKFLOW_STAGES["blind"])
+        self.assertEqual(
+            ("profile", "class-model", "class-model-replay"),
+            WORKFLOW_STAGES["class-model"],
+        )
 
     def test_profile_and_rank_commands_use_configured_limits(self):
         config = configuration("rank")
@@ -72,6 +76,15 @@ class NoKeyTrialSetupTests(unittest.TestCase):
 
         self.assertEqual([16, 32, 64], counts)
         self.assertNotIn("rss", " ".join(map(str, command)).lower())
+
+    def test_class_model_commands_connect_learning_and_replay(self):
+        config = configuration("class-model")
+        learning = command_for_stage(config, "/tmp/trial", "class-model")
+        replay = command_for_stage(config, "/tmp/trial", "class-model-replay")
+
+        self.assertIn("/tmp/trial/class-model-schedule.json", learning)
+        self.assertIn("/tmp/trial/class-model-schedule.json", replay)
+        self.assertEqual("5", str(replay[replay.index("--cycles") + 1]))
 
 
 if __name__ == "__main__":

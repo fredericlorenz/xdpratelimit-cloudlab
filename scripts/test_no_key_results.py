@@ -70,7 +70,7 @@ class NoKeyResultTests(unittest.TestCase):
         self.assertEqual("no-reset-observed", rejected["outcome"])
         self.assertEqual(2, len(rejected["failures"]))
 
-    def test_summarizes_direct_rank_and_blind_artifacts(self):
+    def test_summarizes_workflow_artifacts(self):
         documents = {
             "direct-replay.json": {
                 "status": "complete", "replay_admissions": [True, True],
@@ -86,6 +86,12 @@ class NoKeyResultTests(unittest.TestCase):
                     {"count": 32, "admitted": True},
                 ],
             },
+            "class-model-result.json": {"status": "validated"},
+            "class-model-replay.json": {
+                "status": "complete",
+                "admissions": [True, True],
+                "chaff_packets_per_cycle": 48,
+            },
         }
 
         with tempfile.TemporaryDirectory() as directory:
@@ -96,10 +102,13 @@ class NoKeyResultTests(unittest.TestCase):
             direct = workflow_outcome(root, "direct")
             rank = workflow_outcome(root, "rank")
             blind = workflow_outcome(root, "blind")
+            class_model = workflow_outcome(root, "class-model")
 
         self.assertEqual("completed", direct["outcome"])
         self.assertEqual(1, rank["selected_size"])
         self.assertEqual({"trials": 2, "admitted": 1}, blind["counts"]["16"])
+        self.assertEqual("completed", class_model["outcome"])
+        self.assertEqual(48, class_model["chaff_packets_per_cycle"])
 
 
 if __name__ == "__main__":

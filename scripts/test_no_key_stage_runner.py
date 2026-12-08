@@ -78,6 +78,17 @@ class NoKeyStageRunnerTests(unittest.TestCase):
                 result_directory / "direct.stdout.log").read_text(encoding="utf-8"))
             self.assertEqual(["direct-replay.json"], records["direct"]["artifacts"])
 
+    def test_accepts_validated_class_model_stage(self):
+        controller = controller_with_download({"status": "validated"})
+
+        with tempfile.TemporaryDirectory() as directory:
+            records = {}
+            execute_stage(
+                controller, configuration(), "/tmp/trial", Path(directory),
+                "class-model", records)
+
+        self.assertEqual(3, len(records["class-model"]["artifacts"]))
+
     def test_transport_timeout_preserves_partial_output_and_artifacts(self):
         controller = controller_with_download({"status": "running"})
 

@@ -6,12 +6,19 @@ STAGE_FILES = {
     "direct": ("direct-replay.json",),
     "rank": ("rank-result.json",),
     "blind": ("blind-sweep.json",),
+    "class-model": (
+        "class-model-result.json",
+        "rss-class-model.json",
+        "class-model-schedule.json",
+    ),
+    "class-model-replay": ("class-model-replay.json",),
 }
 
 WORKFLOW_STAGES = {
     "direct": ("profile", "direct"),
     "rank": ("profile", "rank"),
     "blind": ("profile", "blind"),
+    "class-model": ("profile", "class-model", "class-model-replay"),
 }
 
 
@@ -108,11 +115,43 @@ def blind_command(config, remote_directory):
     return command
 
 
+def class_model_command(config, remote_directory):
+    oracle = config["oracle"]
+    workflow = config["workflow"]
+
+    return executable(config) + [
+        "learn-class-model",
+        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
+        "--source-file", f"{remote_directory}/working-set.json",
+        "--source-network", oracle["candidate_network"],
+        "--flush-keys", workflow["flush_keys"],
+        "--max-online-packets", workflow["max_online_packets"],
+        "--seed", workflow["seed"],
+        "--output", f"{remote_directory}/class-model-result.json",
+        "--model-output", f"{remote_directory}/rss-class-model.json",
+        "--schedule-output", f"{remote_directory}/class-model-schedule.json",
+    ]
+
+
+def class_model_replay_command(config, remote_directory):
+    workflow = config["workflow"]
+
+    return executable(config) + [
+        "replay-schedule",
+        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
+        "--sequence-file", f"{remote_directory}/class-model-schedule.json",
+        "--cycles", workflow["replay_cycles"],
+        "--output", f"{remote_directory}/class-model-replay.json",
+    ]
+
+
 STAGE_COMMANDS = {
     "profile": profile_command,
     "direct": direct_command,
     "rank": rank_command,
     "blind": blind_command,
+    "class-model": class_model_command,
+    "class-model-replay": class_model_replay_command,
 }
 
 
