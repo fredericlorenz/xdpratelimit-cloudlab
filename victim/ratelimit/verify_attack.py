@@ -79,17 +79,25 @@ def capture(program_id):
     return {"schema_version": 2, "program": program, "maps": maps}
 
 
-def unpack_evidence(evidence):
+def unpack_aggregate_evidence(evidence):
     if evidence["schema_version"] != 2:
         raise ValueError("unsupported evidence schema")
     maps = evidence["maps"]
+
     def single(name):
         entry = one(maps[name]["entries"])
         if number(entry["key"]) != 0:
             raise ValueError(f"unexpected {name} key")
         return entry["value"]
+
     config = decode(single("rl_config"), CONFIG_FIELDS, "=QQIIIIIIQ")
     stats = decode_target_stats(single("rl_target_stats"))
+    return config, stats
+
+
+def unpack_evidence(evidence):
+    config, stats = unpack_aggregate_evidence(evidence)
+    maps = evidence["maps"]
     event_slots = {number(e["key"]): decode(e["value"], EVENT_FIELDS, "=QQQIIII")
                    for e in maps["rl_events"]["entries"]}
     if stats["event_overflow"] or stats["event_count"] > 256:
