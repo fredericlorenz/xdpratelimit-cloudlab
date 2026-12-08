@@ -11,7 +11,9 @@ from experiment_config import (IRQ_MATCH_MODES, LOCAL_LRU_MODES, MAP_MODES,
                                TRANSFORMS, fail, require_bool, require_int,
                                require_ipv4, require_mapping, require_string)
 
-WORKFLOW_MODES = {"direct", "class-model", "rank", "adaptive", "blind"}
+WORKFLOW_MODES = {
+    "direct", "class-model", "rank", "rank-generalization", "adaptive", "blind",
+}
 BASE_WORKFLOW_INTS = (
     "quiet_ms", "rounds", "max_burst", "initial_keys", "max_keys",
     "flush_keys", "chaff_packets_per_key", "profile_cycles", "replay_cycles",
@@ -20,13 +22,21 @@ BASE_WORKFLOW_INTS = (
 RANK_DEFAULTS = {
     "rank_trials": 500,
     "rank_subset_size": 64,
-    "source_count": 24,
-    "compare_repeats": 20,
     "rank_calibration_repeats": 8,
     "rank_calibration_sizes": [32, 48, 64, 80, 96],
     "rank_evaluation_sizes": [16, 24, 32, 40, 48, 56, 64, 80],
 }
-ADAPTIVE_DEFAULTS = {"trim_packets": 13, "adaptive_cycles": 1000}
+GENERALIZATION_DEFAULTS = {
+    "generalization_counts": [16, 20, 24],
+    "generalization_seeds": [708, 709, 710],
+    "generalization_repeats": 20,
+}
+ADAPTIVE_DEFAULTS = {
+    "source_count": 24,
+    "compare_repeats": 20,
+    "trim_packets": 13,
+    "adaptive_cycles": 1000,
+}
 
 
 def ipv4_network(value, name):
@@ -152,16 +162,19 @@ def validate_limiter(limiter, network):
         fail("no-key workflow requires the attacker's own source-key flow")
 
 
-def validate_size_list(workflow, name):
-    sizes = workflow[name]
-    if (not isinstance(sizes, list) or not sizes or
-            any(isinstance(size, bool) or not isinstance(size, int) or size < 1
-                for size in sizes)):
+def validate_positive_list(workflow, name):
+    values = workflow[name]
+    if (not isinstance(values, list) or not values or
+            any(isinstance(value, bool) or not isinstance(value, int) or value < 1
+                for value in values)):
         fail(f"workflow.{name} must be a nonempty list of positive integers")
-    if len(set(sizes)) != len(sizes):
+    if len(set(values)) != len(values):
         fail(f"workflow.{name} must not contain duplicates")
 
-    if max(sizes) >= workflow["initial_keys"]:
+
+def validate_size_list(workflow, name):
+    validate_positive_list(workflow, name)
+    if max(workflow[name]) >= workflow["initial_keys"]:
         fail(f"workflow.{name} must be smaller than workflow.initial_keys")
 
 
@@ -172,12 +185,14 @@ def validate_workflow(workflow):
 
     base_fields = {"mode", *BASE_WORKFLOW_INTS}
     allowed_fields = set(base_fields)
-    if mode in {"rank", "adaptive"}:
+    if mode in {"rank", "rank-generalization", "adaptive"}:
         allowed_fields.update(RANK_DEFAULTS)
     if mode == "blind":
         allowed_fields.update(("blind_sizes", "blind_trials"))
     if mode == "adaptive":
         allowed_fields.update(ADAPTIVE_DEFAULTS)
+    if mode == "rank-generalization":
+        allowed_fields.update(GENERALIZATION_DEFAULTS)
     if not base_fields <= set(workflow) or not set(workflow) <= allowed_fields:
         fail(f"invalid workflow fields for {mode}")
 
@@ -191,10 +206,10 @@ def validate_workflow(workflow):
     if mode == "class-model" and workflow["initial_keys"] < 384:
         fail("class-model learning requires at least 384 initial keys")
 
-    if mode in {"rank", "adaptive"}:
+    if mode in {"rank", "rank-generalization", "adaptive"}:
         for name, value in RANK_DEFAULTS.items():
             workflow.setdefault(name, copy.deepcopy(value))
-        for name in ("rank_trials", "source_count", "compare_repeats", "rank_calibration_repeats"):
+        for name in ("rank_trials", "rank_calibration_repeats"):
             require_int(workflow[name], f"workflow.{name}", 1)
         require_int(workflow["rank_subset_size"], "workflow.rank_subset_size", 0)
         if workflow["rank_subset_size"] >= workflow["initial_keys"]:
@@ -220,6 +235,17 @@ def validate_workflow(workflow):
         duplicates = workflow["source_count"] * (workflow["chaff_packets_per_key"] - 1)
         if workflow["trim_packets"] > duplicates:
             fail("workflow.trim_packets exceeds the duplicate-packet count")
+
+    if mode == "rank-generalization":
+        for name, value in GENERALIZATION_DEFAULTS.items():
+            workflow.setdefault(name, copy.deepcopy(value))
+        validate_positive_list(workflow, "generalization_counts")
+        validate_positive_list(workflow, "generalization_seeds")
+        require_int(
+            workflow["generalization_repeats"],
+            "workflow.generalization_repeats",
+            1,
+        )
 
 
 def load_no_key_configuration(path):
@@ -278,6 +304,14 @@ def load_no_key_configuration(path):
     if (document["workflow"]["mode"] == "blind" and
             max(document["workflow"]["blind_sizes"]) > candidate.num_addresses):
         fail("workflow.blind_sizes exceeds the candidate source pool")
+    if document["workflow"]["mode"] == "rank-generalization":
+        workflow = document["workflow"]
+        holdout_sources = (
+            sum(workflow["generalization_counts"]) *
+            len(workflow["generalization_seeds"])
+        )
+        if workflow["initial_keys"] + holdout_sources > candidate.num_addresses - 2:
+            fail("rank-generalization sources exceed the candidate source pool")
     if document["workflow"]["flush_keys"] > flush.num_addresses:
         fail("workflow.flush_keys exceeds the flush source pool")
 

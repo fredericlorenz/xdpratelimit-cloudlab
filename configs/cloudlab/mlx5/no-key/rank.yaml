@@ -64,5 +64,3 @@ workflow:
   rank_calibration_sizes: [4, 8, 12, 16, 20, 24, 28, 32]
   rank_calibration_repeats: 12
   rank_evaluation_sizes: [24, 28, 32]
-  source_count: 24
-  compare_repeats: 20

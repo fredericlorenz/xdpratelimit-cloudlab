@@ -96,9 +96,10 @@ class NoKeyConfigurationTests(unittest.TestCase):
                 self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
                 self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
 
-    def test_cloudlab_rank_and_adaptive_plans_are_valid(self):
+    def test_cloudlab_rank_workflows_are_valid(self):
         names = (
             "cloudlab/mlx5/no-key/rank.yaml",
+            "cloudlab/mlx5/no-key/rank-generalization.yaml",
             "cloudlab/mlx5/no-key/adaptive.yaml",
         )
         for name in names:
@@ -146,6 +147,19 @@ class NoKeyConfigurationTests(unittest.TestCase):
         parsed = load(document)
         self.assertEqual(500, parsed["workflow"]["rank_trials"])
         self.assertNotIn("rank_trials", original["workflow"])
+
+    def test_rank_generalization_defaults_are_validated(self):
+        document = configuration()
+        document["workflow"]["mode"] = "rank-generalization"
+        document["workflow"]["initial_keys"] = 128
+        parsed = load(document)
+
+        self.assertEqual([16, 20, 24], parsed["workflow"]["generalization_counts"])
+        self.assertEqual(20, parsed["workflow"]["generalization_repeats"])
+
+        document["workflow"]["generalization_seeds"] = [708, 708]
+        with self.assertRaisesRegex(ValueError, "must not contain duplicates"):
+            load(document)
 
     def test_blind_sweep_settings_are_validated(self):
         document = configuration()
