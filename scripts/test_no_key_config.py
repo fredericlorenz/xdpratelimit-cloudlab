@@ -147,6 +147,21 @@ class NoKeyConfigurationTests(unittest.TestCase):
         self.assertEqual(500, parsed["workflow"]["rank_trials"])
         self.assertNotIn("rank_trials", original["workflow"])
 
+    def test_blind_sweep_settings_are_validated(self):
+        document = configuration()
+        document["workflow"].update({
+            "mode": "blind",
+            "blind_sizes": [16, 32, 64],
+            "blind_trials": 20,
+        })
+
+        parsed = load(document)
+        self.assertEqual([16, 32, 64], parsed["workflow"]["blind_sizes"])
+
+        document["workflow"]["blind_sizes"] = [16, 16]
+        with self.assertRaisesRegex(ValueError, "must not contain duplicates"):
+            load(document)
+
     def test_unsafe_remote_trial_root_is_rejected(self):
         document = configuration()
         document["controller"]["remote_trial_root"] = "/tmp/.."

@@ -11,7 +11,7 @@ from experiment_config import (IRQ_MATCH_MODES, LOCAL_LRU_MODES, MAP_MODES,
                                TRANSFORMS, fail, require_bool, require_int,
                                require_ipv4, require_mapping, require_string)
 
-WORKFLOW_MODES = {"direct", "model", "rank", "adaptive"}
+WORKFLOW_MODES = {"direct", "model", "rank", "adaptive", "blind"}
 BASE_WORKFLOW_INTS = (
     "quiet_ms", "rounds", "max_burst", "initial_keys", "max_keys",
     "flush_keys", "chaff_packets_per_key", "profile_cycles", "replay_cycles",
@@ -174,6 +174,8 @@ def validate_workflow(workflow):
     allowed_fields = set(base_fields)
     if mode in {"rank", "adaptive"}:
         allowed_fields.update(RANK_DEFAULTS)
+    if mode == "blind":
+        allowed_fields.update(("blind_sizes", "blind_trials"))
     if mode == "adaptive":
         allowed_fields.update(ADAPTIVE_DEFAULTS)
     if not base_fields <= set(workflow) or not set(workflow) <= allowed_fields:
@@ -199,6 +201,17 @@ def validate_workflow(workflow):
             fail("workflow.rank_subset_size must be smaller than workflow.initial_keys")
         validate_size_list(workflow, "rank_calibration_sizes")
         validate_size_list(workflow, "rank_evaluation_sizes")
+
+    if mode == "blind":
+        sizes = workflow.get("blind_sizes")
+        if (not isinstance(sizes, list) or not sizes or
+                any(isinstance(size, bool) or not isinstance(size, int) or size < 1
+                    for size in sizes)):
+            fail("workflow.blind_sizes must be a nonempty list of positive integers")
+        if len(set(sizes)) != len(sizes):
+            fail("workflow.blind_sizes must not contain duplicates")
+
+        require_int(workflow.get("blind_trials"), "workflow.blind_trials", 1)
 
     if mode == "adaptive":
         for name, value in ADAPTIVE_DEFAULTS.items():
@@ -262,10 +275,13 @@ def load_no_key_configuration(path):
 
     if document["workflow"]["max_keys"] > candidate.num_addresses:
         fail("workflow.max_keys exceeds the candidate source pool")
+    if (document["workflow"]["mode"] == "blind" and
+            max(document["workflow"]["blind_sizes"]) > candidate.num_addresses):
+        fail("workflow.blind_sizes exceeds the candidate source pool")
     if document["workflow"]["flush_keys"] > flush.num_addresses:
         fail("workflow.flush_keys exceeds the flush source pool")
 
     if document["workflow"]["mode"] != "direct" and candidate.prefixlen != 16:
-        fail("model and ranking workflows require a /16 candidate network")
+        fail("non-direct workflows require a /16 candidate network")
 
     return document
