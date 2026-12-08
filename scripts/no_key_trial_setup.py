@@ -1,0 +1,125 @@
+"""Build remote commands for no-key experiment stages."""
+
+
+STAGE_FILES = {
+    "profile": ("oracle-profile.json", "working-set.json"),
+    "direct": ("direct-replay.json",),
+    "rank": ("rank-result.json",),
+    "blind": ("blind-sweep.json",),
+}
+
+WORKFLOW_STAGES = {
+    "direct": ("profile", "direct"),
+    "rank": ("profile", "rank"),
+    "blind": ("profile", "blind"),
+}
+
+
+def size_argument(value):
+    return value if value == "auto" else ",".join(map(str, value))
+
+
+def executable(config):
+    controller = config["controller"]
+    timeout = controller["command_timeout_seconds"] - 15
+    entrypoint = f"{controller['remote_repository']}/attacker/trafficgen/no_key.py"
+
+    return [
+        "sudo", "timeout", "--signal=TERM", "--kill-after=5s", f"{timeout}s",
+        "python3", entrypoint,
+    ]
+
+
+def profile_command(config, remote_directory):
+    network = config["network"]
+    oracle = config["oracle"]
+    workflow = config["workflow"]
+
+    return executable(config) + [
+        "profile", "--probe-eviction",
+        "--interface", oracle["interface"],
+        "--source", network["attacker_experiment_ip"],
+        "--destination", network["victim_experiment_ip"],
+        "--source-port", oracle["source_port"],
+        "--destination-port", oracle["destination_port"],
+        "--chaff-port", oracle["chaff_port"],
+        "--candidate-network", oracle["candidate_network"],
+        "--flush-network", oracle["flush_network"],
+        "--flush-keys", workflow["flush_keys"],
+        "--chaff-packets-per-key", workflow["chaff_packets_per_key"],
+        "--max-online-packets", workflow["max_online_packets"],
+        "--quiet-ms", workflow["quiet_ms"],
+        "--rounds", workflow["rounds"],
+        "--max-burst", workflow["max_burst"],
+        "--initial-keys", workflow["initial_keys"],
+        "--max-keys", workflow["max_keys"],
+        "--candidate-seed", workflow["seed"],
+        "--validation-cycles", workflow["profile_cycles"],
+        "--set-output", f"{remote_directory}/working-set.json",
+        "--output", f"{remote_directory}/oracle-profile.json",
+    ]
+
+
+def direct_command(config, remote_directory):
+    workflow = config["workflow"]
+
+    return executable(config) + [
+        "direct", "replay",
+        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
+        "--candidate-network", config["oracle"]["candidate_network"],
+        "--set-file", f"{remote_directory}/working-set.json",
+        "--cycles", workflow["replay_cycles"],
+        "--output", f"{remote_directory}/direct-replay.json",
+    ]
+
+
+def rank_command(config, remote_directory):
+    workflow = config["workflow"]
+
+    return executable(config) + [
+        "rank",
+        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
+        "--source-file", f"{remote_directory}/working-set.json",
+        "--train", workflow["rank_trials"],
+        "--subset-size", workflow["rank_subset_size"],
+        "--calibration-sizes", size_argument(workflow["rank_calibration_sizes"]),
+        "--calibration-repeats", workflow["rank_calibration_repeats"],
+        "--evaluation-sizes", size_argument(workflow["rank_evaluation_sizes"]),
+        "--seed", workflow["seed"],
+        "--output", f"{remote_directory}/rank-result.json",
+    ]
+
+
+def blind_command(config, remote_directory):
+    oracle = config["oracle"]
+    workflow = config["workflow"]
+    command = executable(config) + [
+        "blind-sweep",
+        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
+        "--source-network", oracle["candidate_network"],
+        "--trials", workflow["blind_trials"],
+        "--seed", workflow["seed"],
+        "--output", f"{remote_directory}/blind-sweep.json",
+    ]
+
+    for size in workflow["blind_sizes"]:
+        command.extend(("--count", size))
+
+    return command
+
+
+STAGE_COMMANDS = {
+    "profile": profile_command,
+    "direct": direct_command,
+    "rank": rank_command,
+    "blind": blind_command,
+}
+
+
+def command_for_stage(config, remote_directory, stage):
+    try:
+        builder = STAGE_COMMANDS[stage]
+    except KeyError as error:
+        raise ValueError(f"unknown no-key stage: {stage}") from error
+
+    return builder(config, remote_directory)

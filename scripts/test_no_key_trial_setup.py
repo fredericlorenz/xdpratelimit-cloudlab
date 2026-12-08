@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from no_key_trial_setup import WORKFLOW_STAGES, command_for_stage
+
+
+def configuration(mode):
+    return {
+        "controller": {
+            "remote_repository": "/local/repository",
+            "command_timeout_seconds": 300,
+        },
+        "network": {
+            "attacker_experiment_ip": "10.77.0.2",
+            "victim_experiment_ip": "10.77.0.1",
+        },
+        "oracle": {
+            "interface": "auto",
+            "source_port": 50000,
+            "destination_port": 1234,
+            "chaff_port": 1235,
+            "candidate_network": "10.100.0.0/16",
+            "flush_network": "10.192.0.0/11",
+        },
+        "workflow": {
+            "mode": mode,
+            "quiet_ms": 2000,
+            "rounds": 3,
+            "max_burst": 8,
+            "initial_keys": 128,
+            "max_keys": 512,
+            "flush_keys": 512,
+            "chaff_packets_per_key": 2,
+            "profile_cycles": 3,
+            "replay_cycles": 5,
+            "max_online_packets": 4_000_000,
+            "seed": 707,
+            "rank_trials": 500,
+            "rank_subset_size": 0,
+            "rank_calibration_sizes": [4, 8, 12, 16],
+            "rank_calibration_repeats": 12,
+            "rank_evaluation_sizes": [16, 24, 32],
+            "blind_sizes": [16, 32, 64],
+            "blind_trials": 20,
+        },
+    }
+
+
+class NoKeyTrialSetupTests(unittest.TestCase):
+    def test_workflows_have_explicit_stage_order(self):
+        self.assertEqual(("profile", "direct"), WORKFLOW_STAGES["direct"])
+        self.assertEqual(("profile", "rank"), WORKFLOW_STAGES["rank"])
+        self.assertEqual(("profile", "blind"), WORKFLOW_STAGES["blind"])
+
+    def test_profile_and_rank_commands_use_configured_limits(self):
+        config = configuration("rank")
+        profile = command_for_stage(config, "/tmp/trial", "profile")
+        rank = command_for_stage(config, "/tmp/trial", "rank")
+
+        self.assertIn("4000000", map(str, profile))
+        self.assertEqual("4,8,12,16", rank[rank.index("--calibration-sizes") + 1])
+        self.assertEqual("16,24,32", rank[rank.index("--evaluation-sizes") + 1])
+
+    def test_blind_command_contains_each_identity_count(self):
+        command = command_for_stage(configuration("blind"), "/tmp/trial", "blind")
+        counts = [command[index + 1] for index, value in enumerate(command)
+                  if value == "--count"]
+
+        self.assertEqual([16, 32, 64], counts)
+        self.assertNotIn("rss", " ".join(map(str, command)).lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
