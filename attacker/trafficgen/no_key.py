@@ -22,6 +22,10 @@ STAGES = {
         "no_key_attack.rank_generalization",
         "derive fresh schedules from a ranked set",
     ),
+    "validate-rank-generalization": (
+        "no_key_attack.rank_generalization_experiment",
+        "compare fresh predicted schedules with random controls",
+    ),
     "learn-class-model": (
         "no_key_attack.learn_class_model",
         "infer and validate reusable RSS equivalence classes",
