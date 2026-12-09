@@ -38,9 +38,12 @@ def parser():
 
 
 def validate_arguments(args):
-    if (args.repeats < 1 or any(count < 1 for count in args.count) or
-            len(args.count) != len(set(args.count))):
-        raise ValueError("repeats and distinct counts must be positive")
+    if args.repeats < 1:
+        raise ValueError("repeat count must be positive")
+    if any(count < 1 for count in args.count):
+        raise ValueError("source counts must be positive")
+    if len(args.count) != len(set(args.count)):
+        raise ValueError("source counts must be distinct")
     if len(args.holdout_seed) != len(set(args.holdout_seed)):
         raise ValueError("holdout seeds must be distinct")
     if args.output.exists():

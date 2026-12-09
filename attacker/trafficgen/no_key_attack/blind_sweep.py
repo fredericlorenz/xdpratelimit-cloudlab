@@ -40,11 +40,16 @@ def parser():
     return cli
 
 
-def validate_arguments(args, settings):
-    if (args.trials < 1 or any(count < 1 for count in args.count) or
-            len(args.count) != len(set(args.count))):
-        raise ValueError("trials and distinct counts must be positive")
+def validate_arguments(args):
+    if args.trials < 1:
+        raise ValueError("trial count must be positive")
+    if any(count < 1 for count in args.count):
+        raise ValueError("identity counts must be positive")
+    if len(args.count) != len(set(args.count)):
+        raise ValueError("identity counts must be distinct")
 
+
+def validate_source_pools(args, settings):
     source_network = addresses(args.source_network)
     flush_network = addresses(settings.flush_network)
     if source_network.overlaps(flush_network):
@@ -114,8 +119,9 @@ def main(argv=None):
     args = cli.parse_args(argv)
 
     try:
+        validate_arguments(args)
         settings = resolve_oracle_settings(args, defaults={"seed": args.seed})
-        validate_arguments(args, settings)
+        validate_source_pools(args, settings)
     except (OSError, ValueError, KeyError) as error:
         cli.error(str(error))
 

@@ -33,6 +33,13 @@ def parser():
     return cli
 
 
+def validate_arguments(args):
+    if args.cycles < 1:
+        raise ValueError("cycles must be positive")
+    if args.output.exists():
+        raise ValueError("output path already exists")
+
+
 def load_schedule(path):
     document = json.loads(path.read_text(encoding="utf-8"))
     if (document.get("schema_version") != 1 or
@@ -125,11 +132,7 @@ def main(argv=None):
     cli = parser()
     args = cli.parse_args(argv)
     try:
-        if args.cycles < 1:
-            raise ValueError("cycles must be positive")
-        if args.output.exists():
-            raise ValueError("output path already exists")
-
+        validate_arguments(args)
         document, sequence = load_schedule(args.sequence_file)
         settings = resolve_oracle_settings(args, defaults={"seed": 317})
     except (OSError, ValueError, json.JSONDecodeError) as error:

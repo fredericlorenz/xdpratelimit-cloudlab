@@ -48,34 +48,33 @@ def parser():
     return cli
 
 
-def validate(args, settings, cli):
+def validate_arguments(args):
     for name in ("initial_keys", "max_keys", "repeats", "required",
                  "confirm_repeats", "cycles"):
         if getattr(args, name) < 1:
-            cli.error(f"--{name.replace('_', '-')} must be positive")
+            raise ValueError(f"--{name.replace('_', '-')} must be positive")
     if args.required > args.repeats:
-        cli.error("--required must not exceed --repeats")
+        raise ValueError("--required must not exceed --repeats")
     if args.initial_keys > args.max_keys:
-        cli.error("--initial-keys must not exceed --max-keys")
+        raise ValueError("--initial-keys must not exceed --max-keys")
+    if args.mode == "replay" and args.set_file is None:
+        raise ValueError("replay requires --set-file")
 
-    try:
-        candidate_network = addresses(args.candidate_network)
-        flush_network = addresses(settings.flush_network)
-    except ValueError as error:
-        cli.error(str(error))
+
+def validate_source_pools(args, settings):
+    candidate_network = addresses(args.candidate_network)
+    flush_network = addresses(settings.flush_network)
     if candidate_network.overlaps(flush_network):
-        cli.error("candidate and flush networks must not overlap")
+        raise ValueError("candidate and flush networks must not overlap")
 
     endpoints = (ipaddress.ip_address(settings.source),
                  ipaddress.ip_address(settings.destination))
     if any(address in network for address in endpoints
            for network in (candidate_network, flush_network)):
-        cli.error("attacker and victim must be outside the spoofed source networks")
-    if args.mode == "replay" and args.set_file is None:
-        cli.error("replay requires --set-file")
+        raise ValueError("attacker and victim must be outside the spoofed source networks")
     if (args.mode == "learn" and
             args.max_keys > candidate_network.num_addresses - 2):
-        cli.error("candidate network is too small for --max-keys")
+        raise ValueError("candidate network is too small for --max-keys")
 
 
 def load_set(path, args, settings):
@@ -119,11 +118,12 @@ def main(argv=None):
     cli = parser()
     args = cli.parse_args(argv)
     try:
+        validate_arguments(args)
         settings = resolve_oracle_settings(
             args, defaults={"flush_network": "10.200.0.0/13"})
+        validate_source_pools(args, settings)
     except (OSError, ValueError, KeyError) as error:
         cli.error(str(error))
-    validate(args, settings, cli)
 
     oracle = None
     learned = []

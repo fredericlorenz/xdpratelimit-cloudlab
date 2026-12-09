@@ -181,6 +181,13 @@ def parser():
     return cli
 
 
+def validate_arguments(args):
+    if args.count < 1:
+        raise ValueError("source count must be positive")
+    if args.packets_per_key < 1:
+        raise ValueError("packets per key must be positive")
+
+
 def load_model(args):
     if args.rank_result:
         result = json.loads(args.rank_result.read_text(encoding="utf-8"))
@@ -204,10 +211,9 @@ def load_model(args):
 def main(argv=None):
     cli = parser()
     args = cli.parse_args(argv)
-    if args.count < 1 or args.packets_per_key < 1:
-        cli.error("count and packets-per-key must be positive")
 
     try:
+        validate_arguments(args)
         model = load_model(args)
         if args.source_address:
             predicted, controls = predicted_and_control_tuples(

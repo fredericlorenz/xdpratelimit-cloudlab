@@ -100,7 +100,7 @@ def parser():
     return cli
 
 
-def validate(args, cli):
+def validate_arguments(args):
     if args.flush_keys is None:
         args.flush_keys = args.max_keys if args.probe_eviction else 512
     positive = (
@@ -111,32 +111,35 @@ def validate(args, cli):
         "validation_cycles",
     )
     if any(getattr(args, name) < 1 for name in positive):
-        cli.error("counts and time bounds must be positive")
-    if args.rounds < 2 or args.quiet_ms > args.max_quiet_ms:
-        cli.error("use at least two rounds and a quiet period within the bound")
-    if args.initial_keys > args.max_keys or args.required > args.repeats:
-        cli.error("invalid eviction search bounds")
+        raise ValueError("counts and time bounds must be positive")
+    if args.rounds < 2:
+        raise ValueError("calibration requires at least two rounds")
+    if args.quiet_ms > args.max_quiet_ms:
+        raise ValueError("quiet period exceeds its configured maximum")
+    if args.initial_keys > args.max_keys:
+        raise ValueError("initial key count exceeds its configured maximum")
+    if args.required > args.repeats:
+        raise ValueError("required admissions exceed the repeat count")
     if args.set_output and not args.probe_eviction:
-        cli.error("--set-output requires --probe-eviction")
+        raise ValueError("--set-output requires --probe-eviction")
 
 
-def validate_source_pools(args, settings, cli):
+def validate_source_pools(args, settings):
     if not args.probe_eviction:
         return
-    try:
-        candidate_network = addresses(args.candidate_network)
-        flush_network = addresses(settings.flush_network)
-    except ValueError as error:
-        cli.error(str(error))
+
+    candidate_network = addresses(args.candidate_network)
+    flush_network = addresses(settings.flush_network)
     if candidate_network.overlaps(flush_network):
-        cli.error("candidate and flush networks must not overlap")
+        raise ValueError("candidate and flush networks must not overlap")
+
     endpoints = (ipaddress.ip_address(settings.source),
                  ipaddress.ip_address(settings.destination))
     if any(address in network for address in endpoints
            for network in (candidate_network, flush_network)):
-        cli.error("attacker and victim must be outside the spoofed source networks")
+        raise ValueError("attacker and victim must be outside the spoofed source networks")
     if args.max_keys > candidate_network.num_addresses - 2:
-        cli.error("candidate network is too small for --max-keys")
+        raise ValueError("candidate network is too small for --max-keys")
 
 
 def empty_result(settings, args):
@@ -219,12 +222,14 @@ def discover_eviction(oracle, settings, args, result):
 def main(argv=None):
     cli = parser()
     args = cli.parse_args(argv)
-    validate(args, cli)
+
     try:
+        validate_arguments(args)
         settings = resolve_oracle_settings(args)
+        validate_source_pools(args, settings)
     except (OSError, ValueError, KeyError) as error:
         cli.error(str(error))
-    validate_source_pools(args, settings, cli)
+
     settings.anchor_timeout_ms = max(50, args.probe_timeout_ms)
     settings.timeout_ms = args.probe_timeout_ms
     result = empty_result(settings, args)

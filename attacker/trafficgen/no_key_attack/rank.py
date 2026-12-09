@@ -36,18 +36,28 @@ def parser():
     return cli
 
 
+def validate_arguments(args):
+    if args.train < 2:
+        raise ValueError("training requires at least two trials")
+    if args.calibration_repeats < 1:
+        raise ValueError("calibration repeat count must be positive")
+    if args.subset_size < 0:
+        raise ValueError("subset size must not be negative")
+
+
+def validate_configuration(args, pool, calibration_sizes):
+    if args.subset_size >= len(pool):
+        raise ValueError("invalid training trial count or subset size")
+    if (args.subset_size == 0 and calibration_sizes is not None and
+            all(size == len(pool) for size in calibration_sizes)):
+        raise ValueError("automatic subset size needs a calibration size below the pool size")
+
+
 def load_configuration(args):
     source = json.loads(args.source_file.read_text(encoding="utf-8"))
     pool, config = source_pool(source)
     calibration_sizes = size_spec(args.calibration_sizes, len(pool))
     evaluation_sizes = size_spec(args.evaluation_sizes, len(pool))
-
-    if (args.train < 2 or args.calibration_repeats < 1 or
-            not 0 <= args.subset_size < len(pool)):
-        raise ValueError("invalid training trial count or subset size")
-    if (args.subset_size == 0 and calibration_sizes is not None and
-            all(size == len(pool) for size in calibration_sizes)):
-        raise ValueError("automatic subset size needs a calibration size below the pool size")
 
     target_fields = ("source", "destination", "source_port",
                      "destination_port", "chaff_port")
@@ -278,7 +288,9 @@ def main(argv=None):
     args = cli.parse_args(argv)
 
     try:
+        validate_arguments(args)
         pool, calibration_sizes, evaluation_sizes, network_args = load_configuration(args)
+        validate_configuration(args, pool, calibration_sizes)
     except (OSError, ValueError, KeyError) as error:
         cli.error(str(error))
 
