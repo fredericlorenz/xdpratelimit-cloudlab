@@ -78,6 +78,7 @@ sudo python3 verify_attack.py --summary "attack-${TRIAL_ID}.json" --program-id "
 For a positive integer trial ID, verification automatically creates `results/<trial_id>/` at the repository root and saves `summary.json`, the available `evidence.json`, and `verification.json`. Use `--results-dir` to choose the archive root and `--result-name` to name the folder `<result-name>-<trial_id>`. These files retain the captured configuration, packet counts and outcome, including invalid or unsuccessful trials. Existing run folders are protected against overwrites, and a save failure returns a nonzero exit status. Generated results are ignored by this public repository; preserve successful evidence separately. For CloudLab, transfer the summary and frozen evidence through the management network and run the controller checkout's verifier with `--evidence`.
 
 A valid reset requires a target drop before chaff, a second target initialization and map insertion, unchanged queue/CPU placement, exact packet accounting and retry processing before natural recovery. Use `--expect retained` for non-evicting controls and `--expect either` when measuring reset probability.
+With sender validation enabled, verification also requires one consumed permit, one state-map insertion and an admission rejection for every chaff packet.
 
 If the sender summary cannot be transferred exclusively through management, capture the victim maps before any transfer. Packets from the audited source over the experiment link invalidate exact accounting.
 
