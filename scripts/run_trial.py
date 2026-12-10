@@ -4,6 +4,7 @@
 import argparse
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,41 @@ def archive_trial_extras(work_dir, result_dir, manifest):
     write_json(result_dir / "manifest.json", manifest)
 
 
+def auth_enabled(evidence):
+    entries = evidence.get("maps", {}).get("rl_auth_cfg", {}).get("entries", [])
+    if len(entries) != 1:
+        return False
+    value = entries[0]["value"]
+    if isinstance(value, dict):
+        return int(str(value.get("enabled", 0)), 0) == 1
+    raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
+    return len(raw) == 24 and struct.unpack("=QQIHH", raw)[-1] == 1
+
+
+def control_validation_endpoint(controller, settings, trial_id, remote_dir, action,
+                                check=True):
+    repo = controller.settings["remote_repository"]
+    network = settings["network"]
+    port = settings["traffic"]["destination_port"]
+    command = ["bash", f"{repo}/scripts/remote/echo_endpoint.sh", action,
+               repo, remote_dir, network["victim_experiment_ip"], port]
+    if action == "start":
+        command.append(f"/sys/fs/bpf/rl_auth_{trial_id}")
+    return controller.remote_command("victim", command,
+                                     f"{action} validation endpoint", check=check)
+
+
+def validate_sender(controller, settings):
+    """Prove target reachability before the audited packet sequence starts."""
+    repo = controller.settings["remote_repository"]
+    network = settings["network"]
+    command = ["sudo", "python3", f"{repo}/victim/ratelimit/sender_validation.py",
+               "--source", network["attacker_experiment_ip"],
+               "--destination", network["victim_experiment_ip"],
+               "--port", settings["traffic"]["destination_port"]]
+    controller.remote_command("attacker", command, "validate sender")
+
+
 def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results_root):
     settings = experiment["settings"]
     trial_id = time.time_ns()
@@ -117,15 +153,20 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         "status": "running",
     }
     attached = False
+    validation_endpoint_started = False
     routes_owned = False
 
     try:
         check_victim_routes(controller, settings["network"]["blackhole_routes"])
         routes_owned = True
         prepare_nodes(controller, settings, remote_dir)
-        attached = True
         attach_and_export(controller, settings, trial_id, remote_dir,
                           capacity["derived_max_entries"])
+        attached = True
+        if settings["limiter"].get("validate_senders", False):
+            control_validation_endpoint(controller, settings, trial_id, remote_dir,
+                                        "start")
+            validation_endpoint_started = True
         rss_local = work_dir / "rss.conf"
         controller.download("victim", f"{remote_dir}/rss.conf", rss_local,
                             "download RSS configuration")
@@ -151,6 +192,8 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
                                   repo, True),
                 "attack dry run",
             )
+        if settings["limiter"].get("validate_senders", False):
+            validate_sender(controller, settings)
         attack_result = controller.remote_command(
             "attacker",
             traffic_arguments(settings, trial_id, rss_remote_path,
@@ -171,6 +214,8 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
                             "download victim evidence")
 
         evidence = json.loads(evidence_local.read_text(encoding="utf-8"))
+        if settings["limiter"].get("validate_senders", False) != auth_enabled(evidence):
+            raise TrialError("victim sender-validation setting differs from trial configuration")
         try:
             actual_max_entries = evidence["maps"]["rl_state"]["info"]["max_entries"]
         except (KeyError, TypeError) as error:
@@ -206,9 +251,21 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
     finally:
         try:
             cleanup_errors = []
+            if validation_endpoint_started:
+                try:
+                    result = control_validation_endpoint(
+                        controller, settings, trial_id, remote_dir, "stop", check=False)
+                    if result.returncode:
+                        cleanup_errors.append(
+                            f"stop validation endpoint exited with {result.returncode}")
+                except (OSError, TrialError, subprocess.SubprocessError) as error:
+                    cleanup_errors.append(f"stop validation endpoint: {error}")
             if attached and settings["cleanup"]["detach"]:
                 try:
-                    result = detach(controller, settings)
+                    result = detach(
+                        controller, settings,
+                        trial_id if settings["limiter"].get("validate_senders", False)
+                        else None)
                     if result.returncode:
                         cleanup_errors.append(
                             f"detach limiter exited with {result.returncode}")

@@ -2,9 +2,14 @@
 """Minimal UDP echo endpoint for admission and timing probes."""
 
 import argparse
+from contextlib import nullcontext
+import ipaddress
+import secrets
 import signal
 import socket
 from pathlib import Path
+
+from sender_validation import AdmissionMap, handle_packet
 
 PROBE_MAGIC = b"RSST"
 
@@ -15,12 +20,19 @@ def main(argv=None):
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--interface", help="bind the socket to this interface")
     parser.add_argument("--ready-file", type=Path)
+    parser.add_argument("--admission-pin", type=Path,
+                        help="pinned XDP admission map; enables sender challenges")
     args = parser.parse_args(argv)
 
     if not 1 <= args.port <= 65535:
         parser.error("port must be in 1..65535")
+    try:
+        ipaddress.IPv4Address(args.bind)
+    except ipaddress.AddressValueError as error:
+        parser.error(f"bind must be an IPv4 address: {error}")
 
     running = True
+    secret = secrets.token_bytes(32) if args.admission_pin else None
 
     def stop(_signum, _frame):
         nonlocal running
@@ -29,25 +41,39 @@ def main(argv=None):
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
 
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
-        if args.interface:
-            server.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                              args.interface.encode() + b"\0")
-        server.bind((args.bind, args.port))
-        server.settimeout(0.5)
-        if args.ready_file:
-            args.ready_file.write_text(f"{args.bind}:{args.port}\n", encoding="utf-8")
-        try:
-            while running:
-                try:
-                    payload, peer = server.recvfrom(2048)
-                except socket.timeout:
-                    continue
-                if len(payload) == 16 and payload.startswith(PROBE_MAGIC):
-                    server.sendto(payload, peer)
-        finally:
+    context = AdmissionMap(args.admission_pin) if args.admission_pin else nullcontext(None)
+    with context as admission_map:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+            if args.interface:
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
+                                  args.interface.encode() + b"\0")
+            server.bind((args.bind, args.port))
+            server.settimeout(0.5)
             if args.ready_file:
-                args.ready_file.unlink(missing_ok=True)
+                args.ready_file.write_text(f"{args.bind}:{args.port}\n", encoding="utf-8")
+            try:
+                while running:
+                    try:
+                        payload, peer = server.recvfrom(2048)
+                    except socket.timeout:
+                        continue
+                    if admission_map is not None:
+                        response = handle_packet(payload, peer, args.bind, args.port,
+                                                 secret, admission_map)
+                        if response is not None:
+                            try:
+                                server.sendto(response, peer)
+                            except OSError:
+                                pass  # A spoofed source may have no return route.
+                            continue
+                    if len(payload) == 16 and payload.startswith(PROBE_MAGIC):
+                        try:
+                            server.sendto(payload, peer)
+                        except OSError:
+                            pass
+            finally:
+                if args.ready_file:
+                    args.ready_file.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

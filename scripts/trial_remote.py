@@ -27,6 +27,7 @@ REMOTE_HELPERS = [
     "scripts/remote/detach_limiter.sh",
     "scripts/remote/preflight.py",
     "victim/ratelimit/echo_endpoint.py",
+    "victim/ratelimit/sender_validation.py",
     *NO_KEY_HELPERS,
 ]
 
@@ -228,6 +229,10 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
         trial_id,
         rss["input_transform"],
         int(rss["apply_equal"]),
+        int(limiter.get("validate_senders", False)),
+        settings["traffic"]["destination_port"],
+        limiter.get("validation_pps", 100),
+        limiter.get("validation_burst", 20),
     ]
     controller.remote_command("victim", command, "attach limiter and export RSS")
 
@@ -243,12 +248,14 @@ def capture_evidence(controller, settings, remote_dir):
     controller.remote_command("victim", command, "capture victim evidence")
 
 
-def detach(controller, settings):
+def detach(controller, settings, trial_id=None):
     repo = controller.settings["remote_repository"]
     victim_ip = settings["network"]["victim_experiment_ip"]
     command = [
         "bash", f"{repo}/scripts/remote/detach_limiter.sh", repo, victim_ip,
     ]
+    if trial_id is not None:
+        command.append(trial_id)
     return controller.remote_command("victim", command, "detach limiter", check=False)
 
 

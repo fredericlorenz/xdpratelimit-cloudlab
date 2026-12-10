@@ -14,6 +14,7 @@ FILES = [
     "victim/ratelimit/ratelimit",
     "victim/ratelimit/ratelimit.bpf.o",
     "victim/ratelimit/echo_endpoint.py",
+    "victim/ratelimit/sender_validation.py",
     "victim/ratelimit/verify_attack.py",
     "scripts/limiter_capacity.py",
     "scripts/trial_remote.py",

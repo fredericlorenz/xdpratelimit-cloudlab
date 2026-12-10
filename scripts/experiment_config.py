@@ -23,6 +23,7 @@ MATRIX_NAME_KEYS = {
     "limiter.map_mode": "mode",
     "limiter.entries_per_lru": "lru-entries",
     "limiter.max_entries": "max-entries",
+    "limiter.validate_senders": "validate",
     "traffic.chaff": "chaff",
 }
 
@@ -50,6 +51,7 @@ ALLOWED_SECTIONS = {
     "limiter": {
         "rate_pps", "burst", "entries_per_lru", "max_entries", "key", "map_mode",
         "target_source",
+        "validate_senders", "validation_pps", "validation_burst",
     },
     "traffic": {
         "destination", "source", "key", "protocol", "target_queue", "keys",
@@ -63,7 +65,8 @@ ALLOWED_SECTIONS = {
 }
 OPTIONAL_FIELDS = {
     "network": {"blackhole_routes", "expected_nic"},
-    "limiter": {"entries_per_lru", "max_entries"},
+    "limiter": {"entries_per_lru", "max_entries", "validate_senders",
+                "validation_pps", "validation_burst"},
     "traffic": {"deadline_ms", "prediction_transform"},
 }
 
@@ -237,6 +240,13 @@ def validate_trial(trial):
     require_bool(rss["apply_equal"], "rss.apply_equal")
 
     limiter = trial["limiter"]
+    limiter.setdefault("validate_senders", False)
+    limiter.setdefault("validation_pps", 100)
+    limiter.setdefault("validation_burst", 20)
+    require_bool(limiter["validate_senders"], "limiter.validate_senders")
+    require_int(limiter["validation_pps"], "limiter.validation_pps", 1, 1000000000)
+    require_int(limiter["validation_burst"], "limiter.validation_burst", 1,
+                0xffffffff)
     require_int(limiter["rate_pps"], "limiter.rate_pps", 1)
     require_int(limiter["burst"], "limiter.burst", 1)
     if limiter["key"] not in KEY_MODES:
@@ -313,6 +323,9 @@ def validate_trial(trial):
             or not 0 <= drain_seconds < math.inf):
         fail("verification.drain_seconds must be a finite nonnegative number")
     require_bool(trial["cleanup"]["detach"], "cleanup.detach")
+
+    if limiter["validate_senders"] and not trial["cleanup"]["detach"]:
+        fail("sender-validation trials require cleanup.detach=true")
 
     if limiter["key"] != "source" or traffic["key"] != "source":
         fail("verified attack trials currently require source keys")

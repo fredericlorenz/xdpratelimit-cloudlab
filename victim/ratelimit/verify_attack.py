@@ -66,16 +66,22 @@ def capture(program_id):
         info = one(bpf("map", "show", "id", map_id))
         name = info["name"]
         if name in ("rl_config", "rl_target_stats", "rl_events", "rl_state", "rl_stats",
-                    "rl_queue_stats"):
+                    "rl_queue_stats", "rl_auth", "rl_auth_cfg", "rl_auth_stats"):
             if name in maps:
                 raise ValueError(f"duplicate map {name}")
             maps[name] = {"info": info}
     for name in ("rl_config", "rl_target_stats", "rl_events", "rl_stats", "rl_queue_stats"):
         maps[name]["entries"] = bpf("map", "dump", "id", maps[name]["info"]["id"])
+    for name in ("rl_auth_cfg", "rl_auth_stats"):
+        if name in maps:
+            maps[name]["entries"] = bpf("map", "dump", "id", maps[name]["info"]["id"])
     # All trial traffic must have stopped before capture.
     for name in ("rl_config", "rl_target_stats", "rl_stats", "rl_queue_stats"):
         if bpf("map", "dump", "id", maps[name]["info"]["id"]) != maps[name]["entries"]:
             raise ValueError("configuration or traffic counters changed during capture")
+    for name in ("rl_auth_cfg", "rl_auth_stats"):
+        if name in maps and bpf("map", "dump", "id", maps[name]["info"]["id"]) != maps[name]["entries"]:
+            raise ValueError("sender-validation configuration or counters changed during capture")
     return {"schema_version": 2, "program": program, "maps": maps}
 
 
@@ -229,7 +235,7 @@ def evaluate(summary, evidence, expect="either"):
             stats["map_insertions"] == sum(e["inserted"] for e in inits),
             "aggregate initialization audit disagrees with packet evidence")
     require(stats["passed"] == sum(e["action"] in (0, 3) for e in events) and
-            stats["dropped"] == sum(e["action"] in (1, 2, 4) for e in events),
+            stats["dropped"] == sum(e["action"] in (1, 2, 4, 5) for e in events),
             "aggregate decisions disagree with packet evidence")
     require(stats["first_created_ns"] == first["created_ns"] and
             stats["latest_created_ns"] == inits[-1]["created_ns"] and

@@ -17,6 +17,15 @@ Use it only on an isolated experiment interface. Attaching it to the management 
 
 `shared-local` is the primary RSS-steering target because it isolates CPU-local eviction without also multiplying a client's allowance across CPUs. `percpu-local` is a comparison that combines local eviction with per-CPU values. Non-evicting modes are controls. Once full, they reject new keys instead of evicting existing state.
 
+## Optional sender validation
+
+`--validate-senders` requires a short UDP return-path proof before a new source-IP key is inserted into `rl_state`. It is off by default and currently supports `--key source` only. XDP admits only exact 40-byte validation requests and responses for the configured destination and port, subject to one shared GCRA budget (`--validation-pps 100 --validation-burst 20` by default). These control packets use `rl_auth_stats`, not the attack trial's normal packet counters. All other packets from an unknown, unvalidated source are dropped before state insertion.
+
+The echo endpoint creates an HMAC-protected challenge bound to the source IP, destination IP and UDP service. Its 40-byte reply is no larger than the request. The response is valid for 10 seconds from issuance. The endpoint writes that **absolute** expiration into the pinned `rl_auth` map using one open libbpf descriptor; presenting the same response again cannot extend it. XDP consumes the permit on a successful new-key insertion. A replay can recreate that permit within the 10-second window; true one-time use requires receiver replay state. The map can evict permits without changing rate-limit state. This is return-path validation, not authentication of every later packet, and it does not protect a validated sender's `rl_state` entry from LRU eviction.
+
+For a manual experiment, mount bpffs at `/sys/fs/bpf`, attach with the usual limiter options plus `--validate-senders --validation-address 10.77.0.1 --validation-port 1234 --validation-pin /sys/fs/bpf/rl_auth_trial`, then run `sudo python3 echo_endpoint.py` on the victim with `--bind 10.77.0.1 --port 1234 --admission-pin /sys/fs/bpf/rl_auth_trial`. On the sender, run `python3 sender_validation.py --source 10.77.0.2 --destination 10.77.0.1 --port 1234` before ordinary traffic. Stop the endpoint, detach XDP and remove the pin after the trial. The controller performs this lifecycle automatically for `limiter.validate_senders: true`.
+The matched experiment configuration uses the standard trial controller; the no-key workflow has its own admission assumptions and has not been adapted to this toggle.
+
 The loader's `--entries` option always sets the map's total `max_entries`. For local-LRU modes, the experiment controller instead accepts `limiter.entries_per_lru` and derives `max_entries` by multiplying it by the victim's possible CPU count. It records the requested per-LRU capacity, derived and actual map sizes, and the effective capacity of the configured active CPUs. Common-LRU and non-evicting modes use `limiter.max_entries` directly.
 
 ## Build and attach
@@ -44,6 +53,7 @@ sudo bpftool -j map dump name rl_queue_stats | python3 stats.py
 ```
 
 `rl_stats` contains aggregate per-CPU counters. `rl_queue_stats` is indexed by RX queue and is used to validate queue-to-CPU placement. `map_inserts` and state creation timestamps distinguish eviction and reinsertion from natural rate recovery.
+`rl_auth_stats` separately records validation-control admissions and drops, unvalidated new-key drops and consumed permits.
 
 ## Audited eviction trial
 

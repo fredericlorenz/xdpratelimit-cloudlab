@@ -17,6 +17,28 @@ target_source=${10}
 trial_id=${11}
 input_transform=${12}
 apply_equal=${13}
+validate_senders=${14:-0}
+validation_port=${15:-}
+validation_pps=${16:-100}
+validation_burst=${17:-20}
+
+if [[ $validate_senders != 0 && $validate_senders != 1 ]]; then
+    echo "validate_senders must be 0 or 1" >&2
+    exit 2
+fi
+admission_pin=
+validation_args=()
+if [[ $validate_senders == 1 ]]; then
+    [[ $trial_id =~ ^[0-9]+$ && $validation_port =~ ^[0-9]+$ ]] || {
+        echo "trial ID and validation port must be numeric" >&2
+        exit 2
+    }
+    mountpoint -q /sys/fs/bpf || { echo "bpffs is not mounted at /sys/fs/bpf" >&2; exit 1; }
+    admission_pin=/sys/fs/bpf/rl_auth_"$trial_id"
+    validation_args=(--validate-senders --validation-address "$address"
+                     --validation-port "$validation_port" --validation-pin "$admission_pin"
+                     --validation-pps "$validation_pps" --validation-burst "$validation_burst")
+fi
 
 iface=$(find_experiment_interface "$address")
 cd "$repo/victim/ratelimit"
@@ -24,8 +46,14 @@ attached_here=0
 rollback_attachment() {
     local status=$?
     if (( status != 0 && attached_here )); then
-        sudo ./ratelimit --interface "$iface" --detach ||
+        if sudo ./ratelimit --interface "$iface" --detach; then
+            if [[ -n $admission_pin ]]; then
+                sudo rm -f -- "$admission_pin" ||
+                    echo "could not remove admission pin after attachment failed" >&2
+            fi
+        else
             echo "could not detach limiter after attachment failed" >&2
+        fi
     fi
     return "$status"
 }
@@ -39,7 +67,8 @@ sudo ./ratelimit \
     --key "$key_mode" \
     --map-mode "$map_mode" \
     --target-source "$target_source" \
-    --trial-id "$trial_id"
+    --trial-id "$trial_id" \
+    "${validation_args[@]}"
 attached_here=1
 
 # RSS cannot steer packets while receive hashing is disabled. Check it after
