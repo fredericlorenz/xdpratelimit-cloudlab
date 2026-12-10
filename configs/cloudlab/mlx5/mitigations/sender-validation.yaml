@@ -45,6 +45,7 @@ defaults:
     validate_senders: false
     validation_pps: 100
     validation_burst: 20
+    validation_lifetime_seconds: 10
   traffic:
     destination: 10.77.0.1
     source: 10.77.0.2

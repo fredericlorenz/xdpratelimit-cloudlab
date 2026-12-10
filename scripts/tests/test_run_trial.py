@@ -108,7 +108,8 @@ class CommandTests(unittest.TestCase):
     def test_sender_validation_is_passed_to_loader_and_endpoint(self):
         settings = defaults()
         settings["limiter"].update(
-            validate_senders=True, validation_pps=80, validation_burst=12)
+            validate_senders=True, validation_pps=80, validation_burst=12,
+            validation_lifetime_seconds=3)
         controller = SimpleNamespace(
             settings={"remote_repository": "/local/repository"},
             remote_command=Mock(return_value=SimpleNamespace(returncode=0)),
@@ -120,7 +121,7 @@ class CommandTests(unittest.TestCase):
         run_trial.control_echo_endpoint(
             controller, settings, 123, "/tmp/trials/123", "start")
         endpoint = controller.remote_command.call_args.args[1]
-        self.assertEqual("/sys/fs/bpf/rl_auth_123", endpoint[-1])
+        self.assertEqual(["/sys/fs/bpf/rl_auth_123", 3], endpoint[-2:])
         settings["limiter"]["validate_senders"] = False
         run_trial.control_echo_endpoint(
             controller, settings, 123, "/tmp/trials/123", "start")

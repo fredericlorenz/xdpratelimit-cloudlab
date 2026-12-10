@@ -83,6 +83,9 @@ class ConfigurationTests(unittest.TestCase):
             trial["settings"]["limiter"]["validate_senders"] for trial in trials])
         self.assertEqual([True, True], [
             trial["settings"]["traffic"]["echo_endpoint"] for trial in trials])
+        self.assertEqual([10, 10], [
+            trial["settings"]["limiter"]["validation_lifetime_seconds"]
+            for trial in trials])
         self.assertEqual(["reset", "retained"], [
             trial["settings"]["verification"]["expect"] for trial in trials])
 
@@ -94,6 +97,11 @@ class ConfigurationTests(unittest.TestCase):
         trial["limiter"]["validate_senders"] = True
         trial["cleanup"]["detach"] = False
         with self.assertRaisesRegex(ValueError, "cleanup.detach"):
+            experiment_config.validate_trial(trial)
+
+        trial = defaults()
+        trial["limiter"]["validation_lifetime_seconds"] = 0
+        with self.assertRaisesRegex(ValueError, "limiter.validation_lifetime_seconds"):
             experiment_config.validate_trial(trial)
 
         trial = defaults()

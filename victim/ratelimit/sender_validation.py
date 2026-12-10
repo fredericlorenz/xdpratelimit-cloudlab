@@ -19,7 +19,8 @@ CHALLENGE = b"RVC1"
 RESPONSE = b"RVR1"
 ACK = b"RVA1"
 PACKET_LENGTH = 40
-COOKIE_LIFETIME_NS = 10_000_000_000
+DEFAULT_COOKIE_LIFETIME_SECONDS = 10
+COOKIE_LIFETIME_NS = DEFAULT_COOKIE_LIFETIME_SECONDS * 1_000_000_000
 DOMAIN = b"rl-source-validation-v1"
 
 
@@ -70,22 +71,24 @@ def make_challenge(secret, source, destination, port, request, now_ns=None):
     return CHALLENGE + body + _tag(secret, source, destination, port, body)
 
 
-def response_expiry(secret, source, destination, port, response, now_ns=None):
+def response_expiry(secret, source, destination, port, response, now_ns=None,
+                    lifetime_ns=COOKIE_LIFETIME_NS):
     """Return the signed absolute expiry, or None for an invalid response."""
     if len(response) != PACKET_LENGTH or not response.startswith(RESPONSE):
         return None
     issued_ns = struct.unpack("!Q", response[4:12])[0]
     current_ns = time.monotonic_ns() if now_ns is None else now_ns
-    if issued_ns > current_ns or current_ns - issued_ns > COOKIE_LIFETIME_NS:
+    if issued_ns > current_ns or current_ns - issued_ns > lifetime_ns:
         return None
     body = response[4:24]
     expected = _tag(secret, source, destination, port, body)
     if not hmac.compare_digest(response[24:], expected):
         return None
-    return issued_ns + COOKIE_LIFETIME_NS
+    return issued_ns + lifetime_ns
 
 
-def handle_packet(payload, peer, destination, port, secret, admission_map):
+def handle_packet(payload, peer, destination, port, secret, admission_map,
+                  lifetime_ns=COOKIE_LIFETIME_NS):
     if len(payload) != PACKET_LENGTH:
         return None
     source = peer[0]
@@ -93,7 +96,8 @@ def handle_packet(payload, peer, destination, port, secret, admission_map):
         return make_challenge(secret, source, destination, port, payload)
     if not payload.startswith(RESPONSE):
         return None
-    expires_ns = response_expiry(secret, source, destination, port, payload)
+    expires_ns = response_expiry(secret, source, destination, port, payload,
+                                 lifetime_ns=lifetime_ns)
     if expires_ns is None:
         return None
     try:

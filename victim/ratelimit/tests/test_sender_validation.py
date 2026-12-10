@@ -39,6 +39,22 @@ class CookieTests(unittest.TestCase):
             self.secret, "10.77.0.2", "10.77.0.1", 1234,
             self.response[:-1] + b"x", now_ns=self.issued + 1))
 
+    def test_configured_lifetime_bounds_permit_and_replay(self):
+        lifetime_ns = 1_000_000_000
+        self.assertEqual(self.issued + lifetime_ns, auth.response_expiry(
+            self.secret, "10.77.0.2", "10.77.0.1", 1234, self.response,
+            now_ns=self.issued + 1, lifetime_ns=lifetime_ns))
+        self.assertIsNone(auth.response_expiry(
+            self.secret, "10.77.0.2", "10.77.0.1", 1234, self.response,
+            now_ns=self.issued + lifetime_ns + 1, lifetime_ns=lifetime_ns))
+        admission = Mock()
+        with patch.object(auth.time, "monotonic_ns", return_value=self.issued + 1):
+            auth.handle_packet(self.response, ("10.77.0.2", 50000),
+                               "10.77.0.1", 1234, self.secret, admission,
+                               lifetime_ns=lifetime_ns)
+        admission.authorize.assert_called_once_with(
+            "10.77.0.2", self.issued + lifetime_ns)
+
     def test_only_a_valid_proof_grants_a_permit(self):
         admission = Mock()
         self.assertIsNone(auth.handle_packet(

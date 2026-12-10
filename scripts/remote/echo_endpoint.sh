@@ -10,6 +10,7 @@ trial_dir=$3
 address=$4
 port=$5
 admission_pin=${6:-}
+lifetime_seconds=${7:-}
 pid_file=$trial_dir/echo-endpoint.pid
 ready_file=$trial_dir/echo-endpoint.ready
 log_file=$trial_dir/echo-endpoint.log
@@ -46,6 +47,9 @@ case $action in
         admission_args=()
         if [[ -n $admission_pin ]]; then
             admission_args=(--admission-pin "$admission_pin")
+            if [[ -n $lifetime_seconds ]]; then
+                admission_args+=(--validation-lifetime-seconds "$lifetime_seconds")
+            fi
         fi
         nohup sudo sh -c '
             pid_file=$1
@@ -78,7 +82,7 @@ case $action in
         stop_echo
         ;;
     *)
-        echo "usage: $0 start|stop REPO TRIAL_DIR ADDRESS PORT [ADMISSION_PIN]" >&2
+        echo "usage: $0 start|stop REPO TRIAL_DIR ADDRESS PORT [ADMISSION_PIN [LIFETIME_SECONDS]]" >&2
         exit 2
         ;;
 esac

@@ -113,7 +113,8 @@ def control_echo_endpoint(controller, settings, trial_id, remote_dir, action,
     command = ["bash", f"{repo}/scripts/remote/echo_endpoint.sh", action,
                repo, remote_dir, network["victim_experiment_ip"], port]
     if action == "start" and settings["limiter"].get("validate_senders", False):
-        command.append(f"/sys/fs/bpf/rl_auth_{trial_id}")
+        command.extend((f"/sys/fs/bpf/rl_auth_{trial_id}",
+                        settings["limiter"]["validation_lifetime_seconds"]))
     return controller.remote_command("victim", command,
                                      f"{action} echo endpoint", check=check)
 

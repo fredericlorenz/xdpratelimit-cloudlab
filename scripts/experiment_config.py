@@ -52,6 +52,7 @@ ALLOWED_SECTIONS = {
         "rate_pps", "burst", "entries_per_lru", "max_entries", "key", "map_mode",
         "target_source",
         "validate_senders", "validation_pps", "validation_burst",
+        "validation_lifetime_seconds",
     },
     "traffic": {
         "destination", "source", "key", "protocol", "target_queue", "keys",
@@ -66,7 +67,7 @@ ALLOWED_SECTIONS = {
 OPTIONAL_FIELDS = {
     "network": {"blackhole_routes", "expected_nic"},
     "limiter": {"entries_per_lru", "max_entries", "validate_senders",
-                "validation_pps", "validation_burst"},
+                "validation_pps", "validation_burst", "validation_lifetime_seconds"},
     "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint"},
 }
 
@@ -243,10 +244,13 @@ def validate_trial(trial):
     limiter.setdefault("validate_senders", False)
     limiter.setdefault("validation_pps", 100)
     limiter.setdefault("validation_burst", 20)
+    limiter.setdefault("validation_lifetime_seconds", 10)
     require_bool(limiter["validate_senders"], "limiter.validate_senders")
     require_int(limiter["validation_pps"], "limiter.validation_pps", 1, 1000000000)
     require_int(limiter["validation_burst"], "limiter.validation_burst", 1,
                 0xffffffff)
+    require_int(limiter["validation_lifetime_seconds"],
+                "limiter.validation_lifetime_seconds", 1, 3600)
     require_int(limiter["rate_pps"], "limiter.rate_pps", 1)
     require_int(limiter["burst"], "limiter.burst", 1)
     if limiter["key"] not in KEY_MODES:

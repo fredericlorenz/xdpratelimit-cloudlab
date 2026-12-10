@@ -9,7 +9,8 @@ import signal
 import socket
 from pathlib import Path
 
-from sender_validation import AdmissionMap, handle_packet
+from sender_validation import (DEFAULT_COOKIE_LIFETIME_SECONDS, AdmissionMap,
+                               handle_packet)
 
 PROBE_MAGIC = b"RSST"
 
@@ -22,15 +23,20 @@ def main(argv=None):
     parser.add_argument("--ready-file", type=Path)
     parser.add_argument("--admission-pin", type=Path,
                         help="pinned XDP admission map; enables sender challenges")
+    parser.add_argument("--validation-lifetime-seconds", type=int,
+                        default=DEFAULT_COOKIE_LIFETIME_SECONDS)
     args = parser.parse_args(argv)
 
     if not 1 <= args.port <= 65535:
         parser.error("port must be in 1..65535")
+    if not 1 <= args.validation_lifetime_seconds <= 3600:
+        parser.error("validation lifetime must be in 1..3600 seconds")
     try:
         ipaddress.IPv4Address(args.bind)
     except ipaddress.AddressValueError as error:
         parser.error(f"bind must be an IPv4 address: {error}")
 
+    lifetime_ns = args.validation_lifetime_seconds * 1_000_000_000
     running = True
     secret = secrets.token_bytes(32) if args.admission_pin else None
 
@@ -59,7 +65,8 @@ def main(argv=None):
                         continue
                     if admission_map is not None:
                         response = handle_packet(payload, peer, args.bind, args.port,
-                                                 secret, admission_map)
+                                                 secret, admission_map,
+                                                 lifetime_ns=lifetime_ns)
                         if response is not None:
                             try:
                                 server.sendto(response, peer)
