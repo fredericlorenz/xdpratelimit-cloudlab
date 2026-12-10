@@ -105,17 +105,17 @@ def auth_enabled(evidence):
     return len(raw) == 24 and struct.unpack("=QQIHH", raw)[-1] == 1
 
 
-def control_validation_endpoint(controller, settings, trial_id, remote_dir, action,
-                                check=True):
+def control_echo_endpoint(controller, settings, trial_id, remote_dir, action,
+                          check=True):
     repo = controller.settings["remote_repository"]
     network = settings["network"]
     port = settings["traffic"]["destination_port"]
     command = ["bash", f"{repo}/scripts/remote/echo_endpoint.sh", action,
                repo, remote_dir, network["victim_experiment_ip"], port]
-    if action == "start":
+    if action == "start" and settings["limiter"].get("validate_senders", False):
         command.append(f"/sys/fs/bpf/rl_auth_{trial_id}")
     return controller.remote_command("victim", command,
-                                     f"{action} validation endpoint", check=check)
+                                     f"{action} echo endpoint", check=check)
 
 
 def validate_sender(controller, settings):
@@ -153,7 +153,7 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         "status": "running",
     }
     attached = False
-    validation_endpoint_started = False
+    endpoint_started = False
     routes_owned = False
 
     try:
@@ -163,10 +163,10 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         attach_and_export(controller, settings, trial_id, remote_dir,
                           capacity["derived_max_entries"])
         attached = True
-        if settings["limiter"].get("validate_senders", False):
-            control_validation_endpoint(controller, settings, trial_id, remote_dir,
-                                        "start")
-            validation_endpoint_started = True
+        if (settings["traffic"].get("echo_endpoint", False) or
+                settings["limiter"].get("validate_senders", False)):
+            control_echo_endpoint(controller, settings, trial_id, remote_dir, "start")
+            endpoint_started = True
         rss_local = work_dir / "rss.conf"
         controller.download("victim", f"{remote_dir}/rss.conf", rss_local,
                             "download RSS configuration")
@@ -251,9 +251,9 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
     finally:
         try:
             cleanup_errors = []
-            if validation_endpoint_started:
+            if endpoint_started:
                 try:
-                    result = control_validation_endpoint(
+                    result = control_echo_endpoint(
                         controller, settings, trial_id, remote_dir, "stop", check=False)
                     if result.returncode:
                         cleanup_errors.append(

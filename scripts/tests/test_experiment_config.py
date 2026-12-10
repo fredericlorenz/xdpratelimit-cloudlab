@@ -73,6 +73,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(["10.100.0.0/16"], settings["network"]["blackhole_routes"])
         self.assertEqual(900, settings["traffic"]["deadline_ms"])
         self.assertFalse(settings["limiter"]["validate_senders"])
+        self.assertFalse(settings["traffic"]["echo_endpoint"])
 
     def test_sender_validation_pair(self):
         root = Path(__file__).resolve().parents[2]
@@ -80,6 +81,8 @@ class ConfigurationTests(unittest.TestCase):
             root / "configs/cloudlab/mlx5/mitigations/sender-validation.yaml")
         self.assertEqual([False, True], [
             trial["settings"]["limiter"]["validate_senders"] for trial in trials])
+        self.assertEqual([True, True], [
+            trial["settings"]["traffic"]["echo_endpoint"] for trial in trials])
         self.assertEqual(["reset", "retained"], [
             trial["settings"]["verification"]["expect"] for trial in trials])
 
@@ -91,6 +94,11 @@ class ConfigurationTests(unittest.TestCase):
         trial["limiter"]["validate_senders"] = True
         trial["cleanup"]["detach"] = False
         with self.assertRaisesRegex(ValueError, "cleanup.detach"):
+            experiment_config.validate_trial(trial)
+
+        trial = defaults()
+        trial["traffic"]["echo_endpoint"] = "true"
+        with self.assertRaisesRegex(ValueError, "traffic.echo_endpoint"):
             experiment_config.validate_trial(trial)
 
     def test_cloudlab_mlx5_characterization_configs_expand_with_targeted_conditions(self):

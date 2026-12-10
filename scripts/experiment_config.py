@@ -58,7 +58,7 @@ ALLOWED_SECTIONS = {
         "packets_per_key", "rate_pps", "source_port", "destination_port",
         "warmup_packets", "retry_packets", "deadline_ms", "chaff",
         "prediction_transform",
-        "dry_run_first",
+        "dry_run_first", "echo_endpoint",
     },
     "verification": {"expect", "drain_seconds"},
     "cleanup": {"detach"},
@@ -67,7 +67,7 @@ OPTIONAL_FIELDS = {
     "network": {"blackhole_routes", "expected_nic"},
     "limiter": {"entries_per_lru", "max_entries", "validate_senders",
                 "validation_pps", "validation_burst"},
-    "traffic": {"deadline_ms", "prediction_transform"},
+    "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint"},
 }
 
 
@@ -288,6 +288,8 @@ def validate_trial(trial):
     ):
         require_int(traffic[key], f"traffic.{key}", minimum, maximum)
     require_bool(traffic["dry_run_first"], "traffic.dry_run_first")
+    traffic.setdefault("echo_endpoint", False)
+    require_bool(traffic["echo_endpoint"], "traffic.echo_endpoint")
 
     if "blackhole_routes" not in network:
         network["blackhole_routes"] = derive_blackhole_routes(traffic)

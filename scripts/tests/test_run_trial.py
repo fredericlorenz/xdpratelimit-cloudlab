@@ -117,10 +117,18 @@ class CommandTests(unittest.TestCase):
                                     "/tmp/trials/123", 512)
         loader = controller.remote_command.call_args.args[1]
         self.assertEqual([1, 1234, 80, 12], loader[-4:])
-        run_trial.control_validation_endpoint(
+        run_trial.control_echo_endpoint(
             controller, settings, 123, "/tmp/trials/123", "start")
         endpoint = controller.remote_command.call_args.args[1]
         self.assertEqual("/sys/fs/bpf/rl_auth_123", endpoint[-1])
+        settings["limiter"]["validate_senders"] = False
+        run_trial.control_echo_endpoint(
+            controller, settings, 123, "/tmp/trials/123", "start")
+        endpoint = controller.remote_command.call_args.args[1]
+        self.assertEqual([
+            "bash", "/local/repository/scripts/remote/echo_endpoint.sh",
+            "start", "/local/repository", "/tmp/trials/123", "10.77.0.1", 1234,
+        ], endpoint)
         run_trial.validate_sender(controller, settings)
         client = controller.remote_command.call_args.args[1]
         self.assertEqual(["--port", 1234], client[-2:])

@@ -56,6 +56,7 @@ defaults:
     rate_pps: 0
     source_port: 50000
     destination_port: 1234
+    echo_endpoint: true
     warmup_packets: 11
     retry_packets: 1
     chaff: steered
