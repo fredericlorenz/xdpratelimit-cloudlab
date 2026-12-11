@@ -21,6 +21,7 @@ REMOTE_HELPERS = [
     "scripts/remote/prepare_attacker.sh",
     "scripts/remote/attach_limiter.sh",
     "scripts/remote/echo_endpoint.sh",
+    "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
     "scripts/remote/capture_evidence.py",
     "scripts/remote/capture_evidence.sh",
@@ -28,6 +29,8 @@ REMOTE_HELPERS = [
     "scripts/remote/preflight.py",
     "victim/ratelimit/echo_endpoint.py",
     "victim/ratelimit/sender_validation.py",
+    "victim/ratelimit/sender_validation_experiment.py",
+    "victim/ratelimit/ratelimit_bench.c",
     *NO_KEY_HELPERS,
 ]
 
@@ -235,6 +238,16 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
         limiter.get("validation_burst", 20),
     ]
     controller.remote_command("victim", command, "attach limiter and export RSS")
+
+
+def configure_sender_aliases(controller, network, action):
+    repo = controller.settings["remote_repository"]
+    command = [
+        "bash", f"{repo}/scripts/remote/sender_aliases.sh", action,
+        network["attacker_experiment_ip"], *network["reply_capable_sources"],
+    ]
+    return controller.remote_command("attacker", command, f"{action} sender aliases",
+                                     check=action == "add")
 
 
 def capture_evidence(controller, settings, remote_dir):

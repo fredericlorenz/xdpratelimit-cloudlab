@@ -35,7 +35,9 @@ make benchmark
 sudo taskset -c 0 ./ratelimit_bench ./ratelimit.bpf.o 100000 20 > overhead.json
 ```
 
-The JSON contains paired average nanoseconds per packet with validation off and on. Each pair uses the same loaded XDP program and a pre-existing source entry; the order alternates to reduce drift. Compare paired differences, not separate unpaired runs. This uses `BPF_PROG_TEST_RUN` and does not attach to an interface, so it measures the established-source XDP path only. It does not measure challenge latency, userspace CPU cost, NIC throughput or end-to-end delay.
+The JSON contains paired kernel-reported durations with validation off and on. Each pair uses the same loaded XDP program and a pre-existing source entry; the order alternates to reduce drift. Compare paired differences, not separate unpaired runs. This uses `BPF_PROG_TEST_RUN` and does not attach to an interface, so it measures the established-source XDP path only. It does not measure challenge latency, userspace CPU cost, NIC throughput or end-to-end delay.
+
+The isolated CloudLab suite separately measures client-observed latency for the complete request/challenge/response/acknowledgement exchange. It pairs each handshake sample with an established-source application RTT and verifies the sample count against XDP control counters. These measurements support claims about handshake latency on the isolated link and the kernel-reported established-source XDP cost on the tested kernel and CPU. They do not establish Internet latency, maximum packet rate, NIC line-rate overhead, endpoint CPU cost or application throughput.
 
 The loader's `--entries` option always sets the map's total `max_entries`. For local-LRU modes, the experiment controller instead accepts `limiter.entries_per_lru` and derives `max_entries` by multiplying it by the victim's possible CPU count. It records the requested per-LRU capacity, derived and actual map sizes, and the effective capacity of the configured active CPUs. Common-LRU and non-evicting modes use `limiter.max_entries` directly.
 

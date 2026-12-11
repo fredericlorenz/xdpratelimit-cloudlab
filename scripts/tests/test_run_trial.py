@@ -134,6 +134,21 @@ class CommandTests(unittest.TestCase):
         client = controller.remote_command.call_args.args[1]
         self.assertEqual(["--port", 1234], client[-2:])
 
+    def test_validation_command_uses_configured_sources_and_mode(self):
+        settings = defaults()
+        settings["limiter"]["validation_lifetime_seconds"] = 2
+        settings["validation"] = {
+            "mode": "replay",
+            "sources": ["10.77.0.2", "10.77.0.3"],
+            "pace_ms": 25,
+        }
+
+        command = run_trial.validation_arguments(settings, 123, "/local/repository")
+
+        self.assertIn("replay", command)
+        self.assertEqual(2, command.count("--source"))
+        self.assertEqual("123", str(command[command.index("--trial-id") + 1]))
+
     def test_prepare_command_passes_expected_nic(self):
         settings = defaults()
         settings["network"]["expected_nic"] = {

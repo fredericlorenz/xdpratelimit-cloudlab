@@ -1,4 +1,6 @@
 import ctypes
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -6,6 +8,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import sender_validation as auth
+import sender_validation_experiment as experiment
 
 
 class CookieTests(unittest.TestCase):
@@ -125,6 +128,24 @@ class CookieTests(unittest.TestCase):
         with patch.object(auth.socket, "socket", return_value=FakeSocket()):
             auth.validate_client("10.77.0.2", "10.77.0.1", 1234)
         self.assertEqual(1, admission.authorize.call_count)
+
+
+class ExperimentTests(unittest.TestCase):
+    def test_replay_mode_requires_two_distinct_reply_capable_sources(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            experiment.parse_arguments([
+                "--mode", "replay", "--source", "10.77.0.2",
+                "--destination", "10.77.0.1", "--port", "1234",
+                "--trial-id", "1",
+            ])
+
+    def test_admission_rejects_duplicate_sources(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            experiment.parse_arguments([
+                "--mode", "admission", "--source", "10.77.0.2",
+                "--source", "10.77.0.2", "--destination", "10.77.0.1",
+                "--port", "1234", "--trial-id", "1",
+            ])
 
 
 if __name__ == "__main__":
