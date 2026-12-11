@@ -509,7 +509,7 @@ int main(int argc, char **argv) {
 	printf("Map mode: %s\n", options.map_mode->name);
 	if (options.sketch_rows)
 		printf("Penalty sketch: rows=%u columns=%u slots=%u seed=%llu; "
-		       "drop overlapping misses\n", options.sketch_rows,
+		       "drop overlapping packets\n", options.sketch_rows,
 		       options.sketch_columns, options.sketch_rows * options.sketch_columns,
 		       (unsigned long long)options.sketch_seed);
 	if (options.validate_senders)

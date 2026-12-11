@@ -25,11 +25,12 @@ records a random seed unless `--sketch-seed N` fixes it. Raw memory is
 `8 * rows * columns + 4 * columns` bytes, plus map overhead.
 
 Every packet must pass both the main GCRA and the sketch. Accepted packets raise
-one timestamp per row; a new LRU entry inherits the minimum row timestamp. A miss
-overlapping another packet in its first-row partition drops. Validation control
-packets bypass the sketch; unvalidated misses are rejected first.
+one timestamp per row; a new LRU entry inherits the minimum row timestamp. A packet
+overlapping another in its first-row partition drops. Validation control
+packets bypass the sketch; unvalidated misses are rejected before reading
+sketch timestamps.
 
-Collisions across all rows and overlapping misses can drop innocent packets. The
+Collisions across all rows and overlapping packets can drop innocent packets. The
 hash seed is not cryptographic, and bounded memory cannot guarantee exact fairness
 for unlimited identities. The verifier distinguishes sketch-protected drops from
 overlap drops. Run the isolated kernel check with `sudo make check`.

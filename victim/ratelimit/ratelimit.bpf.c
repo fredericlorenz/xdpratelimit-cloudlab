@@ -30,8 +30,8 @@ struct {
 	__type(value, __u64);
 } rl_sketch_tat SEC(".maps");
 
-// A miss may proceed only if no other packet in its first-row partition
-// has been processing since before the rl_state lookup.
+// Only one packet per first-row partition may access rl_state and the sketch.
+// A later arrival drops instead of racing a miss against a state update.
 struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
 	__uint(max_entries, 1); // Loader sets columns when enabled
@@ -456,7 +456,6 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	__u64 prior_tat = 0;
 	__u64 initial_tat;
 	int inserted = 0;
-	int exclusive = 1;
 	int verdict = XDP_DROP;
 	int result;
 
@@ -503,7 +502,14 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 			STATS_INC(global, queue, dropped);
 			return XDP_DROP;
 		}
-		exclusive = __sync_fetch_and_add(inflight, 1) == 0;
+		if (__sync_val_compare_and_swap(inflight, 0, 1) != 0) {
+			STATS_INC(global, queue, sketch_busy_drop);
+			record_target_event(target, now, 0, 0, queue_id,
+					    RL_AUDIT_SKETCH_BUSY, 0);
+			record_target_result(target, LIMIT_SKETCH_FAIL);
+			STATS_INC(global, queue, dropped);
+			return XDP_DROP;
+		}
 	}
 	entry = bpf_map_lookup_elem(&rl_state, &key);
 	if (!entry && config->sketch_rows)
@@ -523,14 +529,6 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	initial_tat = now + config->interval_ns;
 	if (!entry && config->sketch_rows) {
 		__u64 allow_at;
-		if (!exclusive) {
-			STATS_INC(global, queue, sketch_busy_drop);
-			record_target_event(target, now, 0, 0, queue_id,
-					    RL_AUDIT_SKETCH_BUSY, 0);
-			record_target_result(target, LIMIT_SKETCH_FAIL);
-			STATS_INC(global, queue, dropped);
-			goto out;
-		}
 		if (!sketch_estimate(config, &key, &prior_tat)) {
 			STATS_INC(global, queue, sketch_fail_drop);
 			record_target_event(target, now, 0, 0, queue_id,
@@ -607,7 +605,7 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	STATS_INC(global, queue, dropped);
 out:
 	if (inflight)
-		__sync_fetch_and_sub(inflight, 1);
+		__sync_val_compare_and_swap(inflight, 1, 0);
 	return verdict;
 }
 

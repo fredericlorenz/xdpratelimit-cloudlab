@@ -126,10 +126,10 @@ struct rl_stats {
 	__u64 map_inserts; // Successful new-key inserts into rl_state
 	__u64 insert_fail; // Failed BPF_NOEXIST inserts (race or full non-LRU map)
 	__u64 contention_drop; // CAS retry limit reached in a shared-value mode
-	__u64 sketch_misses; // rl_state misses, including unvalidated sources
+	__u64 sketch_misses; // rl_state misses after guard admission, including unvalidated sources
 	__u64 sketch_inherited; // Misses with a future sketch timestamp
 	__u64 sketch_rate_drop;
-	__u64 sketch_busy_drop;
+	__u64 sketch_busy_drop; // Any overlapping packet in the same guard partition
 	__u64 sketch_fail_drop;
 };
 

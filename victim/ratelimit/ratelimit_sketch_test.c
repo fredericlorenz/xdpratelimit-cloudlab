@@ -52,8 +52,8 @@ int main(int argc, char **argv) {
 	};
 	struct timespec clock;
 	__u64 original[3], inflated;
-	__u32 column[3], zero = 0;
-	int program_fd, state_fd, sketch_fd, config_fd, error = 1;
+	__u32 column[3], zero = 0, one = 1;
+	int program_fd, state_fd, sketch_fd, guard_fd, config_fd, error = 1;
 
 	if (argc != 2) {
 		fprintf(stderr, "usage: %s BPF_OBJECT\n", argv[0]);
@@ -90,8 +90,10 @@ int main(int argc, char **argv) {
 	program_fd = program ? bpf_program__fd(program) : -1;
 	state_fd = bpf_map__fd(state_map);
 	sketch_fd = bpf_map__fd(sketch_map);
+	guard_fd = bpf_map__fd(guard_map);
 	config_fd = bpf_object__find_map_fd_by_name(object, "rl_config");
-	if (program_fd < 0 || state_fd < 0 || sketch_fd < 0 || config_fd < 0 ||
+	if (program_fd < 0 || state_fd < 0 || sketch_fd < 0 || guard_fd < 0 ||
+	    config_fd < 0 ||
 	    bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY) ||
 	    expect_packet(program_fd, &packet, XDP_PASS))
 		goto out;
@@ -107,6 +109,11 @@ int main(int argc, char **argv) {
 		if (column[row] == (row + 1) * 16)
 			goto out;
 	}
+	// An overlapping packet drops even when its main entry already exists.
+	if (bpf_map_update_elem(guard_fd, &column[0], &one, BPF_ANY) ||
+	    expect_packet(program_fd, &packet, XDP_DROP) ||
+	    bpf_map_update_elem(guard_fd, &column[0], &zero, BPF_ANY))
+		goto out;
 	if (clock_gettime(CLOCK_MONOTONIC, &clock))
 		goto out;
 	inflated = (__u64)clock.tv_sec * RL_NSEC_PER_SEC + clock.tv_nsec +
@@ -137,7 +144,7 @@ int main(int argc, char **argv) {
 	    bpf_map_delete_elem(state_fd, &key) ||
 	    expect_packet(program_fd, &packet, XDP_DROP))
 		goto out;
-	puts("penalty sketch: row isolation, existing-key check, lost-state debt passed");
+	puts("penalty sketch: overlap, row isolation, existing-key check, lost-state debt passed");
 	error = 0;
 out:
 	bpf_object__close(object);
