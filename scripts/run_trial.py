@@ -32,6 +32,10 @@ class ValidationComplete(Exception):
     pass
 
 
+class BenchmarkComplete(Exception):
+    pass
+
+
 def configuration_kind(path):
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
     if isinstance(document, dict) and {"oracle", "workflow"} <= set(document):
@@ -206,6 +210,54 @@ def verify_validation(controller, scenario, transcript, evidence, output):
     return controller.local(command, "verify sender-validation evidence", check=False)
 
 
+def verify_sketch_benchmark(transcript, settings):
+    if not isinstance(transcript, dict):
+        return {"valid": False, "outcome": "invalid",
+                "failures": ["benchmark output must be a JSON object"],
+                "paired_delta_ns": []}
+    benchmark = settings["benchmark"]
+    limiter = settings["limiter"]
+    expected = {
+        "method": "BPF_PROG_TEST_RUN", "path": "existing-source",
+        "feature": "penalty-sketch", "map_mode": "shared-local",
+        "repeat": benchmark["repeat"], "rounds": benchmark["rounds"],
+        "sketch_rows": limiter["sketch_rows"],
+        "sketch_columns": limiter["sketch_columns"],
+        "sketch_seed": 1,
+    }
+    failures = [f"benchmark {key} differs from configuration"
+                for key, value in expected.items() if transcript.get(key) != value]
+    off, on = transcript.get("off_ns"), transcript.get("on_ns")
+    if (not isinstance(off, list) or not isinstance(on, list) or
+            len(off) != benchmark["rounds"] or len(on) != benchmark["rounds"] or
+            any(type(value) is not int or value <= 0 for value in [*off, *on])):
+        failures.append("benchmark paired durations are incomplete")
+    return {"valid": not failures, "outcome": "measured" if not failures else "invalid",
+            "failures": failures,
+            "paired_delta_ns": [enabled - disabled for disabled, enabled in zip(off, on)]
+            if not failures else []}
+
+
+def run_sketch_benchmark(controller, settings, work_dir):
+    repo = controller.settings["remote_repository"]
+    controller.remote_command(
+        "victim", ["make", "-C", f"{repo}/victim/ratelimit", "benchmark"],
+        "build penalty-sketch benchmark")
+    result = controller.remote_command(
+        "victim", ["sudo", "taskset", "-c", "0",
+                   f"{repo}/victim/ratelimit/ratelimit_bench",
+                   f"{repo}/victim/ratelimit/ratelimit.bpf.o",
+                   settings["benchmark"]["repeat"], settings["benchmark"]["rounds"],
+                   settings["limiter"]["sketch_rows"],
+                   settings["limiter"]["sketch_columns"]],
+        "measure penalty-sketch hot path")
+    transcript = json.loads(result.stdout)
+    write_json(work_dir / "benchmark.json", transcript)
+    report = verify_sketch_benchmark(transcript, settings)
+    write_json(work_dir / "verification.json", report)
+    return report
+
+
 def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results_root):
     settings = experiment["settings"]
     trial_id = time.time_ns()
@@ -235,6 +287,14 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
     routes_owned = False
 
     try:
+        if "benchmark" in settings:
+            report = run_sketch_benchmark(controller, settings, work_dir)
+            manifest["verification"] = report
+            if not report["valid"]:
+                raise TrialError("penalty-sketch benchmark verification failed")
+            manifest["status"] = "passed"
+            raise BenchmarkComplete
+
         if settings.get("validation", {}).get("mode") == "hot-path":
             scenario, transcript, evidence = run_validation_experiment(
                 controller, settings, trial_id, work_dir, remote_dir)
@@ -349,16 +409,16 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         configured_sketch = settings["limiter"].get("sketch_rows", 0)
         observed_config = report.get("config", {})
         if observed_config.get("sketch_rows") != configured_sketch:
-            raise TrialError("attached timestamp-sketch row count differs from configuration")
+            raise TrialError("attached penalty-sketch row count differs from configuration")
         if configured_sketch:
             if observed_config.get("sketch_columns") != settings["limiter"]["sketch_columns"]:
-                raise TrialError("attached timestamp-sketch width differs from configuration")
+                raise TrialError("attached penalty-sketch width differs from configuration")
             requested_seed = settings["limiter"].get("sketch_seed")
             if requested_seed is not None and observed_config.get("sketch_seed") != requested_seed:
-                raise TrialError("attached timestamp-sketch seed differs from configuration")
+                raise TrialError("attached penalty-sketch seed differs from configuration")
         manifest["status"] = "passed"
 
-    except ValidationComplete:
+    except (ValidationComplete, BenchmarkComplete):
         pass
     except (OSError, ValueError, TrialError, subprocess.SubprocessError,
             json.JSONDecodeError) as error:

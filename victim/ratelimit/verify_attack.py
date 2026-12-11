@@ -193,12 +193,12 @@ def evaluate(summary, evidence, expect="either"):
         require(config["map_mode"] == 1 and 1 <= config["sketch_rows"] <= 4 and
                 16 <= config["sketch_columns"] <= 65536 and
                 not config["sketch_columns"] & (config["sketch_columns"] - 1),
-                "invalid timestamp-sketch configuration")
+                "invalid penalty-sketch configuration")
         for name, size in (("rl_sketch_tat", config["sketch_rows"] * config["sketch_columns"]),
                            ("rl_sketch_guard", config["sketch_columns"])):
             require(name in evidence["maps"] and
                     evidence["maps"].get(name, {}).get("info", {}).get("max_entries") == size,
-                    f"{name} size differs from timestamp-sketch configuration")
+                    f"{name} size differs from penalty-sketch configuration")
     for phase in ("warmup", "chaff", "retry"):
         require(summary[f"{phase}_sent"] == summary[f"{phase}_intended"],
                 f"{phase} transmission was incomplete")
@@ -234,6 +234,11 @@ def evaluate(summary, evidence, expect="either"):
                        for cpu in entry["values"])
             for field in sketch_fields
         }
+        target_sketch_drops = sum(event["action"] == 6 for event in events)
+        require(diagnostics["sketch_stats"]["sketch_rate_drop"] >= target_sketch_drops,
+                "sketch drop counters are below target events")
+        diagnostics["sketch_chaff_rate_drops"] = (
+            diagnostics["sketch_stats"]["sketch_rate_drop"] - target_sketch_drops)
     require(sum(global_counts.values()) == expected_packets and
             sum(queue_counts.values()) == expected_packets,
             "victim packet count differs from sender; chaff loss or background traffic")

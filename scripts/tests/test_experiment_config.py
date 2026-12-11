@@ -89,16 +89,42 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(["either"] * 60, [
             trial["settings"]["verification"]["expect"] for trial in trials])
 
-    def test_timestamp_sketch_sweep_expands(self):
-        root = Path(__file__).resolve().parents[2]
-        _, trials = experiment_config.load_configuration(
-            root / "configs/cloudlab/mlx5/mitigations/protpen-countmin-sketch.yaml")
-        self.assertEqual(200, len(trials))
-        self.assertEqual(200, len({trial["name"] for trial in trials}))
-        self.assertEqual({0, 1, 2, 3, 4}, {
-            trial["settings"]["limiter"]["sketch_rows"] for trial in trials})
-        self.assertEqual({256, 1024, 4096, 16384}, {
-            trial["settings"]["limiter"]["sketch_columns"] for trial in trials})
+    def test_focused_penalty_sketch_configs_expand(self):
+        root = Path(__file__).resolve().parents[2] / "configs/cloudlab/mlx5/mitigations"
+        expected = {"eviction": 40, "fresh-sources": 80, "layout": 60,
+                    "validation": 40, "hot-path": 20}
+        for name, count in expected.items():
+            with self.subTest(name=name):
+                _, trials = experiment_config.load_configuration(
+                    root / f"penalty-sketch-{name}.yaml")
+                self.assertEqual(count, len(trials))
+                self.assertEqual(count, len({trial["name"] for trial in trials}))
+                if name in ("fresh-sources", "layout"):
+                    self.assertTrue(all(t["settings"]["limiter"]["burst"] == 1 and
+                                        t["settings"]["traffic"]["packets_per_key"] == 1
+                                        for t in trials))
+                if name == "layout":
+                    self.assertEqual({4096}, {
+                        t["settings"]["limiter"]["sketch_rows"] *
+                        t["settings"]["limiter"]["sketch_columns"] for t in trials})
+                if name == "hot-path":
+                    self.assertEqual({1, 2, 3, 4}, {
+                        t["settings"]["limiter"]["sketch_rows"] for t in trials})
+
+    def test_sketch_benchmark_requires_sketch_alone(self):
+        trial = defaults()
+        trial["limiter"].update(map_mode="shared-local", sketch_rows=3,
+                                 sketch_seed=1)
+        trial["benchmark"] = {"kind": "sketch-hot-path", "repeat": 100000,
+                              "rounds": 20}
+        experiment_config.validate_trial(copy.deepcopy(trial))
+        trial["limiter"]["validate_senders"] = True
+        with self.assertRaisesRegex(ValueError, "sketch alone"):
+            experiment_config.validate_trial(copy.deepcopy(trial))
+        trial["limiter"]["validate_senders"] = False
+        trial["benchmark"]["rounds"] = 101
+        with self.assertRaisesRegex(ValueError, "benchmark.rounds"):
+            experiment_config.validate_trial(copy.deepcopy(trial))
 
     def test_sender_validation_controls_have_valid_types_and_cleanup(self):
         trial = defaults()
@@ -120,10 +146,10 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "traffic.echo_endpoint"):
             experiment_config.validate_trial(trial)
 
-    def test_timestamp_sketch_requires_shared_source_state_and_power_of_two_width(self):
+    def test_penalty_sketch_requires_shared_source_state_and_power_of_two_width(self):
         trial = defaults()
         trial["limiter"].update(sketch_rows=3, sketch_columns=4096, sketch_seed=7)
-        with self.assertRaisesRegex(ValueError, "timestamp sketch requires"):
+        with self.assertRaisesRegex(ValueError, "penalty sketch requires"):
             experiment_config.validate_trial(copy.deepcopy(trial))
         trial["limiter"]["map_mode"] = "shared-local"
         experiment_config.validate_trial(copy.deepcopy(trial))

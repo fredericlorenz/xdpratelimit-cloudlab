@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
 	    sketch_rows > RL_SKETCH_MAX_ROWS || sketch_columns < 16 ||
 	    sketch_columns > RL_SKETCH_MAX_COLUMNS ||
 	    (sketch_columns & (sketch_columns - 1)))) {
-		fprintf(stderr, "invalid timestamp-sketch dimensions\n");
+		fprintf(stderr, "invalid penalty-sketch dimensions\n");
 		return 2;
 	}
 
@@ -127,7 +127,7 @@ int main(int argc, char **argv) {
 		if (!sketch_map || !guard_map ||
 		    bpf_map__set_max_entries(sketch_map, sketch_rows * sketch_columns) ||
 		    bpf_map__set_max_entries(guard_map, sketch_columns)) {
-			fprintf(stderr, "could not configure timestamp-sketch maps\n");
+			fprintf(stderr, "could not configure penalty-sketch maps\n");
 			goto out;
 		}
 		config.sketch_columns = sketch_columns;
@@ -173,9 +173,10 @@ int main(int argc, char **argv) {
 	printf("{\"method\":\"BPF_PROG_TEST_RUN\",\"path\":\"existing-source\","
 	       "\"feature\":\"%s\",\"map_mode\":\"shared-local\","
 	       "\"repeat\":%d,\"rounds\":%d,\"sketch_rows\":%d,"
-	       "\"sketch_columns\":%d,\"off_ns\":[",
+	       "\"sketch_columns\":%d,\"sketch_seed\":%llu,\"off_ns\":[",
 	       sketch_mode ? "penalty-sketch" : "sender-validation",
-	       repeat, rounds, sketch_rows, sketch_columns);
+	       repeat, rounds, sketch_rows, sketch_columns,
+	       (unsigned long long)config.sketch_seed);
 	for (int round = 0; round < rounds; round++)
 		printf("%s%u", round ? "," : "", off[round]);
 	printf("],\"on_ns\":[");

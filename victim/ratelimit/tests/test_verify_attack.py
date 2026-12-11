@@ -98,6 +98,9 @@ def sketch_trial(*, outcome="protected", retries=1):
             event["created_ns"] = 0
             event["prior_tat_ns"] = (
                 events[10]["prior_tat_ns"] if outcome == "protected" else 0)
+    for name in ("rl_stats", "rl_queue_stats"):
+        maps[name]["entries"][0]["values"][0]["value"]["sketch_rate_drop"] = (
+            retries if outcome == "protected" else 0)
     return summary, evidence
 
 
@@ -203,6 +206,15 @@ class VerifyAttackTests(unittest.TestCase):
         report = evaluate(summary, evidence)
         self.assertTrue(report["valid"], report["failures"])
         self.assertEqual(report["outcome"], "protected")
+
+    def test_sketch_chaff_drops_exclude_audited_target(self):
+        summary, evidence = sketch_trial()
+        for name in ("rl_stats", "rl_queue_stats"):
+            evidence["maps"][name]["entries"][0]["values"][0]["value"][
+                "sketch_rate_drop"] = 3
+        report = evaluate(summary, evidence)
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual(report["sketch_chaff_rate_drops"], 2)
 
     def test_extended_raw_configuration_decodes_seed(self):
         _, evidence = sketch_trial()

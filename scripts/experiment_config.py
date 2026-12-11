@@ -72,8 +72,9 @@ ALLOWED_SECTIONS = {
         "mode", "sources", "packets", "samples", "pace_ms", "pace_us",
         "expect_budget_drops", "repeat", "rounds",
     },
+    "benchmark": {"kind", "repeat", "rounds"},
 }
-OPTIONAL_SECTIONS = {"validation"}
+OPTIONAL_SECTIONS = {"validation", "benchmark"}
 OPTIONAL_FIELDS = {
     "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
     "limiter": {"entries_per_lru", "max_entries", "validate_senders",
@@ -294,7 +295,7 @@ def validate_trial(trial):
             fail("limiter.sketch_seed requires a nonzero limiter.sketch_rows")
     if limiter["sketch_rows"] and (limiter["key"] != "source" or
                                    limiter["map_mode"] != "shared-local"):
-        fail("timestamp sketch requires source keys and shared-local map mode")
+        fail("penalty sketch requires source keys and shared-local map mode")
     if "entries_per_lru" in limiter:
         require_int(limiter["entries_per_lru"], "limiter.entries_per_lru", 1, 0xffffffff)
     if "max_entries" in limiter:
@@ -404,6 +405,18 @@ def validate_trial(trial):
 
     if limiter["validate_senders"] and not trial["cleanup"]["detach"]:
         fail("sender-validation trials require cleanup.detach=true")
+
+    benchmark = trial.get("benchmark")
+    if benchmark is not None:
+        if benchmark["kind"] != "sketch-hot-path":
+            fail("benchmark.kind must be sketch-hot-path")
+        require_int(benchmark["repeat"], "benchmark.repeat", 1, 0x7fffffff)
+        require_int(benchmark["rounds"], "benchmark.rounds", 1, 100)
+        if validation is not None or not limiter["sketch_rows"] or limiter[
+                "validate_senders"] or traffic["echo_endpoint"]:
+            fail("sketch hot-path benchmark requires the sketch alone")
+        if limiter["sketch_seed"] != 1:
+            fail("sketch hot-path benchmark uses fixed limiter.sketch_seed=1")
 
     if limiter["key"] != "source" or traffic["key"] != "source":
         fail("verified attack trials currently require source keys")

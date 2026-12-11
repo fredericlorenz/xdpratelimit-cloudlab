@@ -137,7 +137,7 @@ int main(int argc, char **argv) {
 	    bpf_map_delete_elem(state_fd, &key) ||
 	    expect_packet(program_fd, &packet, XDP_DROP))
 		goto out;
-	puts("timestamp sketch: row isolation, existing-key check, lost-state debt passed");
+	puts("penalty sketch: row isolation, existing-key check, lost-state debt passed");
 	error = 0;
 out:
 	bpf_object__close(object);

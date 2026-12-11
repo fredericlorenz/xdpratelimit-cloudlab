@@ -26,19 +26,23 @@ Each focused condition has five fresh maps:
 The handshake result is link-local latency. The hot-path result is paired
 `BPF_PROG_TEST_RUN` time, not NIC throughput.
 
-## Protected penalty-sketch experiment
+## Penalty-sketch experiments
 
-`protpen-countmin-sketch.yaml` compares the LRU alone with sketch depth, width and
-sender-validation conditions. Each has 20 fresh maps; the verifier records the
-seed and distinguishes protected drops, overlap drops, retention and resets.
+Run each `penalty-sketch-*.yaml` with the controller command above, replacing the
+config path. Every attack trial uses a fresh map and records its sketch seed.
 
-The paired existing-source cost can be measured on the victim with:
+| Config | Question | Conditions |
+|---|---|---|
+| `penalty-sketch-eviction.yaml` | Does the sketch prevent an early pass after steered LRU pressure? | Sketch off/on, 20 runs each |
+| `penalty-sketch-fresh-sources.yaml` | How many synthetic first packets are rejected as width changes? | 3 rows, 4 widths, 20 runs each |
+| `penalty-sketch-layout.yaml` | Which row layout works best at 4096 timestamp cells? | 1, 2 or 4 rows, 20 runs each |
+| `penalty-sketch-validation.yaml` | Does the sketch change outcomes after validation rejects chaff? | Validation alone/with sketch, 20 runs each |
+| `penalty-sketch-hot-path.yaml` | How does existing-source cost grow with depth? | 1–4 rows, 5 runs of 20 paired rounds each |
 
-```sh
-make -C victim/ratelimit benchmark
-sudo taskset -c 0 victim/ratelimit/ratelimit_bench \
-  victim/ratelimit/ratelimit.bpf.o 100000 20 3 4096
-```
-
-This benchmarks one existing source on one CPU. Native-XDP throughput and
-multi-source fairness need separate measurements.
+For fresh-source trials, burst 1 and one packet per synthetic identity make
+`sketch_chaff_rate_drops` a collision-drop count; inspect `sketch_busy_drop`
+separately. The layout trial holds timestamp-cell count fixed, while guard memory
+varies. Hot-path results use `BPF_PROG_TEST_RUN` on CPU 0 with a fixed seed; they
+do not measure NIC throughput or real benign-user fairness.
+Report `protected` separately from `retained`: retention may simply mean chaff
+failed to evict the target, especially with sender validation enabled.
