@@ -70,9 +70,9 @@ defaults:
 
 experiments:
   - name: sender-validation-off
-    repetitions: 5
+    repetitions: 30
   - name: sender-validation-on
-    repetitions: 5
+    repetitions: 30
     overrides:
       limiter:
         validate_senders: true

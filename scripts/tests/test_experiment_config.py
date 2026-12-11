@@ -79,14 +79,14 @@ class ConfigurationTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         _, trials = experiment_config.load_configuration(
             root / "configs/cloudlab/mlx5/mitigations/sender-validation.yaml")
-        self.assertEqual([False] * 5 + [True] * 5, [
+        self.assertEqual([False] * 30 + [True] * 30, [
             trial["settings"]["limiter"]["validate_senders"] for trial in trials])
-        self.assertEqual([True] * 10, [
+        self.assertEqual([True] * 60, [
             trial["settings"]["traffic"]["echo_endpoint"] for trial in trials])
-        self.assertEqual([10] * 10, [
+        self.assertEqual([10] * 60, [
             trial["settings"]["limiter"]["validation_lifetime_seconds"]
             for trial in trials])
-        self.assertEqual(["either"] * 10, [
+        self.assertEqual(["either"] * 60, [
             trial["settings"]["verification"]["expect"] for trial in trials])
 
     def test_sender_validation_controls_have_valid_types_and_cleanup(self):

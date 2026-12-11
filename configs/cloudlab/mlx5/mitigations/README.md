@@ -1,7 +1,7 @@
 # Sender-validation experiments
 
 Run the existing matched eviction comparison with `scripts/run_trial.py` and
-`sender-validation.yaml`. It performs five fresh-map runs per condition and records either
+`sender-validation.yaml`. It performs 30 fresh-map runs per condition and records either
 verified outcome, so resets and retained state both remain in the denominator. The expected
 pattern is more resets with validation off than on. The verifier requires all 512 chaff packets
 to be rejected before allocation with validation on, exactly one consumed permit and state
