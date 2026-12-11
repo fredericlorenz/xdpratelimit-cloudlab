@@ -39,6 +39,7 @@ int main(int argc, char **argv) {
 	struct bpf_program *program;
 	struct frame packet = {};
 	struct rl_key key = {};
+	struct rl_entry entry;
 	struct rl_config config = {
 		.interval_ns = RL_NSEC_PER_SEC,
 		.tolerance_ns = 9 * RL_NSEC_PER_SEC,
@@ -51,7 +52,7 @@ int main(int argc, char **argv) {
 		.sketch_seed = 1,
 	};
 	struct timespec clock;
-	__u64 original[3], inflated;
+	__u64 value, inflated;
 	__u32 column[3], zero = 0, one = 1;
 	int program_fd, state_fd, sketch_fd, guard_fd, config_fd, error = 1;
 
@@ -101,9 +102,9 @@ int main(int argc, char **argv) {
 	for (__u32 row = 0; row < 3; row++) {
 		for (column[row] = row * 16; column[row] < (row + 1) * 16;
 		     column[row]++) {
-			if (bpf_map_lookup_elem(sketch_fd, &column[row], &original[row]))
+			if (bpf_map_lookup_elem(sketch_fd, &column[row], &value))
 				goto out;
-			if (original[row])
+			if (value)
 				break;
 		}
 		if (column[row] == (row + 1) * 16)
@@ -118,33 +119,34 @@ int main(int argc, char **argv) {
 		goto out;
 	inflated = (__u64)clock.tv_sec * RL_NSEC_PER_SEC + clock.tv_nsec +
 		   20 * RL_NSEC_PER_SEC;
-	// Debt in one row is ignored while the other rows retain the lower estimate.
+	// An LRU miss uses the lower rows even when one cell contains unrelated debt.
 	if (bpf_map_update_elem(sketch_fd, &column[0], &inflated, BPF_ANY) ||
+	    bpf_map_delete_elem(state_fd, &key) ||
 	    expect_packet(program_fd, &packet, XDP_PASS) ||
-	    bpf_map_lookup_elem(sketch_fd, &column[1], &original[1]) ||
-	    bpf_map_update_elem(sketch_fd, &column[0], &original[1], BPF_ANY))
+	    bpf_map_lookup_elem(sketch_fd, &column[1], &value) ||
+	    bpf_map_update_elem(sketch_fd, &column[0], &value, BPF_ANY))
 		goto out;
-	// An existing main entry must obey debt present in every row.
+	// An existing entry uses its exact debt even when every sketch row is high.
 	for (__u32 row = 0; row < 3; row++) {
-		if (bpf_map_lookup_elem(sketch_fd, &column[row], &original[row]) ||
-		    bpf_map_update_elem(sketch_fd, &column[row], &inflated, BPF_ANY))
+		if (bpf_map_update_elem(sketch_fd, &column[row], &inflated, BPF_ANY))
 			goto out;
 	}
-	if (expect_packet(program_fd, &packet, XDP_DROP))
+	if (expect_packet(program_fd, &packet, XDP_PASS) ||
+	    bpf_map_lookup_elem(state_fd, &key, &entry))
 		goto out;
 	for (__u32 row = 0; row < 3; row++)
-		if (bpf_map_update_elem(sketch_fd, &column[row], &original[row], BPF_ANY))
+		if (bpf_map_update_elem(sketch_fd, &column[row], &entry.tat, BPF_ANY))
 			goto out;
 
 	// After the normal burst is spent, deleting the LRU key cannot reset debt.
-	for (int i = 2; i < 10; i++)
+	for (int i = 3; i < 10; i++)
 		if (expect_packet(program_fd, &packet, XDP_PASS))
 			goto out;
 	if (expect_packet(program_fd, &packet, XDP_DROP) ||
 	    bpf_map_delete_elem(state_fd, &key) ||
 	    expect_packet(program_fd, &packet, XDP_DROP))
 		goto out;
-	puts("penalty sketch: overlap, row isolation, existing-key check, lost-state debt passed");
+	puts("penalty sketch: overlap, row isolation, exact hit, lost-state debt passed");
 	error = 0;
 out:
 	bpf_object__close(object);

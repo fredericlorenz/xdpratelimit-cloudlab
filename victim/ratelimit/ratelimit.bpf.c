@@ -119,7 +119,6 @@ enum limit_result {
 	LIMIT_RATE_DROP,
 	LIMIT_CONTENTION_DROP,
 	LIMIT_SKETCH_FAIL,
-	LIMIT_SKETCH_RATE_DROP,
 };
 
 static __always_inline void stats_rx(struct rl_stats *global, struct rl_stats *queue) {
@@ -379,9 +378,7 @@ static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 #pragma unroll
 	for (int attempt = 0; attempt < GCRA_CAS_RETRIES; attempt++) {
 		__u64 tat = entry->tat;
-		__u64 effective_tat = tat;
 		__u64 allow_at = tat > config->tolerance_ns ? tat - config->tolerance_ns : 0;
-		__u64 sketch_tat;
 		__u64 next_tat;
 		*prior_tat = tat;
 
@@ -390,21 +387,7 @@ static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 			return LIMIT_RATE_DROP;
 		}
 
-		if (config->sketch_rows) {
-			if (!sketch_estimate(config, key, &sketch_tat))
-				return LIMIT_SKETCH_FAIL;
-			if (sketch_tat > tat) {
-				*prior_tat = sketch_tat;
-				allow_at = sketch_tat > config->tolerance_ns ?
-					sketch_tat - config->tolerance_ns : 0;
-				if (now < allow_at) {
-					__sync_fetch_and_add(&entry->dropped, 1);
-					return LIMIT_SKETCH_RATE_DROP;
-				}
-				effective_tat = sketch_tat;
-			}
-		}
-		next_tat = (effective_tat > now ? effective_tat : now) + config->interval_ns;
+		next_tat = (tat > now ? tat : now) + config->interval_ns;
 		if (config->sketch_rows && !sketch_reserve(config, key, next_tat))
 			return LIMIT_SKETCH_FAIL;
 		if (__sync_val_compare_and_swap(&entry->tat, tat, next_tat) == tat) {
@@ -587,8 +570,7 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 
 	result = apply_gcra(entry, &key, config, now, &prior_tat);
 	record_target_event(target, now, prior_tat, entry->created_ns, queue_id,
-		result == LIMIT_SKETCH_FAIL ? RL_AUDIT_SKETCH_FAIL :
-		result == LIMIT_SKETCH_RATE_DROP ? RL_AUDIT_SKETCH_DROP : result, 0);
+		result == LIMIT_SKETCH_FAIL ? RL_AUDIT_SKETCH_FAIL : result, 0);
 	if (result == LIMIT_PASS) {
 		record_target_result(target, LIMIT_PASS);
 		STATS_INC(global, queue, passed);
@@ -599,8 +581,6 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 		STATS_INC(global, queue, contention_drop);
 	if (result == LIMIT_SKETCH_FAIL)
 		STATS_INC(global, queue, sketch_fail_drop);
-	if (result == LIMIT_SKETCH_RATE_DROP)
-		STATS_INC(global, queue, sketch_rate_drop);
 	record_target_result(target, result);
 	STATS_INC(global, queue, dropped);
 out:

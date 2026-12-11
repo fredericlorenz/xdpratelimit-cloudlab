@@ -128,7 +128,7 @@ struct rl_stats {
 	__u64 contention_drop; // CAS retry limit reached in a shared-value mode
 	__u64 sketch_misses; // rl_state misses after guard admission, including unvalidated sources
 	__u64 sketch_inherited; // Misses with a future sketch timestamp
-	__u64 sketch_rate_drop;
+	__u64 sketch_rate_drop; // Rate drops on rl_state misses
 	__u64 sketch_busy_drop; // Any overlapping packet in the same guard partition
 	__u64 sketch_fail_drop;
 };

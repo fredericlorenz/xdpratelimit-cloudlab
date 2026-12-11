@@ -24,8 +24,9 @@ to enable it. Rows: 1..4; columns: a power of two from 16..65536. The loader
 records a random seed unless `--sketch-seed N` fixes it. Raw memory is
 `8 * rows * columns + 4 * columns` bytes, plus map overhead.
 
-Every packet must pass both the main GCRA and the sketch. Accepted packets raise
-one timestamp per row; a new LRU entry inherits the minimum row timestamp. A packet
+An existing LRU entry decides admission by its own GCRA timestamp; accepted packets
+also raise one sketch timestamp per row. On an LRU miss, the sketch decides admission
+and seeds the new entry from the minimum row timestamp. A packet
 overlapping another in its first-row partition drops. Validation control
 packets bypass the sketch; unvalidated misses are rejected before reading
 sketch timestamps.
