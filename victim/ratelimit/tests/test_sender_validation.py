@@ -20,7 +20,7 @@ class CookieTests(unittest.TestCase):
 
     def test_cookie_is_bound_and_has_fixed_expiry_on_replay(self):
         self.assertEqual(len(self.request), len(self.challenge))
-        for later in (self.issued + 1, self.issued + auth.COOKIE_LIFETIME_NS):
+        for later in (self.issued + 1, self.issued + auth.COOKIE_LIFETIME_NS - 1):
             self.assertEqual(
                 self.issued + auth.COOKIE_LIFETIME_NS,
                 auth.response_expiry(self.secret, "10.77.0.2", "10.77.0.1",
@@ -34,7 +34,7 @@ class CookieTests(unittest.TestCase):
                 now_ns=self.issued + 1))
         self.assertIsNone(auth.response_expiry(
             self.secret, "10.77.0.2", "10.77.0.1", 1234, self.response,
-            now_ns=self.issued + auth.COOKIE_LIFETIME_NS + 1))
+            now_ns=self.issued + auth.COOKIE_LIFETIME_NS))
         self.assertIsNone(auth.response_expiry(
             self.secret, "10.77.0.2", "10.77.0.1", 1234,
             self.response[:-1] + b"x", now_ns=self.issued + 1))
@@ -46,7 +46,7 @@ class CookieTests(unittest.TestCase):
             now_ns=self.issued + 1, lifetime_ns=lifetime_ns))
         self.assertIsNone(auth.response_expiry(
             self.secret, "10.77.0.2", "10.77.0.1", 1234, self.response,
-            now_ns=self.issued + lifetime_ns + 1, lifetime_ns=lifetime_ns))
+            now_ns=self.issued + lifetime_ns, lifetime_ns=lifetime_ns))
         admission = Mock()
         with patch.object(auth.time, "monotonic_ns", return_value=self.issued + 1):
             auth.handle_packet(self.response, ("10.77.0.2", 50000),

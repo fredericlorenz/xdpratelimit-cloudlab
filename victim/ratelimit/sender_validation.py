@@ -78,7 +78,7 @@ def response_expiry(secret, source, destination, port, response, now_ns=None,
         return None
     issued_ns = struct.unpack("!Q", response[4:12])[0]
     current_ns = time.monotonic_ns() if now_ns is None else now_ns
-    if issued_ns > current_ns or current_ns - issued_ns > lifetime_ns:
+    if issued_ns > current_ns or current_ns - issued_ns >= lifetime_ns:
         return None
     body = response[4:24]
     expected = _tag(secret, source, destination, port, body)
