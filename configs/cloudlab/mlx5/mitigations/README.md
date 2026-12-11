@@ -26,7 +26,7 @@ Each focused condition has five fresh maps:
 The handshake result is link-local latency. The hot-path result is paired
 `BPF_PROG_TEST_RUN` time, not NIC throughput.
 
-## Protected timestamp-sketch experiment
+## Protected penalty-sketch experiment
 
 `protpen-countmin-sketch.yaml` compares the LRU alone with sketch depth, width and
 sender-validation conditions. Each has 20 fresh maps; the verifier records the

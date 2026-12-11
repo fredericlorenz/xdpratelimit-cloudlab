@@ -96,9 +96,9 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(200, len(trials))
         self.assertEqual(200, len({trial["name"] for trial in trials}))
         self.assertEqual({0, 1, 2, 3, 4}, {
-            trial["settings"]["limiter"]["shadow_rows"] for trial in trials})
+            trial["settings"]["limiter"]["sketch_rows"] for trial in trials})
         self.assertEqual({256, 1024, 4096, 16384}, {
-            trial["settings"]["limiter"]["shadow_columns"] for trial in trials})
+            trial["settings"]["limiter"]["sketch_columns"] for trial in trials})
 
     def test_sender_validation_controls_have_valid_types_and_cleanup(self):
         trial = defaults()
@@ -122,20 +122,20 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_timestamp_sketch_requires_shared_source_state_and_power_of_two_width(self):
         trial = defaults()
-        trial["limiter"].update(shadow_rows=3, shadow_columns=4096, shadow_seed=7)
+        trial["limiter"].update(sketch_rows=3, sketch_columns=4096, sketch_seed=7)
         with self.assertRaisesRegex(ValueError, "timestamp sketch requires"):
             experiment_config.validate_trial(copy.deepcopy(trial))
         trial["limiter"]["map_mode"] = "shared-local"
         experiment_config.validate_trial(copy.deepcopy(trial))
-        trial["limiter"]["shadow_columns"] = 4095
+        trial["limiter"]["sketch_columns"] = 4095
         with self.assertRaisesRegex(ValueError, "power of two"):
             experiment_config.validate_trial(copy.deepcopy(trial))
-        trial["limiter"]["shadow_columns"] = 4096
-        trial["limiter"]["shadow_rows"] = 5
-        with self.assertRaisesRegex(ValueError, "limiter.shadow_rows"):
+        trial["limiter"]["sketch_columns"] = 4096
+        trial["limiter"]["sketch_rows"] = 5
+        with self.assertRaisesRegex(ValueError, "limiter.sketch_rows"):
             experiment_config.validate_trial(copy.deepcopy(trial))
-        trial["limiter"]["shadow_rows"] = 0
-        with self.assertRaisesRegex(ValueError, "limiter.shadow_seed requires"):
+        trial["limiter"]["sketch_rows"] = 0
+        with self.assertRaisesRegex(ValueError, "limiter.sketch_seed requires"):
             experiment_config.validate_trial(copy.deepcopy(trial))
 
     def test_cloudlab_mlx5_characterization_configs_expand_with_targeted_conditions(self):

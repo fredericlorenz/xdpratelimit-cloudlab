@@ -25,9 +25,9 @@ MATRIX_NAME_KEYS = {
     "limiter.entries_per_lru": "lru-entries",
     "limiter.max_entries": "max-entries",
     "limiter.validate_senders": "validate",
-    "limiter.shadow_rows": "shadow-rows",
-    "limiter.shadow_columns": "shadow-cols",
-    "limiter.shadow_seed": "shadow-seed",
+    "limiter.sketch_rows": "sketch-rows",
+    "limiter.sketch_columns": "sketch-cols",
+    "limiter.sketch_seed": "sketch-seed",
     "traffic.chaff": "chaff",
 }
 
@@ -57,7 +57,7 @@ ALLOWED_SECTIONS = {
         "target_source",
         "validate_senders", "validation_pps", "validation_burst",
         "validation_lifetime_seconds",
-        "shadow_rows", "shadow_columns", "shadow_seed",
+        "sketch_rows", "sketch_columns", "sketch_seed",
     },
     "traffic": {
         "destination", "source", "key", "protocol", "target_queue", "keys",
@@ -78,7 +78,7 @@ OPTIONAL_FIELDS = {
     "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
     "limiter": {"entries_per_lru", "max_entries", "validate_senders",
                 "validation_pps", "validation_burst", "validation_lifetime_seconds",
-                "shadow_rows", "shadow_columns", "shadow_seed"},
+                "sketch_rows", "sketch_columns", "sketch_seed"},
     "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint"},
     "validation": {
         "packets", "samples", "pace_ms", "pace_us", "expect_budget_drops",
@@ -269,9 +269,9 @@ def validate_trial(trial):
     limiter.setdefault("validation_pps", 100)
     limiter.setdefault("validation_burst", 20)
     limiter.setdefault("validation_lifetime_seconds", 10)
-    limiter.setdefault("shadow_rows", 0)
-    limiter.setdefault("shadow_columns", 4096)
-    limiter.setdefault("shadow_seed", None)
+    limiter.setdefault("sketch_rows", 0)
+    limiter.setdefault("sketch_columns", 4096)
+    limiter.setdefault("sketch_seed", None)
     require_bool(limiter["validate_senders"], "limiter.validate_senders")
     require_int(limiter["validation_pps"], "limiter.validation_pps", 1, 1000000000)
     require_int(limiter["validation_burst"], "limiter.validation_burst", 1,
@@ -284,15 +284,15 @@ def validate_trial(trial):
         fail(f"limiter.key must be one of {sorted(KEY_MODES)}")
     if limiter["map_mode"] not in MAP_MODES:
         fail(f"limiter.map_mode must be one of {sorted(MAP_MODES)}")
-    require_int(limiter["shadow_rows"], "limiter.shadow_rows", 0, 4)
-    require_int(limiter["shadow_columns"], "limiter.shadow_columns", 16, 65536)
-    if limiter["shadow_columns"] & (limiter["shadow_columns"] - 1):
-        fail("limiter.shadow_columns must be a power of two")
-    if limiter["shadow_seed"] is not None:
-        require_int(limiter["shadow_seed"], "limiter.shadow_seed", 0, 0xffffffffffffffff)
-        if not limiter["shadow_rows"]:
-            fail("limiter.shadow_seed requires a nonzero limiter.shadow_rows")
-    if limiter["shadow_rows"] and (limiter["key"] != "source" or
+    require_int(limiter["sketch_rows"], "limiter.sketch_rows", 0, 4)
+    require_int(limiter["sketch_columns"], "limiter.sketch_columns", 16, 65536)
+    if limiter["sketch_columns"] & (limiter["sketch_columns"] - 1):
+        fail("limiter.sketch_columns must be a power of two")
+    if limiter["sketch_seed"] is not None:
+        require_int(limiter["sketch_seed"], "limiter.sketch_seed", 0, 0xffffffffffffffff)
+        if not limiter["sketch_rows"]:
+            fail("limiter.sketch_seed requires a nonzero limiter.sketch_rows")
+    if limiter["sketch_rows"] and (limiter["key"] != "source" or
                                    limiter["map_mode"] != "shared-local"):
         fail("timestamp sketch requires source keys and shared-local map mode")
     if "entries_per_lru" in limiter:

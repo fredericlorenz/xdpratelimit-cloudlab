@@ -346,15 +346,15 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         manifest["verification"] = report
         if verify_result.returncode:
             raise TrialError(f"verification did not produce expected outcome {expect}")
-        configured_shadow = settings["limiter"].get("shadow_rows", 0)
+        configured_sketch = settings["limiter"].get("sketch_rows", 0)
         observed_config = report.get("config", {})
-        if observed_config.get("shadow_rows") != configured_shadow:
+        if observed_config.get("sketch_rows") != configured_sketch:
             raise TrialError("attached timestamp-sketch row count differs from configuration")
-        if configured_shadow:
-            if observed_config.get("shadow_columns") != settings["limiter"]["shadow_columns"]:
+        if configured_sketch:
+            if observed_config.get("sketch_columns") != settings["limiter"]["sketch_columns"]:
                 raise TrialError("attached timestamp-sketch width differs from configuration")
-            requested_seed = settings["limiter"].get("shadow_seed")
-            if requested_seed is not None and observed_config.get("shadow_seed") != requested_seed:
+            requested_seed = settings["limiter"].get("sketch_seed")
+            if requested_seed is not None and observed_config.get("sketch_seed") != requested_seed:
                 raise TrialError("attached timestamp-sketch seed differs from configuration")
         manifest["status"] = "passed"
 

@@ -28,7 +28,7 @@ struct {
 	__uint(max_entries, 1); // Loader sets rows * columns when enabled
 	__type(key, __u32);
 	__type(value, __u64);
-} rl_shadow SEC(".maps");
+} rl_sketch_tat SEC(".maps");
 
 // A miss may proceed only if no other packet in its first-row partition
 // has been processing since before the rl_state lookup.
@@ -37,7 +37,7 @@ struct {
 	__uint(max_entries, 1); // Loader sets columns when enabled
 	__type(key, __u32);
 	__type(value, __u32);
-} rl_shadow_guard SEC(".maps");
+} rl_sketch_guard SEC(".maps");
 
 // A short-lived permission to create a global rl_state key, never an allowance.
 // Eviction here only requires the sender to repeat validation.
@@ -118,8 +118,8 @@ enum limit_result {
 	LIMIT_PASS = 0,
 	LIMIT_RATE_DROP,
 	LIMIT_CONTENTION_DROP,
-	LIMIT_SHADOW_FAIL,
-	LIMIT_SHADOW_RATE_DROP,
+	LIMIT_SKETCH_FAIL,
+	LIMIT_SKETCH_RATE_DROP,
 };
 
 static __always_inline void stats_rx(struct rl_stats *global, struct rl_stats *queue) {
@@ -311,10 +311,10 @@ static __always_inline void record_target_result(struct rl_target_stats *target,
 		__sync_fetch_and_add(&target->dropped, 1);
 }
 
-static __always_inline __u32 shadow_column(const struct rl_config *config,
+static __always_inline __u32 sketch_column(const struct rl_config *config,
 						   const struct rl_key *key, __u32 row) {
-	__u32 hash = (__u32)key->saddr ^ (__u32)config->shadow_seed ^
-		     (__u32)(config->shadow_seed >> 32) ^ (row * 0x9e3779b9U);
+	__u32 hash = (__u32)key->saddr ^ (__u32)config->sketch_seed ^
+		     (__u32)(config->sketch_seed >> 32) ^ (row * 0x9e3779b9U);
 
 	// An inexpensive, seeded 32-bit mixer. The per-row salt prevents a
 	// collision in one row from automatically repeating in every row.
@@ -323,19 +323,19 @@ static __always_inline __u32 shadow_column(const struct rl_config *config,
 	hash ^= hash >> 15;
 	hash *= 0x846ca68bU;
 	hash ^= hash >> 16;
-	return hash & (config->shadow_columns - 1);
+	return hash & (config->sketch_columns - 1);
 }
 
-static __always_inline int shadow_estimate(const struct rl_config *config,
+static __always_inline int sketch_estimate(const struct rl_config *config,
 						  const struct rl_key *key, __u64 *tat_out) {
 	__u64 estimate = ~0ULL;
 
 #pragma unroll
-	for (__u32 row = 0; row < RL_SHADOW_MAX_ROWS; row++) {
-		if (row >= config->shadow_rows)
+	for (__u32 row = 0; row < RL_SKETCH_MAX_ROWS; row++) {
+		if (row >= config->sketch_rows)
 			break;
-		__u32 index = row * config->shadow_columns + shadow_column(config, key, row);
-		__u64 *cell = bpf_map_lookup_elem(&rl_shadow, &index);
+		__u32 index = row * config->sketch_columns + sketch_column(config, key, row);
+		__u64 *cell = bpf_map_lookup_elem(&rl_sketch_tat, &index);
 		__u64 value;
 		if (!cell)
 			return 0;
@@ -347,14 +347,14 @@ static __always_inline int shadow_estimate(const struct rl_config *config,
 	return 1;
 }
 
-static __always_inline int shadow_reserve(const struct rl_config *config,
+static __always_inline int sketch_reserve(const struct rl_config *config,
 						 const struct rl_key *key, __u64 tat) {
 #pragma unroll
-	for (__u32 row = 0; row < RL_SHADOW_MAX_ROWS; row++) {
-		if (row >= config->shadow_rows)
+	for (__u32 row = 0; row < RL_SKETCH_MAX_ROWS; row++) {
+		if (row >= config->sketch_rows)
 			break;
-		__u32 index = row * config->shadow_columns + shadow_column(config, key, row);
-		__u64 *cell = bpf_map_lookup_elem(&rl_shadow, &index);
+		__u32 index = row * config->sketch_columns + sketch_column(config, key, row);
+		__u64 *cell = bpf_map_lookup_elem(&rl_sketch_tat, &index);
 		int done = 0;
 		if (!cell)
 			return 0;
@@ -381,7 +381,7 @@ static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 		__u64 tat = entry->tat;
 		__u64 effective_tat = tat;
 		__u64 allow_at = tat > config->tolerance_ns ? tat - config->tolerance_ns : 0;
-		__u64 shadow_tat;
+		__u64 sketch_tat;
 		__u64 next_tat;
 		*prior_tat = tat;
 
@@ -390,23 +390,23 @@ static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 			return LIMIT_RATE_DROP;
 		}
 
-		if (config->shadow_rows) {
-			if (!shadow_estimate(config, key, &shadow_tat))
-				return LIMIT_SHADOW_FAIL;
-			if (shadow_tat > tat) {
-				*prior_tat = shadow_tat;
-				allow_at = shadow_tat > config->tolerance_ns ?
-					shadow_tat - config->tolerance_ns : 0;
+		if (config->sketch_rows) {
+			if (!sketch_estimate(config, key, &sketch_tat))
+				return LIMIT_SKETCH_FAIL;
+			if (sketch_tat > tat) {
+				*prior_tat = sketch_tat;
+				allow_at = sketch_tat > config->tolerance_ns ?
+					sketch_tat - config->tolerance_ns : 0;
 				if (now < allow_at) {
 					__sync_fetch_and_add(&entry->dropped, 1);
-					return LIMIT_SHADOW_RATE_DROP;
+					return LIMIT_SKETCH_RATE_DROP;
 				}
-				effective_tat = shadow_tat;
+				effective_tat = sketch_tat;
 			}
 		}
 		next_tat = (effective_tat > now ? effective_tat : now) + config->interval_ns;
-		if (config->shadow_rows && !shadow_reserve(config, key, next_tat))
-			return LIMIT_SHADOW_FAIL;
+		if (config->sketch_rows && !sketch_reserve(config, key, next_tat))
+			return LIMIT_SKETCH_FAIL;
 		if (__sync_val_compare_and_swap(&entry->tat, tat, next_tat) == tat) {
 			__sync_fetch_and_add(&entry->passed, 1);
 			return LIMIT_PASS;
@@ -492,22 +492,22 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 
 	target = target_stats(config, &key);
 	now = bpf_ktime_get_ns();
-	if (config->shadow_rows) {
-		__u32 column = shadow_column(config, &key, 0);
-		inflight = bpf_map_lookup_elem(&rl_shadow_guard, &column);
+	if (config->sketch_rows) {
+		__u32 column = sketch_column(config, &key, 0);
+		inflight = bpf_map_lookup_elem(&rl_sketch_guard, &column);
 		if (!inflight) {
-			STATS_INC(global, queue, shadow_fail_drop);
+			STATS_INC(global, queue, sketch_fail_drop);
 			record_target_event(target, now, 0, 0, queue_id,
-					    RL_AUDIT_SHADOW_FAIL, 0);
-			record_target_result(target, LIMIT_SHADOW_FAIL);
+					    RL_AUDIT_SKETCH_FAIL, 0);
+			record_target_result(target, LIMIT_SKETCH_FAIL);
 			STATS_INC(global, queue, dropped);
 			return XDP_DROP;
 		}
 		exclusive = __sync_fetch_and_add(inflight, 1) == 0;
 	}
 	entry = bpf_map_lookup_elem(&rl_state, &key);
-	if (!entry && config->shadow_rows)
-		STATS_INC(global, queue, shadow_misses);
+	if (!entry && config->sketch_rows)
+		STATS_INC(global, queue, sketch_misses);
 	if (!entry && auth && auth->enabled) {
 		__u64 *expires = bpf_map_lookup_elem(&rl_auth, &key.saddr);
 		if (!expires || *expires <= now) {
@@ -521,42 +521,42 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 		}
 	}
 	initial_tat = now + config->interval_ns;
-	if (!entry && config->shadow_rows) {
+	if (!entry && config->sketch_rows) {
 		__u64 allow_at;
 		if (!exclusive) {
-			STATS_INC(global, queue, shadow_busy_drop);
+			STATS_INC(global, queue, sketch_busy_drop);
 			record_target_event(target, now, 0, 0, queue_id,
-					    RL_AUDIT_SHADOW_BUSY, 0);
-			record_target_result(target, LIMIT_SHADOW_FAIL);
+					    RL_AUDIT_SKETCH_BUSY, 0);
+			record_target_result(target, LIMIT_SKETCH_FAIL);
 			STATS_INC(global, queue, dropped);
 			goto out;
 		}
-		if (!shadow_estimate(config, &key, &prior_tat)) {
-			STATS_INC(global, queue, shadow_fail_drop);
+		if (!sketch_estimate(config, &key, &prior_tat)) {
+			STATS_INC(global, queue, sketch_fail_drop);
 			record_target_event(target, now, 0, 0, queue_id,
-					    RL_AUDIT_SHADOW_FAIL, 0);
-			record_target_result(target, LIMIT_SHADOW_FAIL);
+					    RL_AUDIT_SKETCH_FAIL, 0);
+			record_target_result(target, LIMIT_SKETCH_FAIL);
 			STATS_INC(global, queue, dropped);
 			goto out;
 		}
 		if (prior_tat > now)
-			STATS_INC(global, queue, shadow_inherited);
+			STATS_INC(global, queue, sketch_inherited);
 		allow_at = prior_tat > config->tolerance_ns ?
 			prior_tat - config->tolerance_ns : 0;
 		if (now < allow_at) {
-			STATS_INC(global, queue, shadow_rate_drop);
+			STATS_INC(global, queue, sketch_rate_drop);
 			record_target_event(target, now, prior_tat, 0, queue_id,
-					    RL_AUDIT_SHADOW_DROP, 0);
+					    RL_AUDIT_SKETCH_DROP, 0);
 			record_target_result(target, LIMIT_RATE_DROP);
 			STATS_INC(global, queue, dropped);
 			goto out;
 		}
 		initial_tat = (prior_tat > now ? prior_tat : now) + config->interval_ns;
-		if (!shadow_reserve(config, &key, initial_tat)) {
-			STATS_INC(global, queue, shadow_fail_drop);
+		if (!sketch_reserve(config, &key, initial_tat)) {
+			STATS_INC(global, queue, sketch_fail_drop);
 			record_target_event(target, now, prior_tat, 0, queue_id,
-					    RL_AUDIT_SHADOW_FAIL, 0);
-			record_target_result(target, LIMIT_SHADOW_FAIL);
+					    RL_AUDIT_SKETCH_FAIL, 0);
+			record_target_result(target, LIMIT_SKETCH_FAIL);
 			STATS_INC(global, queue, dropped);
 			goto out;
 		}
@@ -570,7 +570,7 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 					auth_stats->permission_consumed++;
 			}
 			record_target_event(target, now, prior_tat, now, queue_id,
-					    config->shadow_rows ? RL_AUDIT_SHADOW_INITIALIZE :
+					    config->sketch_rows ? RL_AUDIT_SKETCH_INITIALIZE :
 					    RL_AUDIT_INITIALIZE, inserted);
 			record_target_initialization(target, now, queue_id, inserted);
 			record_target_result(target, LIMIT_PASS);
@@ -589,8 +589,8 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 
 	result = apply_gcra(entry, &key, config, now, &prior_tat);
 	record_target_event(target, now, prior_tat, entry->created_ns, queue_id,
-		result == LIMIT_SHADOW_FAIL ? RL_AUDIT_SHADOW_FAIL :
-		result == LIMIT_SHADOW_RATE_DROP ? RL_AUDIT_SHADOW_DROP : result, 0);
+		result == LIMIT_SKETCH_FAIL ? RL_AUDIT_SKETCH_FAIL :
+		result == LIMIT_SKETCH_RATE_DROP ? RL_AUDIT_SKETCH_DROP : result, 0);
 	if (result == LIMIT_PASS) {
 		record_target_result(target, LIMIT_PASS);
 		STATS_INC(global, queue, passed);
@@ -599,10 +599,10 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	}
 	if (result == LIMIT_CONTENTION_DROP)
 		STATS_INC(global, queue, contention_drop);
-	if (result == LIMIT_SHADOW_FAIL)
-		STATS_INC(global, queue, shadow_fail_drop);
-	if (result == LIMIT_SHADOW_RATE_DROP)
-		STATS_INC(global, queue, shadow_rate_drop);
+	if (result == LIMIT_SKETCH_FAIL)
+		STATS_INC(global, queue, sketch_fail_drop);
+	if (result == LIMIT_SKETCH_RATE_DROP)
+		STATS_INC(global, queue, sketch_rate_drop);
 	record_target_result(target, result);
 	STATS_INC(global, queue, dropped);
 out:

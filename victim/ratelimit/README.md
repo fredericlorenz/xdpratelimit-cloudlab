@@ -17,11 +17,11 @@ Use it only on an isolated experiment interface. Attaching it to the management 
 
 `shared-local` is the primary RSS-steering target because it isolates CPU-local eviction without also multiplying a client's allowance across CPUs. `percpu-local` is a comparison that combines local eviction with per-CPU values. Non-evicting modes are controls. Once full, they reject new keys instead of evicting existing state.
 
-## Optional protected timestamp sketch
+## Optional penalty sketch
 
-With `--key source --map-mode shared-local`, pass `--shadow-rows 3 --shadow-columns 4096`
+With `--key source --map-mode shared-local`, pass `--sketch-rows 3 --sketch-columns 4096`
 to enable it. Rows: 1..4; columns: a power of two from 16..65536. The loader
-records a random seed unless `--shadow-seed N` fixes it. Raw memory is
+records a random seed unless `--sketch-seed N` fixes it. Raw memory is
 `8 * rows * columns + 4 * columns` bytes, plus map overhead.
 
 Every packet must pass both the main GCRA and the sketch. Accepted packets raise

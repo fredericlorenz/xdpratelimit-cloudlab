@@ -9,8 +9,8 @@
 #define MAX_TARGET_EVENTS 256
 #define RL_NSEC_PER_SEC 1000000000ULL
 #define RL_AUTH_PACKET_LEN 40
-#define RL_SHADOW_MAX_ROWS 4
-#define RL_SHADOW_MAX_COLUMNS 65536
+#define RL_SKETCH_MAX_ROWS 4
+#define RL_SKETCH_MAX_COLUMNS 65536
 
 enum key_mode {
 	KEY_SADDR = 0, // One bucket per IPv4 source address
@@ -55,9 +55,9 @@ struct rl_config {
 	__be32 target_saddr; // Optional source monitored independently of rl_state
 	__u32 target_enabled;
 	__u64 trial_id; // Explicit identity shared with the sender summary
-	__u32 shadow_rows; // Zero disables the protected timestamp sketch
-	__u32 shadow_columns; // Power-of-two cells per row
-	__u64 shadow_seed; // Stable for the lifetime of the sketch
+	__u32 sketch_rows; // Zero disables the protected timestamp sketch
+	__u32 sketch_columns; // Power-of-two cells per row
+	__u64 sketch_seed; // Stable for the lifetime of the sketch
 };
 
 // Separate from rl_config to preserve the existing experiment-audit ABI.
@@ -99,10 +99,10 @@ enum rl_audit_action {
 	RL_AUDIT_INITIALIZE = 3,
 	RL_AUDIT_INSERT_FAIL = 4,
 	RL_AUDIT_AUTH_DROP = 5,
-	RL_AUDIT_SHADOW_DROP = 6,
-	RL_AUDIT_SHADOW_BUSY = 7,
-	RL_AUDIT_SHADOW_FAIL = 8,
-	RL_AUDIT_SHADOW_INITIALIZE = 9,
+	RL_AUDIT_SKETCH_DROP = 6,
+	RL_AUDIT_SKETCH_BUSY = 7,
+	RL_AUDIT_SKETCH_FAIL = 8,
+	RL_AUDIT_SKETCH_INITIALIZE = 9,
 };
 
 // Bounded, non-evicting packet evidence. Read only after traffic has stopped.
@@ -126,11 +126,11 @@ struct rl_stats {
 	__u64 map_inserts; // Successful new-key inserts into rl_state
 	__u64 insert_fail; // Failed BPF_NOEXIST inserts (race or full non-LRU map)
 	__u64 contention_drop; // CAS retry limit reached in a shared-value mode
-	__u64 shadow_misses; // rl_state misses, including unvalidated sources
-	__u64 shadow_inherited; // Misses with a future sketch timestamp
-	__u64 shadow_rate_drop;
-	__u64 shadow_busy_drop;
-	__u64 shadow_fail_drop;
+	__u64 sketch_misses; // rl_state misses, including unvalidated sources
+	__u64 sketch_inherited; // Misses with a future sketch timestamp
+	__u64 sketch_rate_drop;
+	__u64 sketch_busy_drop;
+	__u64 sketch_fail_drop;
 };
 
 #endif // RATELIMIT_H

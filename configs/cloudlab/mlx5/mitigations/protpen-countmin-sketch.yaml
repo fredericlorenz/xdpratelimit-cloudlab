@@ -43,9 +43,9 @@ defaults:
     map_mode: shared-local
     target_source: 10.77.0.2
     validate_senders: false
-    shadow_rows: 0
-    shadow_columns: 4096
-    shadow_seed: null
+    sketch_rows: 0
+    sketch_columns: 4096
+    sketch_seed: null
   traffic:
     destination: 10.77.0.1
     source: 10.77.0.2
@@ -74,19 +74,19 @@ experiments:
   - name: sketch-depth
     repetitions: 20
     matrix:
-      limiter.shadow_rows: [1, 2, 3, 4]
+      limiter.sketch_rows: [1, 2, 3, 4]
   - name: sketch-width
     repetitions: 20
     overrides:
       limiter:
-        shadow_rows: 3
+        sketch_rows: 3
     matrix:
-      limiter.shadow_columns: [256, 1024, 4096, 16384]
+      limiter.sketch_columns: [256, 1024, 4096, 16384]
   - name: sketch-with-validation
     repetitions: 20
     overrides:
       limiter:
-        shadow_rows: 3
+        sketch_rows: 3
         validate_senders: true
       traffic:
         echo_endpoint: true

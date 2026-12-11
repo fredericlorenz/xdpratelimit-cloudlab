@@ -28,8 +28,8 @@ class MapEntriesTests(unittest.TestCase):
         old = counters(struct.pack("=8Q", *range(8)))
         new = counters(struct.pack("=13Q", *range(13)))
         self.assertEqual(list(old), list(FIELDS))
-        self.assertEqual(old["shadow_rate_drop"], 0)
-        self.assertEqual(new["shadow_rate_drop"], 10)
+        self.assertEqual(old["sketch_rate_drop"], 0)
+        self.assertEqual(new["sketch_rate_drop"], 10)
 
 
 if __name__ == "__main__":

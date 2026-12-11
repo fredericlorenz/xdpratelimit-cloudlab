@@ -35,7 +35,7 @@ static int expect_packet(int program_fd, const struct frame *packet, __u32 expec
 
 int main(int argc, char **argv) {
 	struct bpf_object *object;
-	struct bpf_map *state_map, *shadow_map, *guard_map;
+	struct bpf_map *state_map, *sketch_map, *guard_map;
 	struct bpf_program *program;
 	struct frame packet = {};
 	struct rl_key key = {};
@@ -46,14 +46,14 @@ int main(int argc, char **argv) {
 		.burst = 10,
 		.key_mode = KEY_SADDR,
 		.map_mode = RL_MAP_SHARED_LOCAL,
-		.shadow_rows = 3,
-		.shadow_columns = 16,
-		.shadow_seed = 1,
+		.sketch_rows = 3,
+		.sketch_columns = 16,
+		.sketch_seed = 1,
 	};
 	struct timespec clock;
 	__u64 original[3], inflated;
 	__u32 column[3], zero = 0;
-	int program_fd, state_fd, shadow_fd, config_fd, error = 1;
+	int program_fd, state_fd, sketch_fd, config_fd, error = 1;
 
 	if (argc != 2) {
 		fprintf(stderr, "usage: %s BPF_OBJECT\n", argv[0]);
@@ -77,11 +77,11 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 	state_map = bpf_object__find_map_by_name(object, "rl_state");
-	shadow_map = bpf_object__find_map_by_name(object, "rl_shadow");
-	guard_map = bpf_object__find_map_by_name(object, "rl_shadow_guard");
-	if (!state_map || !shadow_map || !guard_map ||
+	sketch_map = bpf_object__find_map_by_name(object, "rl_sketch_tat");
+	guard_map = bpf_object__find_map_by_name(object, "rl_sketch_guard");
+	if (!state_map || !sketch_map || !guard_map ||
 	    bpf_map__set_type(state_map, BPF_MAP_TYPE_LRU_HASH) ||
-	    bpf_map__set_max_entries(shadow_map, 3 * 16) ||
+	    bpf_map__set_max_entries(sketch_map, 3 * 16) ||
 	    bpf_map__set_max_entries(guard_map, 16) || bpf_object__load(object)) {
 		fprintf(stderr, "could not load test program\n");
 		goto out;
@@ -89,9 +89,9 @@ int main(int argc, char **argv) {
 	program = bpf_object__find_program_by_name(object, "xdp_ratelimit");
 	program_fd = program ? bpf_program__fd(program) : -1;
 	state_fd = bpf_map__fd(state_map);
-	shadow_fd = bpf_map__fd(shadow_map);
+	sketch_fd = bpf_map__fd(sketch_map);
 	config_fd = bpf_object__find_map_fd_by_name(object, "rl_config");
-	if (program_fd < 0 || state_fd < 0 || shadow_fd < 0 || config_fd < 0 ||
+	if (program_fd < 0 || state_fd < 0 || sketch_fd < 0 || config_fd < 0 ||
 	    bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY) ||
 	    expect_packet(program_fd, &packet, XDP_PASS))
 		goto out;
@@ -99,7 +99,7 @@ int main(int argc, char **argv) {
 	for (__u32 row = 0; row < 3; row++) {
 		for (column[row] = row * 16; column[row] < (row + 1) * 16;
 		     column[row]++) {
-			if (bpf_map_lookup_elem(shadow_fd, &column[row], &original[row]))
+			if (bpf_map_lookup_elem(sketch_fd, &column[row], &original[row]))
 				goto out;
 			if (original[row])
 				break;
@@ -112,21 +112,21 @@ int main(int argc, char **argv) {
 	inflated = (__u64)clock.tv_sec * RL_NSEC_PER_SEC + clock.tv_nsec +
 		   20 * RL_NSEC_PER_SEC;
 	// Debt in one row is ignored while the other rows retain the lower estimate.
-	if (bpf_map_update_elem(shadow_fd, &column[0], &inflated, BPF_ANY) ||
+	if (bpf_map_update_elem(sketch_fd, &column[0], &inflated, BPF_ANY) ||
 	    expect_packet(program_fd, &packet, XDP_PASS) ||
-	    bpf_map_lookup_elem(shadow_fd, &column[1], &original[1]) ||
-	    bpf_map_update_elem(shadow_fd, &column[0], &original[1], BPF_ANY))
+	    bpf_map_lookup_elem(sketch_fd, &column[1], &original[1]) ||
+	    bpf_map_update_elem(sketch_fd, &column[0], &original[1], BPF_ANY))
 		goto out;
 	// An existing main entry must obey debt present in every row.
 	for (__u32 row = 0; row < 3; row++) {
-		if (bpf_map_lookup_elem(shadow_fd, &column[row], &original[row]) ||
-		    bpf_map_update_elem(shadow_fd, &column[row], &inflated, BPF_ANY))
+		if (bpf_map_lookup_elem(sketch_fd, &column[row], &original[row]) ||
+		    bpf_map_update_elem(sketch_fd, &column[row], &inflated, BPF_ANY))
 			goto out;
 	}
 	if (expect_packet(program_fd, &packet, XDP_DROP))
 		goto out;
 	for (__u32 row = 0; row < 3; row++)
-		if (bpf_map_update_elem(shadow_fd, &column[row], &original[row], BPF_ANY))
+		if (bpf_map_update_elem(sketch_fd, &column[row], &original[row], BPF_ANY))
 			goto out;
 
 	// After the normal burst is spent, deleting the LRU key cannot reset debt.

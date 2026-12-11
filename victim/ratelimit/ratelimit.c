@@ -57,10 +57,10 @@ struct options {
 	__u32 validation_pps;
 	__u32 validation_burst;
 	int validation_tuning_set;
-	__u32 shadow_rows;
-	__u32 shadow_columns;
-	__u64 shadow_seed;
-	int shadow_seed_set;
+	__u32 sketch_rows;
+	__u32 sketch_columns;
+	__u64 sketch_seed;
+	int sketch_seed_set;
 };
 
 static const struct map_mode_spec *find_map_mode(const char *name) {
@@ -93,9 +93,9 @@ static void usage(const char *program) {
 		"      --validation-pin PATH  bpffs pin for temporary admission permits\n"
 		"      --validation-pps PPS   Global challenge packet rate (default: 100)\n"
 		"      --validation-burst N   Global challenge burst (default: 20)\n"
-		"      --shadow-rows N      Timestamp-sketch rows (1..4; disabled by default)\n"
-		"      --shadow-columns N   Power-of-two cells per row (16..65536)\n"
-		"      --shadow-seed N      Optional reproducible hash seed (random by default)\n"
+		"      --sketch-rows N      Penalty-sketch rows (1..4; disabled by default)\n"
+		"      --sketch-columns N   Power-of-two cells per row (16..65536)\n"
+		"      --sketch-seed N      Optional reproducible hash seed (random by default)\n"
 		"      --replace           Replace an existing native-XDP program\n"
 		"      --detach            Detach the native-XDP program\n"
 		"  -h, --help              Show this help\n",
@@ -145,9 +145,9 @@ static int parse_options(int argc, char **argv, struct options *options) {
 		{ "validation-pin", required_argument, NULL, 1007 },
 		{ "validation-pps", required_argument, NULL, 1008 },
 		{ "validation-burst", required_argument, NULL, 1009 },
-		{ "shadow-rows", required_argument, NULL, 1010 },
-		{ "shadow-columns", required_argument, NULL, 1011 },
-		{ "shadow-seed", required_argument, NULL, 1012 },
+		{ "sketch-rows", required_argument, NULL, 1010 },
+		{ "sketch-columns", required_argument, NULL, 1011 },
+		{ "sketch-seed", required_argument, NULL, 1012 },
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
@@ -239,14 +239,14 @@ static int parse_options(int argc, char **argv, struct options *options) {
 				options->validation_tuning_set = 1;
 				break;
 			case 1010:
-				if (parse_u32(optarg, &options->shadow_rows)) return -1;
+				if (parse_u32(optarg, &options->sketch_rows)) return -1;
 				break;
 			case 1011:
-				if (parse_u32(optarg, &options->shadow_columns)) return -1;
+				if (parse_u32(optarg, &options->sketch_columns)) return -1;
 				break;
 			case 1012:
-				if (parse_u64(optarg, &options->shadow_seed)) return -1;
-				options->shadow_seed_set = 1;
+				if (parse_u64(optarg, &options->sketch_seed)) return -1;
+				options->sketch_seed_set = 1;
 				break;
 			default: 
 				return -1;
@@ -265,13 +265,13 @@ static int parse_options(int argc, char **argv, struct options *options) {
 	    (options->validation_daddr || options->validation_port ||
 	     options->validation_pin || options->validation_tuning_set))
 		return -1;
-	if (options->shadow_rows || options->shadow_columns || options->shadow_seed_set) {
+	if (options->sketch_rows || options->sketch_columns || options->sketch_seed_set) {
 		if (options->key_mode != KEY_SADDR ||
 		    options->map_mode->id != RL_MAP_SHARED_LOCAL ||
-		    options->shadow_rows < 1 || options->shadow_rows > RL_SHADOW_MAX_ROWS ||
-		    options->shadow_columns < 16 ||
-		    options->shadow_columns > RL_SHADOW_MAX_COLUMNS ||
-		    (options->shadow_columns & (options->shadow_columns - 1)))
+		    options->sketch_rows < 1 || options->sketch_rows > RL_SKETCH_MAX_ROWS ||
+		    options->sketch_columns < 16 ||
+		    options->sketch_columns > RL_SKETCH_MAX_COLUMNS ||
+		    (options->sketch_columns & (options->sketch_columns - 1)))
 			return -1;
 	}
 	return 0;
@@ -292,8 +292,8 @@ int main(int argc, char **argv) {
 	struct bpf_program *program;
 	struct bpf_map *state_map;
 	struct bpf_map *auth_map;
-	struct bpf_map *shadow_map;
-	struct bpf_map *shadow_inflight_map;
+	struct bpf_map *sketch_map;
+	struct bpf_map *sketch_guard_map;
 	struct rl_config config;
 	struct rl_auth_config auth_config = {};
 	struct bpf_map_info state_info = {};
@@ -336,10 +336,10 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "Rate/burst combination is out of range\n");
 		return EXIT_FAILURE;
 	}
-	if (options.shadow_rows && !options.shadow_seed_set) {
-		ssize_t received = getrandom(&options.shadow_seed,
-					     sizeof(options.shadow_seed), 0);
-		if (received != (ssize_t)sizeof(options.shadow_seed)) {
+	if (options.sketch_rows && !options.sketch_seed_set) {
+		ssize_t received = getrandom(&options.sketch_seed,
+					     sizeof(options.sketch_seed), 0);
+		if (received != (ssize_t)sizeof(options.sketch_seed)) {
 			fprintf(stderr, "Could not generate sketch hash seed: %s\n",
 				received < 0 ? strerror(errno) : "short read");
 			return EXIT_FAILURE;
@@ -374,9 +374,9 @@ int main(int argc, char **argv) {
 		.target_saddr = options.target_saddr,
 		.target_enabled = options.target_enabled,
 		.trial_id = options.trial_id,
-		.shadow_rows = options.shadow_rows,
-		.shadow_columns = options.shadow_columns,
-		.shadow_seed = options.shadow_seed,
+		.sketch_rows = options.sketch_rows,
+		.sketch_columns = options.sketch_columns,
+		.sketch_seed = options.sketch_seed,
 	};
 
 	object = bpf_object__open_file(options.object_path, NULL);
@@ -421,19 +421,19 @@ int main(int argc, char **argv) {
 			goto out;
 		}
 	}
-	shadow_map = bpf_object__find_map_by_name(object, "rl_shadow");
-	shadow_inflight_map = bpf_object__find_map_by_name(object, "rl_shadow_guard");
-	if (!shadow_map || !shadow_inflight_map) {
+	sketch_map = bpf_object__find_map_by_name(object, "rl_sketch_tat");
+	sketch_guard_map = bpf_object__find_map_by_name(object, "rl_sketch_guard");
+	if (!sketch_map || !sketch_guard_map) {
 		fprintf(stderr, "BPF object has no sketch maps\n");
 		err = -ENOENT;
 		goto out;
 	}
-	if (options.shadow_rows) {
-		err = bpf_map__set_max_entries(shadow_map,
-			options.shadow_rows * options.shadow_columns);
+	if (options.sketch_rows) {
+		err = bpf_map__set_max_entries(sketch_map,
+			options.sketch_rows * options.sketch_columns);
 		if (!err)
-			err = bpf_map__set_max_entries(shadow_inflight_map,
-				options.shadow_columns);
+			err = bpf_map__set_max_entries(sketch_guard_map,
+				options.sketch_columns);
 		if (err) {
 			fprintf(stderr, "Could not size sketch maps: %s\n", strerror(-err));
 			goto out;
@@ -507,11 +507,11 @@ int main(int argc, char **argv) {
 	       options.entries,
 	       options.key_mode == KEY_SADDR ? "source" : "flow");
 	printf("Map mode: %s\n", options.map_mode->name);
-	if (options.shadow_rows)
-		printf("Timestamp sketch: rows=%u columns=%u slots=%u seed=%llu; "
-		       "drop overlapping misses\n", options.shadow_rows,
-		       options.shadow_columns, options.shadow_rows * options.shadow_columns,
-		       (unsigned long long)options.shadow_seed);
+	if (options.sketch_rows)
+		printf("Penalty sketch: rows=%u columns=%u slots=%u seed=%llu; "
+		       "drop overlapping misses\n", options.sketch_rows,
+		       options.sketch_columns, options.sketch_rows * options.sketch_columns,
+		       (unsigned long long)options.sketch_seed);
 	if (options.validate_senders)
 		printf("Sender validation: %u control packets/s, burst %u; pin=%s\n",
 		       options.validation_pps, options.validation_burst, options.validation_pin);

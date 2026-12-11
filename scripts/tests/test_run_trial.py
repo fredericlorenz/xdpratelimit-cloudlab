@@ -136,8 +136,8 @@ class CommandTests(unittest.TestCase):
 
     def test_timestamp_sketch_parameters_reach_loader(self):
         settings = defaults()
-        settings["limiter"].update(shadow_rows=3, shadow_columns=4096,
-                                    shadow_seed=123456789)
+        settings["limiter"].update(sketch_rows=3, sketch_columns=4096,
+                                    sketch_seed=123456789)
         controller = SimpleNamespace(
             settings={"remote_repository": "/local/repository"},
             remote_command=Mock(return_value=SimpleNamespace(returncode=0)),

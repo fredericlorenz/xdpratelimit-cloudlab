@@ -16,11 +16,11 @@ BASE_FIELDS = (
     "insert_fail",
     "contention_drop",
 )
-SHADOW_FIELDS = (
-    "shadow_misses", "shadow_inherited", "shadow_rate_drop",
-    "shadow_busy_drop", "shadow_fail_drop",
+SKETCH_FIELDS = (
+    "sketch_misses", "sketch_inherited", "sketch_rate_drop",
+    "sketch_busy_drop", "sketch_fail_drop",
 )
-FIELDS = BASE_FIELDS + SHADOW_FIELDS
+FIELDS = BASE_FIELDS + SKETCH_FIELDS
 
 
 def number(value):

@@ -81,13 +81,13 @@ def validated_trial():
     return summary, evidence
 
 
-def shadow_trial(*, outcome="protected", retries=1):
+def sketch_trial(*, outcome="protected", retries=1):
     summary, evidence = trial(reset=outcome == "reset", retries=retries)
     maps = evidence["maps"]
     maps["rl_config"]["entries"][0]["value"].update(
-        map_mode=1, shadow_rows=3, shadow_columns=4096, shadow_seed=17)
-    maps["rl_shadow"] = {"info": {"max_entries": 12288}}
-    maps["rl_shadow_guard"] = {"info": {"max_entries": 4096}}
+        map_mode=1, sketch_rows=3, sketch_columns=4096, sketch_seed=17)
+    maps["rl_sketch_tat"] = {"info": {"max_entries": 12288}}
+    maps["rl_sketch_guard"] = {"info": {"max_entries": 4096}}
     events = [entry["value"] for entry in maps["rl_events"]["entries"]]
     events[0]["action"] = 9
     if outcome == "reset":
@@ -189,15 +189,15 @@ class VerifyAttackTests(unittest.TestCase):
                 self.assertTrue(report["valid"], report["failures"])
                 self.assertEqual(report["outcome"], "reset" if reset else "retained")
 
-    def test_shadow_protected_busy_and_early_pass_are_distinct(self):
+    def test_sketch_protected_busy_and_early_pass_are_distinct(self):
         for outcome in ("protected", "busy", "reset"):
             with self.subTest(outcome=outcome):
-                report = evaluate(*shadow_trial(outcome=outcome))
+                report = evaluate(*sketch_trial(outcome=outcome))
                 self.assertTrue(report["valid"], report["failures"])
                 self.assertEqual(report["outcome"], outcome)
 
-    def test_shadow_protection_can_include_an_overlap_drop(self):
-        summary, evidence = shadow_trial(retries=2)
+    def test_sketch_protection_can_include_an_overlap_drop(self):
+        summary, evidence = sketch_trial(retries=2)
         evidence["maps"]["rl_events"]["entries"][-1]["value"].update(
             action=7, prior_tat_ns=0)
         report = evaluate(summary, evidence)
@@ -205,16 +205,16 @@ class VerifyAttackTests(unittest.TestCase):
         self.assertEqual(report["outcome"], "protected")
 
     def test_extended_raw_configuration_decodes_seed(self):
-        _, evidence = shadow_trial()
+        _, evidence = sketch_trial()
         values = evidence["maps"]["rl_config"]["entries"][0]["value"]
         fields = ("interval_ns", "tolerance_ns", "rate_pps", "burst", "key_mode",
                   "map_mode", "target_saddr", "target_enabled", "trial_id",
-                  "shadow_rows", "shadow_columns", "shadow_seed")
+                  "sketch_rows", "sketch_columns", "sketch_seed")
         evidence["maps"]["rl_config"]["entries"][0]["value"] = list(
             struct.pack("=QQIIIIIIQIIQ", *(values[field] for field in fields)))
         config, _ = unpack_aggregate_evidence(evidence)
-        self.assertEqual((config["shadow_rows"], config["shadow_columns"],
-                          config["shadow_seed"]), (3, 4096, 17))
+        self.assertEqual((config["sketch_rows"], config["sketch_columns"],
+                          config["sketch_seed"]), (3, 4096, 17))
 
     def test_validated_trial_proves_chaff_rejection_and_single_insertion(self):
         summary, evidence = validated_trial()

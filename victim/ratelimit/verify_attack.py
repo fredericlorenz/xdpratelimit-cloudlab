@@ -15,7 +15,7 @@ from stats import counters, number
 
 CONFIG_FIELDS = ("interval_ns", "tolerance_ns", "rate_pps", "burst", "key_mode",
                  "map_mode", "target_saddr", "target_enabled", "trial_id")
-SHADOW_CONFIG_FIELDS = ("shadow_rows", "shadow_columns", "shadow_seed")
+SKETCH_CONFIG_FIELDS = ("sketch_rows", "sketch_columns", "sketch_seed")
 FIELDS = ("first_created_ns", "latest_created_ns", "initializations", "map_insertions",
           "passed", "dropped", "first_cpu", "latest_cpu", "first_queue", "latest_queue",
           "event_count", "event_overflow")
@@ -70,7 +70,7 @@ def capture(program_id):
         info = one(bpf("map", "show", "id", map_id))
         name = info["name"]
         if name in ("rl_config", "rl_target_stats", "rl_events", "rl_state", "rl_stats",
-                    "rl_shadow", "rl_shadow_guard",
+                    "rl_sketch_tat", "rl_sketch_guard",
                     "rl_queue_stats", "rl_auth", "rl_auth_cfg", "rl_auth_stats"):
             if name in maps:
                 raise ValueError(f"duplicate map {name}")
@@ -105,14 +105,14 @@ def unpack_aggregate_evidence(evidence):
     if isinstance(value, dict):
         config = decode(value, CONFIG_FIELDS, "=QQIIIIIIQ")
         config.update({field: number(value.get(field, 0))
-                       for field in SHADOW_CONFIG_FIELDS})
+                       for field in SKETCH_CONFIG_FIELDS})
     else:
         raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
         if len(raw) == struct.calcsize("=QQIIIIIIQ"):
             config = decode(value, CONFIG_FIELDS, "=QQIIIIIIQ")
-            config.update(dict.fromkeys(SHADOW_CONFIG_FIELDS, 0))
+            config.update(dict.fromkeys(SKETCH_CONFIG_FIELDS, 0))
         else:
-            config = decode(value, CONFIG_FIELDS + SHADOW_CONFIG_FIELDS,
+            config = decode(value, CONFIG_FIELDS + SKETCH_CONFIG_FIELDS,
                             "=QQIIIIIIQIIQ")
     stats = decode_target_stats(single("rl_target_stats"))
     return config, stats
@@ -188,14 +188,14 @@ def evaluate(summary, evidence, expect="either"):
                 "interval differs from configured rate")
     require(config["tolerance_ns"] == (config["burst"] - 1) * config["interval_ns"],
             "invalid GCRA tolerance")
-    shadow_enabled = config["shadow_rows"] > 0
-    if shadow_enabled:
-        require(config["map_mode"] == 1 and 1 <= config["shadow_rows"] <= 4 and
-                16 <= config["shadow_columns"] <= 65536 and
-                not config["shadow_columns"] & (config["shadow_columns"] - 1),
+    sketch_enabled = config["sketch_rows"] > 0
+    if sketch_enabled:
+        require(config["map_mode"] == 1 and 1 <= config["sketch_rows"] <= 4 and
+                16 <= config["sketch_columns"] <= 65536 and
+                not config["sketch_columns"] & (config["sketch_columns"] - 1),
                 "invalid timestamp-sketch configuration")
-        for name, size in (("rl_shadow", config["shadow_rows"] * config["shadow_columns"]),
-                           ("rl_shadow_guard", config["shadow_columns"])):
+        for name, size in (("rl_sketch_tat", config["sketch_rows"] * config["sketch_columns"]),
+                           ("rl_sketch_guard", config["sketch_columns"])):
             require(name in evidence["maps"] and
                     evidence["maps"].get(name, {}).get("info", {}).get("max_entries") == size,
                     f"{name} size differs from timestamp-sketch configuration")
@@ -225,14 +225,14 @@ def evaluate(summary, evidence, expect="either"):
             {"queue": queue, "cpu": cpu, "packets": count}
             for (queue, cpu), count in sorted(queue_counts.items()) if count],
     }
-    if shadow_enabled:
-        shadow_fields = ("shadow_misses", "shadow_inherited", "shadow_rate_drop",
-                         "shadow_busy_drop", "shadow_fail_drop")
-        diagnostics["shadow_stats"] = {
+    if sketch_enabled:
+        sketch_fields = ("sketch_misses", "sketch_inherited", "sketch_rate_drop",
+                         "sketch_busy_drop", "sketch_fail_drop")
+        diagnostics["sketch_stats"] = {
             field: sum(counters(cpu["value"])[field]
                        for entry in evidence["maps"]["rl_stats"]["entries"]
                        for cpu in entry["values"])
-            for field in shadow_fields
+            for field in sketch_fields
         }
     require(sum(global_counts.values()) == expected_packets and
             sum(queue_counts.values()) == expected_packets,
@@ -258,7 +258,7 @@ def evaluate(summary, evidence, expect="either"):
                 **diagnostics}
     warmup, retry = events[:warmup_count], events[warmup_count:]
     first = warmup[0]
-    require(first["action"] == (9 if shadow_enabled else 3) and first["inserted"] == 1,
+    require(first["action"] == (9 if sketch_enabled else 3) and first["inserted"] == 1,
             "target did not start with a fresh global insertion")
     require(all(e["cpu"] == first["cpu"] and e["queue"] == first["queue"] for e in events),
             "target moved CPU or RX queue")
@@ -296,7 +296,7 @@ def evaluate(summary, evidence, expect="either"):
             all(e["created_ns"] == first["created_ns"] for e in warmup),
             "target state changed during warmup")
     require([e["action"] for e in warmup] ==
-            [9 if shadow_enabled else 3] + [0] * (config["burst"] - 1) +
+            [9 if sketch_enabled else 3] + [0] * (config["burst"] - 1) +
             [1] * (warmup_count - config["burst"]),
             "warmup did not show exactly one burst followed by rate drops")
     blocked = warmup[-1]
@@ -325,12 +325,12 @@ def evaluate(summary, evidence, expect="either"):
     retained = (all(e["action"] in (1, 6) and
                     e["created_ns"] == first["created_ns"]
                     for e in retry) and len(inits) == 1)
-    protected = (shadow_enabled and any(e["action"] == 6 for e in retry) and
+    protected = (sketch_enabled and any(e["action"] == 6 for e in retry) and
                  all(e["action"] in (6, 7) and e["created_ns"] == 0 and
                      (e["action"] == 7 or
                       e["prior_tat_ns"] >= blocked["prior_tat_ns"])
                      for e in retry) and len(inits) == 1)
-    busy = (shadow_enabled and all(e["action"] == 7 and e["created_ns"] == 0
+    busy = (sketch_enabled and all(e["action"] == 7 and e["created_ns"] == 0
                                    for e in retry) and len(inits) == 1)
     require(reset or retained or protected or busy,
             "retry is neither reinsertion nor a proven rate or overlap drop")
