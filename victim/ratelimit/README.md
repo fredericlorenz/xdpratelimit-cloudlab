@@ -26,6 +26,17 @@ The echo endpoint creates an HMAC-protected challenge bound to the source IP, de
 For a manual experiment, mount bpffs at `/sys/fs/bpf`, attach with the usual limiter options plus `--validate-senders --validation-address 10.77.0.1 --validation-port 1234 --validation-pin /sys/fs/bpf/rl_auth_trial`, then run `sudo python3 echo_endpoint.py` on the victim with `--bind 10.77.0.1 --port 1234 --admission-pin /sys/fs/bpf/rl_auth_trial`. On the sender, run `python3 sender_validation.py --source 10.77.0.2 --destination 10.77.0.1 --port 1234` before ordinary traffic. Stop the endpoint, detach XDP and remove the pin after the trial. The controller performs this lifecycle automatically for `limiter.validate_senders: true`.
 The matched experiment configuration uses the standard trial controller; the no-key workflow has its own admission assumptions and has not been adapted to this toggle.
 
+## Sender-validation processing cost
+
+On a Linux experiment host, run the isolated hot-path benchmark with a fixed CPU assignment and repeat it across several runs:
+
+```sh
+make benchmark
+sudo taskset -c 0 ./ratelimit_bench ./ratelimit.bpf.o 100000 20 > overhead.json
+```
+
+The JSON contains paired average nanoseconds per packet with validation off and on. Each pair uses the same loaded XDP program and a pre-existing source entry; the order alternates to reduce drift. Compare paired differences, not separate unpaired runs. This uses `BPF_PROG_TEST_RUN` and does not attach to an interface, so it measures the established-source XDP path only. It does not measure challenge latency, userspace CPU cost, NIC throughput or end-to-end delay.
+
 The loader's `--entries` option always sets the map's total `max_entries`. For local-LRU modes, the experiment controller instead accepts `limiter.entries_per_lru` and derives `max_entries` by multiplying it by the victim's possible CPU count. It records the requested per-LRU capacity, derived and actual map sizes, and the effective capacity of the configured active CPUs. Common-LRU and non-evicting modes use `limiter.max_entries` directly.
 
 ## Build and attach
@@ -75,7 +86,7 @@ PROGRAM_ID=$(sudo ip -details link show dev "$IFACE" | awk '/prog\/xdp/ {for (i=
 sudo python3 verify_attack.py --summary "attack-${TRIAL_ID}.json" --program-id "$PROGRAM_ID" --expect reset
 ```
 
-For a positive integer trial ID, verification automatically creates `results/<trial_id>/` at the repository root and saves `summary.json`, the available `evidence.json`, and `verification.json`. Use `--results-dir` to choose the archive root and `--result-name` to name the folder `<result-name>-<trial_id>`. These files retain the captured configuration, packet counts and outcome, including invalid or unsuccessful trials. Existing run folders are protected against overwrites, and a save failure returns a nonzero exit status. Generated results are ignored by this public repository; preserve successful evidence separately. For CloudLab, transfer the summary and frozen evidence through the management network and run the controller checkout's verifier with `--evidence`.
+For a positive integer trial ID, verification automatically creates `results/<trial_id>/` in this private repository and saves `summary.json`, the available `evidence.json`, and `verification.json`. Use `--results-dir` to choose the archive root and `--result-name` to name the folder `<result-name>-<trial_id>`. These files retain the captured configuration, packet counts and outcome, including invalid or unsuccessful trials. Existing run folders are protected against overwrites. A save failure returns a nonzero exit status. Commit the [results](../../results/) to retain them in Git. For CloudLab, transfer the summary and frozen evidence through management and run this private checkout's verifier with `--evidence`.
 
 A valid reset requires a target drop before chaff, a second target initialization and map insertion, unchanged queue/CPU placement, exact packet accounting and retry processing before natural recovery. Use `--expect retained` for non-evicting controls and `--expect either` when measuring reset probability.
 With sender validation enabled, verification also requires one consumed permit, one state-map insertion and an admission rejection for every chaff packet.
