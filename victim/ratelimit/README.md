@@ -20,42 +20,31 @@ Use it only on an isolated experiment interface. Attaching it to the management 
 ## Optional protected timestamp sketch
 
 With `--key source --map-mode shared-local`, pass `--shadow-rows 3 --shadow-columns 4096`
-to enable a bounded, shared timestamp sketch. `--shadow-seed N` fixes the hash seed
-for a reproducible trial; otherwise the loader chooses a new random seed and records
-it in `rl_config`. The number of rows is 1..4 and columns must be a power of two
-from 16..65536. The raw sketch uses `8 * rows * columns` bytes; its overlap guard
-uses another `4 * columns` bytes, before map overhead.
+to enable it. Rows: 1..4; columns: a power of two from 16..65536. The loader
+records a random seed unless `--shadow-seed N` fixes it. Raw memory is
+`8 * rows * columns + 4 * columns` bytes, plus map overhead.
 
-Each packet must pass both its `rl_state` GCRA check and the sketch check. Accepted
-packets raise one timestamp in every row. After a miss, the minimum row timestamp
-is inherited as the new entry's starting debt; a miss during concurrent activity
-in its first-row partition is dropped. One-row collisions are ignored when another
-row is lower, but collisions in every row can delay an innocent source. The stored
-timestamps never decrease; their debt expires as monotonic time advances. Sender
-validation control packets do not touch the sketch, and unvalidated misses are
-rejected before the sketch is consulted.
+Every packet must pass both the main GCRA and the sketch. Accepted packets raise
+one timestamp per row; a new LRU entry inherits the minimum row timestamp. A miss
+overlapping another packet in its first-row partition drops. Validation control
+packets bypass the sketch; unvalidated misses are rejected first.
 
-This is an experimental mitigation rather than a proof of exact per-source service:
-collisions, concurrent processing, and the extra shared-map accesses must be measured.
-The fast hash is seeded for independent trial layouts, not cryptographic protection
-against an adaptive adversary. Pre-reservation and overlapping misses can cause
-conservative drops. No bounded state can provide exact per-source fairness to an
-unbounded set of identities.
-The verifier reports `protected` for a target whose LRU entry disappeared but whose
-retry was rejected by the sketch, and `busy` for a drop by the overlap guard. The
-non-evicting `hash-shared` mode remains the exact fail-closed control.
-
-Run the kernel-level sketch behavior check with `sudo make check`; it uses
-`BPF_PROG_TEST_RUN` without attaching an interface.
+Collisions across all rows and overlapping misses can drop innocent packets. The
+hash seed is not cryptographic, and bounded memory cannot guarantee exact fairness
+for unlimited identities. The verifier distinguishes sketch-protected drops from
+overlap drops. Run the isolated kernel check with `sudo make check`.
 
 ## Optional sender validation
 
-`--validate-senders` requires a short UDP return-path proof before a new source-IP key is inserted into `rl_state`. It is off by default and currently supports `--key source` only. XDP admits only exact 40-byte validation requests and responses for the configured destination and port, subject to one shared GCRA budget (`--validation-pps 100 --validation-burst 20` by default). These control packets use `rl_auth_stats`, not the attack trial's normal packet counters. All other packets from an unknown, unvalidated source are dropped before state insertion.
-
-The echo endpoint creates an HMAC-protected challenge bound to the source IP, destination IP and UDP service. Its 40-byte reply is no larger than the request. The response is valid for `--validation-lifetime-seconds` (default: 10) from issuance; trials set `limiter.validation_lifetime_seconds`. The endpoint writes that **absolute** expiration into the pinned `rl_auth` map using one open libbpf descriptor; presenting the same response again cannot extend it. XDP consumes the permit on a successful new-key insertion. A replay can recreate that permit within its validity window; true one-time use requires receiver replay state. The map can evict permits without changing rate-limit state. This is return-path validation, not authentication of every later packet, and it does not protect a validated sender's `rl_state` entry from LRU eviction.
-
-For a manual experiment, mount bpffs at `/sys/fs/bpf`, attach with the usual limiter options plus `--validate-senders --validation-address 10.77.0.1 --validation-port 1234 --validation-pin /sys/fs/bpf/rl_auth_trial`, then run `sudo python3 echo_endpoint.py` on the victim with `--bind 10.77.0.1 --port 1234 --admission-pin /sys/fs/bpf/rl_auth_trial`. On the sender, run `python3 sender_validation.py --source 10.77.0.2 --destination 10.77.0.1 --port 1234` before ordinary traffic. Stop the endpoint, detach XDP and remove the pin after the trial. The controller performs this lifecycle automatically for `limiter.validate_senders: true`.
-The matched experiment configuration uses the standard trial controller; the no-key workflow has its own admission assumptions and has not been adapted to this toggle.
+`--validate-senders` (source keys only) requires a UDP return-path proof before
+creating a new `rl_state` key. A shared GCRA budget limits 40-byte control packets;
+unknown sources without a permit drop before state insertion. The echo endpoint
+issues an HMAC challenge bound to the source, destination and service. Its permit
+expires after 10 seconds by default and is consumed on insertion. Replaying a
+response within that window can grant another permit. Validation neither
+authenticates later packets nor preserves an LRU entry after eviction. Set
+`limiter.validate_senders: true` to let the trial controller manage the endpoint
+and bpffs pin.
 
 ## Sender-validation processing cost
 
@@ -66,9 +55,9 @@ make benchmark
 sudo taskset -c 0 ./ratelimit_bench ./ratelimit.bpf.o 100000 20 > overhead.json
 ```
 
-The JSON contains paired kernel-reported durations with validation off and on. Each pair uses the same loaded XDP program and a pre-existing source entry; the order alternates to reduce drift. Compare paired differences, not separate unpaired runs. This uses `BPF_PROG_TEST_RUN` and does not attach to an interface, so it measures the established-source XDP path only. It does not measure challenge latency, userspace CPU cost, NIC throughput or end-to-end delay.
-
-The isolated CloudLab suite separately measures client-observed latency for the complete request/challenge/response/acknowledgement exchange. It pairs each handshake sample with an established-source application RTT and verifies the sample count against XDP control counters. These measurements support claims about handshake latency on the isolated link and the kernel-reported established-source XDP cost on the tested kernel and CPU. They do not establish Internet latency, maximum packet rate, NIC line-rate overhead, endpoint CPU cost or application throughput.
+The paired JSON measures kernel-reported time for an existing source with validation
+off/on. It excludes the handshake, endpoint work and NIC throughput. The focused
+CloudLab handshake suite measures client-observed exchange latency separately.
 
 The loader's `--entries` option always sets the map's total `max_entries`. For local-LRU modes, the experiment controller instead accepts `limiter.entries_per_lru` and derives `max_entries` by multiplying it by the victim's possible CPU count. It records the requested per-LRU capacity, derived and actual map sizes, and the effective capacity of the configured active CPUs. Common-LRU and non-evicting modes use `limiter.max_entries` directly.
 
