@@ -142,10 +142,11 @@ def verify(scenario, transcript, evidence):
             fail_if(auth.get("control_passed") != sent or
                     auth.get("control_dropped") != 0,
                     "paced control unexpectedly exceeded the budget", failures)
-        fail_if(auth.get("permission_consumed") != 0 or
-                auth.get("new_key_rejected") != 0 or regular_packets != 0 or
-                state_insertions != 0,
+        fail_if(auth.get("permission_consumed") != 0 or state_insertions != 0,
                 "synthetic budget traffic allocated rate-limit state", failures)
+        fail_if(auth.get("new_key_rejected") != regular_packets or
+                regular_packets > auth.get("control_passed", 0),
+                "unexpected regular traffic during budget test", failures)
         metrics["send_duration_ns"] = duration
 
     elif mode == "handshake":

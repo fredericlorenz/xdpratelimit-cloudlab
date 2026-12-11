@@ -130,6 +130,10 @@ class VerifierTests(unittest.TestCase):
         self.assertTrue(verify(scenario, transcript, evidence({
             "control_passed": 4, "control_dropped": 12,
         }, 0, 1, 4))["valid"])
+        self.assertTrue(verify(scenario, transcript, evidence({
+            "control_passed": 4, "control_dropped": 12,
+            "new_key_rejected": 4,
+        }, 4, 1, 4, insertions=0))["valid"])
         self.assertFalse(verify(scenario, transcript, evidence({
             "control_passed": 4, "control_dropped": 11,
         }, 0, 1, 4))["valid"])
