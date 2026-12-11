@@ -19,10 +19,12 @@ KEY_MODES = {"source", "flow"}
 PROTOCOLS = {"udp", "tcp"}
 CHAFF_MODES = {"steered", "random"}
 IRQ_MATCH_MODES = {"name", "ordinal"}
+VALIDATION_MODES = {"admission", "replay", "budget", "handshake", "hot-path"}
 MATRIX_NAME_KEYS = {
     "limiter.map_mode": "mode",
     "limiter.entries_per_lru": "lru-entries",
     "limiter.max_entries": "max-entries",
+    "limiter.validate_senders": "validate",
     "traffic.chaff": "chaff",
 }
 
@@ -44,27 +46,39 @@ ALLOWED_SECTIONS = {
     "network": {
         "victim_experiment_ip", "attacker_experiment_ip", "queue_count",
         "stop_irqbalance", "disable_rps", "blackhole_routes", "irq_affinity",
-        "expected_nic",
+        "expected_nic", "reply_capable_sources",
     },
     "rss": {"input_transform", "apply_equal"},
     "limiter": {
         "rate_pps", "burst", "entries_per_lru", "max_entries", "key", "map_mode",
         "target_source",
+        "validate_senders", "validation_pps", "validation_burst",
+        "validation_lifetime_seconds",
     },
     "traffic": {
         "destination", "source", "key", "protocol", "target_queue", "keys",
         "packets_per_key", "rate_pps", "source_port", "destination_port",
         "warmup_packets", "retry_packets", "deadline_ms", "chaff",
         "prediction_transform",
-        "dry_run_first",
+        "dry_run_first", "echo_endpoint",
     },
     "verification": {"expect", "drain_seconds"},
     "cleanup": {"detach"},
+    "validation": {
+        "mode", "sources", "packets", "samples", "pace_ms", "pace_us",
+        "expect_budget_drops", "repeat", "rounds",
+    },
 }
+OPTIONAL_SECTIONS = {"validation"}
 OPTIONAL_FIELDS = {
-    "network": {"blackhole_routes", "expected_nic"},
-    "limiter": {"entries_per_lru", "max_entries"},
-    "traffic": {"deadline_ms", "prediction_transform"},
+    "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
+    "limiter": {"entries_per_lru", "max_entries", "validate_senders",
+                "validation_pps", "validation_burst", "validation_lifetime_seconds"},
+    "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint"},
+    "validation": {
+        "packets", "samples", "pace_ms", "pace_us", "expect_budget_drops",
+        "repeat", "rounds",
+    },
 }
 
 
@@ -180,11 +194,13 @@ def validate_trial(trial):
     if unknown_sections:
         fail(f"unknown trial sections: {', '.join(sorted(unknown_sections))}")
 
-    missing = set(ALLOWED_SECTIONS) - set(trial)
+    missing = set(ALLOWED_SECTIONS) - OPTIONAL_SECTIONS - set(trial)
     if missing:
         fail(f"missing trial sections: {', '.join(sorted(missing))}")
 
     for section, allowed in ALLOWED_SECTIONS.items():
+        if section not in trial:
+            continue
         values = require_mapping(trial[section], section)
         unknown = set(values) - allowed
         if unknown:
@@ -197,6 +213,13 @@ def validate_trial(trial):
     network = trial["network"]
     for key in ("victim_experiment_ip", "attacker_experiment_ip"):
         require_ipv4(network[key], f"network.{key}")
+    reply_sources = network.get("reply_capable_sources", [])
+    if not isinstance(reply_sources, list):
+        fail("network.reply_capable_sources must be a list")
+    for source in reply_sources:
+        require_ipv4(source, "network.reply_capable_sources entry")
+    if len(set(reply_sources)) != len(reply_sources):
+        fail("network.reply_capable_sources must be distinct")
     require_int(network["queue_count"], "network.queue_count", 1, 64)
     require_bool(network["stop_irqbalance"], "network.stop_irqbalance")
     require_bool(network["disable_rps"], "network.disable_rps")
@@ -237,6 +260,16 @@ def validate_trial(trial):
     require_bool(rss["apply_equal"], "rss.apply_equal")
 
     limiter = trial["limiter"]
+    limiter.setdefault("validate_senders", False)
+    limiter.setdefault("validation_pps", 100)
+    limiter.setdefault("validation_burst", 20)
+    limiter.setdefault("validation_lifetime_seconds", 10)
+    require_bool(limiter["validate_senders"], "limiter.validate_senders")
+    require_int(limiter["validation_pps"], "limiter.validation_pps", 1, 1000000000)
+    require_int(limiter["validation_burst"], "limiter.validation_burst", 1,
+                0xffffffff)
+    require_int(limiter["validation_lifetime_seconds"],
+                "limiter.validation_lifetime_seconds", 1, 3600)
     require_int(limiter["rate_pps"], "limiter.rate_pps", 1)
     require_int(limiter["burst"], "limiter.burst", 1)
     if limiter["key"] not in KEY_MODES:
@@ -278,6 +311,8 @@ def validate_trial(trial):
     ):
         require_int(traffic[key], f"traffic.{key}", minimum, maximum)
     require_bool(traffic["dry_run_first"], "traffic.dry_run_first")
+    traffic.setdefault("echo_endpoint", False)
+    require_bool(traffic["echo_endpoint"], "traffic.echo_endpoint")
 
     if "blackhole_routes" not in network:
         network["blackhole_routes"] = derive_blackhole_routes(traffic)
@@ -313,6 +348,43 @@ def validate_trial(trial):
             or not 0 <= drain_seconds < math.inf):
         fail("verification.drain_seconds must be a finite nonnegative number")
     require_bool(trial["cleanup"]["detach"], "cleanup.detach")
+
+    validation = trial.get("validation")
+    if validation is not None:
+        if validation["mode"] not in VALIDATION_MODES:
+            fail(f"validation.mode must be one of {sorted(VALIDATION_MODES)}")
+        sources = validation["sources"]
+        if not isinstance(sources, list) or any(source not in reply_sources
+                                                for source in sources):
+            fail("validation.sources must be lab-owned reply-capable addresses")
+        if len(set(sources)) != len(sources):
+            fail("validation.sources must be distinct")
+        required = 2 if validation["mode"] == "replay" else 0 if validation[
+            "mode"] == "hot-path" else 1
+        if validation["mode"] == "admission":
+            if len(sources) < 2:
+                fail("admission requires at least two reply-capable sources")
+        elif len(sources) != required:
+            fail(f"{validation['mode']} requires exactly {required} sources")
+        for key in ("packets", "samples", "repeat", "rounds"):
+            if key in validation:
+                require_int(validation[key], f"validation.{key}", 1)
+        for key in ("pace_ms", "pace_us"):
+            require_int(validation.get(key, 0), f"validation.{key}", 0)
+        if validation["mode"] == "budget":
+            require_int(validation.get("packets"), "validation.packets", 1)
+            require_bool(validation.get("expect_budget_drops"),
+                         "validation.expect_budget_drops")
+        if validation["mode"] == "handshake":
+            require_int(validation.get("samples"), "validation.samples", 1)
+        if validation["mode"] == "hot-path":
+            for key in ("repeat", "rounds"):
+                require_int(validation.get(key), f"validation.{key}", 1)
+        if not limiter["validate_senders"] or not traffic["echo_endpoint"]:
+            fail("validation experiments require sender validation and the echo endpoint")
+
+    if limiter["validate_senders"] and not trial["cleanup"]["detach"]:
+        fail("sender-validation trials require cleanup.detach=true")
 
     if limiter["key"] != "source" or traffic["key"] != "source":
         fail("verified attack trials currently require source keys")

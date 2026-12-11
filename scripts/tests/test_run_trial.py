@@ -105,6 +105,50 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(1, arguments[-2])
         self.assertEqual("", arguments[-1])
 
+    def test_sender_validation_is_passed_to_loader_and_endpoint(self):
+        settings = defaults()
+        settings["limiter"].update(
+            validate_senders=True, validation_pps=80, validation_burst=12,
+            validation_lifetime_seconds=3)
+        controller = SimpleNamespace(
+            settings={"remote_repository": "/local/repository"},
+            remote_command=Mock(return_value=SimpleNamespace(returncode=0)),
+        )
+        run_trial.attach_and_export(controller, settings, 123,
+                                    "/tmp/trials/123", 512)
+        loader = controller.remote_command.call_args.args[1]
+        self.assertEqual([1, 1234, 80, 12], loader[-4:])
+        run_trial.control_echo_endpoint(
+            controller, settings, 123, "/tmp/trials/123", "start")
+        endpoint = controller.remote_command.call_args.args[1]
+        self.assertEqual(["/sys/fs/bpf/rl_auth_123", 3], endpoint[-2:])
+        settings["limiter"]["validate_senders"] = False
+        run_trial.control_echo_endpoint(
+            controller, settings, 123, "/tmp/trials/123", "start")
+        endpoint = controller.remote_command.call_args.args[1]
+        self.assertEqual([
+            "bash", "/local/repository/scripts/remote/echo_endpoint.sh",
+            "start", "/local/repository", "/tmp/trials/123", "10.77.0.1", 1234,
+        ], endpoint)
+        run_trial.validate_sender(controller, settings)
+        client = controller.remote_command.call_args.args[1]
+        self.assertEqual(["--port", 1234], client[-2:])
+
+    def test_validation_command_uses_configured_sources_and_mode(self):
+        settings = defaults()
+        settings["limiter"]["validation_lifetime_seconds"] = 2
+        settings["validation"] = {
+            "mode": "replay",
+            "sources": ["10.77.0.2", "10.77.0.3"],
+            "pace_ms": 25,
+        }
+
+        command = run_trial.validation_arguments(settings, 123, "/local/repository")
+
+        self.assertIn("replay", command)
+        self.assertEqual(2, command.count("--source"))
+        self.assertEqual("123", str(command[command.index("--trial-id") + 1]))
+
     def test_prepare_command_passes_expected_nic(self):
         settings = defaults()
         settings["network"]["expected_nic"] = {
@@ -193,6 +237,14 @@ class HashTests(unittest.TestCase):
             lf.write_bytes(b"first\nsecond\n")
             crlf.write_bytes(b"first\r\nsecond\r\n")
             self.assertEqual(run_trial.text_sha256(lf), run_trial.text_sha256(crlf))
+
+    def test_sender_validation_evidence_supports_btf_and_raw_values(self):
+        self.assertTrue(run_trial.auth_enabled({
+            "maps": {"rl_auth_cfg": {"entries": [{"value": {"enabled": 1}}]}}}))
+        self.assertTrue(run_trial.auth_enabled({
+            "maps": {"rl_auth_cfg": {"entries": [{"value": [
+                *([0] * 22), 1, 0]}]}}}))
+        self.assertFalse(run_trial.auth_enabled({"maps": {}}))
 
     def test_prediction_rss_config_changes_only_sender_transform(self):
         with tempfile.TemporaryDirectory() as directory:

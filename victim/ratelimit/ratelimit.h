@@ -8,6 +8,7 @@
 #define MAX_QUEUES 64
 #define MAX_TARGET_EVENTS 256
 #define RL_NSEC_PER_SEC 1000000000ULL
+#define RL_AUTH_PACKET_LEN 40
 
 enum key_mode {
 	KEY_SADDR = 0, // One bucket per IPv4 source address
@@ -54,6 +55,22 @@ struct rl_config {
 	__u64 trial_id; // Explicit identity shared with the sender summary
 };
 
+// Separate from rl_config to preserve the existing experiment-audit ABI.
+struct rl_auth_config {
+	__u64 interval_ns;
+	__u64 tolerance_ns;
+	__be32 daddr;
+	__be16 port;
+	__u16 enabled;
+};
+
+struct rl_auth_stats {
+	__u64 control_passed;
+	__u64 control_dropped;
+	__u64 new_key_rejected;
+	__u64 permission_consumed;
+};
+
 // Persists independently of rl_state so target eviction does not erase evidence
 struct rl_target_stats {
 	__u64 first_created_ns;
@@ -76,6 +93,7 @@ enum rl_audit_action {
 	RL_AUDIT_CONTENTION_DROP = 2,
 	RL_AUDIT_INITIALIZE = 3,
 	RL_AUDIT_INSERT_FAIL = 4,
+	RL_AUDIT_AUTH_DROP = 5,
 };
 
 // Bounded, non-evicting packet evidence. Read only after traffic has stopped.
@@ -91,7 +109,7 @@ struct rl_target_event {
 
 // Counters are kept per CPU, rl_queue_stats also indexes them by RX queue
 struct rl_stats {
-	__u64 rx;          // Every packet seen by the program
+	__u64 rx;          // Non-validation packets seen by the program
 	__u64 bypassed;    // Non-IPv4, malformed or unkeyable packets
 	__u64 passed;
 	__u64 dropped;

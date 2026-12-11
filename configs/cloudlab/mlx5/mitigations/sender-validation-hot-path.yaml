@@ -1,0 +1,63 @@
+version: 1
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-rss-trials
+  results_directory: results/raw/cloudlab/mlx5/mitigations/sender-validation-hot-path
+  command_timeout_seconds: 180
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  continue_on_failure: true
+  ssh_options: [-o, BatchMode=yes, -o, ConnectTimeout=10]
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    reply_capable_sources: []
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    blackhole_routes: []
+    expected_nic: {driver: mlx5_core, model: ConnectX-5, link_speed_mbps: 25000}
+    irq_affinity: {enabled: true, name_pattern: "mlx5_comp{queue}@", cpus: [0, 1, 2, 3]}
+  rss: {input_transform: symmetric-or-xor, apply_equal: true}
+  limiter:
+    rate_pps: 1000
+    burst: 100
+    entries_per_lru: 16
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.2
+    validate_senders: true
+    validation_pps: 100
+    validation_burst: 20
+    validation_lifetime_seconds: 2
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 1
+    packets_per_key: 1
+    rate_pps: 0
+    source_port: 50000
+    destination_port: 1234
+    warmup_packets: 1
+    retry_packets: 1
+    deadline_ms: 900
+    chaff: random
+    dry_run_first: false
+    echo_endpoint: true
+  validation:
+    mode: hot-path
+    sources: []
+    repeat: 100000
+    rounds: 20
+  verification: {expect: either, drain_seconds: 0.25}
+  cleanup: {detach: true}
+experiments:
+  - name: established-source-hot-path
+    repetitions: 5

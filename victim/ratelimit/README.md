@@ -17,6 +17,28 @@ Use it only on an isolated experiment interface. Attaching it to the management 
 
 `shared-local` is the primary RSS-steering target because it isolates CPU-local eviction without also multiplying a client's allowance across CPUs. `percpu-local` is a comparison that combines local eviction with per-CPU values. Non-evicting modes are controls. Once full, they reject new keys instead of evicting existing state.
 
+## Optional sender validation
+
+`--validate-senders` requires a short UDP return-path proof before a new source-IP key is inserted into `rl_state`. It is off by default and currently supports `--key source` only. XDP admits only exact 40-byte validation requests and responses for the configured destination and port, subject to one shared GCRA budget (`--validation-pps 100 --validation-burst 20` by default). These control packets use `rl_auth_stats`, not the attack trial's normal packet counters. All other packets from an unknown, unvalidated source are dropped before state insertion.
+
+The echo endpoint creates an HMAC-protected challenge bound to the source IP, destination IP and UDP service. Its 40-byte reply is no larger than the request. The response is valid for `--validation-lifetime-seconds` (default: 10) from issuance; trials set `limiter.validation_lifetime_seconds`. The endpoint writes that **absolute** expiration into the pinned `rl_auth` map using one open libbpf descriptor; presenting the same response again cannot extend it. XDP consumes the permit on a successful new-key insertion. A replay can recreate that permit within its validity window; true one-time use requires receiver replay state. The map can evict permits without changing rate-limit state. This is return-path validation, not authentication of every later packet, and it does not protect a validated sender's `rl_state` entry from LRU eviction.
+
+For a manual experiment, mount bpffs at `/sys/fs/bpf`, attach with the usual limiter options plus `--validate-senders --validation-address 10.77.0.1 --validation-port 1234 --validation-pin /sys/fs/bpf/rl_auth_trial`, then run `sudo python3 echo_endpoint.py` on the victim with `--bind 10.77.0.1 --port 1234 --admission-pin /sys/fs/bpf/rl_auth_trial`. On the sender, run `python3 sender_validation.py --source 10.77.0.2 --destination 10.77.0.1 --port 1234` before ordinary traffic. Stop the endpoint, detach XDP and remove the pin after the trial. The controller performs this lifecycle automatically for `limiter.validate_senders: true`.
+The matched experiment configuration uses the standard trial controller; the no-key workflow has its own admission assumptions and has not been adapted to this toggle.
+
+## Sender-validation processing cost
+
+On a Linux experiment host, run the isolated hot-path benchmark with a fixed CPU assignment and repeat it across several runs:
+
+```sh
+make benchmark
+sudo taskset -c 0 ./ratelimit_bench ./ratelimit.bpf.o 100000 20 > overhead.json
+```
+
+The JSON contains paired kernel-reported durations with validation off and on. Each pair uses the same loaded XDP program and a pre-existing source entry; the order alternates to reduce drift. Compare paired differences, not separate unpaired runs. This uses `BPF_PROG_TEST_RUN` and does not attach to an interface, so it measures the established-source XDP path only. It does not measure challenge latency, userspace CPU cost, NIC throughput or end-to-end delay.
+
+The isolated CloudLab suite separately measures client-observed latency for the complete request/challenge/response/acknowledgement exchange. It pairs each handshake sample with an established-source application RTT and verifies the sample count against XDP control counters. These measurements support claims about handshake latency on the isolated link and the kernel-reported established-source XDP cost on the tested kernel and CPU. They do not establish Internet latency, maximum packet rate, NIC line-rate overhead, endpoint CPU cost or application throughput.
+
 The loader's `--entries` option always sets the map's total `max_entries`. For local-LRU modes, the experiment controller instead accepts `limiter.entries_per_lru` and derives `max_entries` by multiplying it by the victim's possible CPU count. It records the requested per-LRU capacity, derived and actual map sizes, and the effective capacity of the configured active CPUs. Common-LRU and non-evicting modes use `limiter.max_entries` directly.
 
 ## Build and attach
@@ -44,6 +66,7 @@ sudo bpftool -j map dump name rl_queue_stats | python3 stats.py
 ```
 
 `rl_stats` contains aggregate per-CPU counters. `rl_queue_stats` is indexed by RX queue and is used to validate queue-to-CPU placement. `map_inserts` and state creation timestamps distinguish eviction and reinsertion from natural rate recovery.
+`rl_auth_stats` separately records validation-control admissions and drops, unvalidated new-key drops and consumed permits.
 
 ## Audited eviction trial
 
@@ -65,9 +88,10 @@ PROGRAM_ID=$(sudo ip -details link show dev "$IFACE" | awk '/prog\/xdp/ {for (i=
 sudo python3 verify_attack.py --summary "attack-${TRIAL_ID}.json" --program-id "$PROGRAM_ID" --expect reset
 ```
 
-For a positive integer trial ID, verification automatically creates `results/<trial_id>/` at the repository root and saves `summary.json`, the available `evidence.json`, and `verification.json`. Use `--results-dir` to choose the archive root and `--result-name` to name the folder `<result-name>-<trial_id>`. These files retain the captured configuration, packet counts and outcome, including invalid or unsuccessful trials. Existing run folders are protected against overwrites, and a save failure returns a nonzero exit status. Generated results are ignored by this public repository; preserve successful evidence separately. For CloudLab, transfer the summary and frozen evidence through the management network and run the controller checkout's verifier with `--evidence`.
+For a positive integer trial ID, verification automatically creates `results/<trial_id>/` in this private repository and saves `summary.json`, the available `evidence.json`, and `verification.json`. Use `--results-dir` to choose the archive root and `--result-name` to name the folder `<result-name>-<trial_id>`. These files retain the captured configuration, packet counts and outcome, including invalid or unsuccessful trials. Existing run folders are protected against overwrites. A save failure returns a nonzero exit status. Commit the [results](../../results/) to retain them in Git. For CloudLab, transfer the summary and frozen evidence through management and run this private checkout's verifier with `--evidence`.
 
 A valid reset requires a target drop before chaff, a second target initialization and map insertion, unchanged queue/CPU placement, exact packet accounting and retry processing before natural recovery. Use `--expect retained` for non-evicting controls and `--expect either` when measuring reset probability.
+With sender validation enabled, verification also requires one consumed permit, one state-map insertion and an admission rejection for every chaff packet.
 
 If the sender summary cannot be transferred exclusively through management, capture the victim maps before any transfer. Packets from the audited source over the experiment link invalidate exact accounting.
 

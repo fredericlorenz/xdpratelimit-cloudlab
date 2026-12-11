@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <linux/bpf.h>
 #include <linux/if_link.h>
@@ -48,6 +49,13 @@ struct options {
 	int detach;
 	int replace;
 	__u64 trial_id;
+	int validate_senders;
+	__be32 validation_daddr;
+	__be16 validation_port;
+	const char *validation_pin;
+	__u32 validation_pps;
+	__u32 validation_burst;
+	int validation_tuning_set;
 };
 
 static const struct map_mode_spec *find_map_mode(const char *name) {
@@ -74,6 +82,12 @@ static void usage(const char *program) {
 		"  -o, --object PATH       BPF object (default: ratelimit.bpf.o)\n"
 		"      --target-source IP  Audit this source across rl_state evictions\n"
 		"      --trial-id ID       Positive integer identity (required with target audit)\n"
+		"      --validate-senders  Validate source reachability before new state\n"
+		"      --validation-address IP  Protected IPv4 destination\n"
+		"      --validation-port PORT  UDP challenge port\n"
+		"      --validation-pin PATH  bpffs pin for temporary admission permits\n"
+		"      --validation-pps PPS   Global challenge packet rate (default: 100)\n"
+		"      --validation-burst N   Global challenge burst (default: 20)\n"
 		"      --replace           Replace an existing native-XDP program\n"
 		"      --detach            Detach the native-XDP program\n"
 		"  -h, --help              Show this help\n",
@@ -105,6 +119,12 @@ static int parse_options(int argc, char **argv, struct options *options) {
 		{ "detach", no_argument, NULL, 1001 },
 		{ "target-source", required_argument, NULL, 1002 },
 		{ "trial-id", required_argument, NULL, 1003 },
+		{ "validate-senders", no_argument, NULL, 1004 },
+		{ "validation-address", required_argument, NULL, 1005 },
+		{ "validation-port", required_argument, NULL, 1006 },
+		{ "validation-pin", required_argument, NULL, 1007 },
+		{ "validation-pps", required_argument, NULL, 1008 },
+		{ "validation-burst", required_argument, NULL, 1009 },
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
@@ -167,13 +187,52 @@ static int parse_options(int argc, char **argv, struct options *options) {
 					return -1;
 				break;
 			}
+			case 1004:
+				options->validate_senders = 1;
+				break;
+			case 1005: {
+				struct in_addr address;
+				if (inet_pton(AF_INET, optarg, &address) != 1)
+					return -1;
+				options->validation_daddr = address.s_addr;
+				break;
+			}
+			case 1006: {
+				__u32 port;
+				if (parse_u32(optarg, &port) || port > UINT16_MAX)
+					return -1;
+				options->validation_port = htons((__u16)port);
+				break;
+			}
+			case 1007:
+				options->validation_pin = optarg;
+				break;
+			case 1008:
+				if (parse_u32(optarg, &options->validation_pps)) return -1;
+				options->validation_tuning_set = 1;
+				break;
+			case 1009:
+				if (parse_u32(optarg, &options->validation_burst)) return -1;
+				options->validation_tuning_set = 1;
+				break;
 			default: 
 				return -1;
 		}
 	}
 
-	return options->ifname && optind == argc &&
-		(!options->target_enabled || options->trial_id) ? 0 : -1;
+	if (!options->ifname || optind != argc ||
+	    (options->target_enabled && !options->trial_id))
+		return -1;
+	if (options->validate_senders &&
+	    (options->key_mode != KEY_SADDR || !options->validation_daddr ||
+	     !options->validation_port || !options->validation_pin ||
+	     options->validation_pin[0] != '/'))
+		return -1;
+	if (!options->validate_senders &&
+	    (options->validation_daddr || options->validation_port ||
+	     options->validation_pin || options->validation_tuning_set))
+		return -1;
+	return 0;
 }
 
 int main(int argc, char **argv) {
@@ -184,11 +243,15 @@ int main(int argc, char **argv) {
 		.burst = 10,
 		.entries = 1024,
 		.key_mode = KEY_SADDR,
+		.validation_pps = 100,
+		.validation_burst = 20,
 	};
 	struct bpf_object *object = NULL;
 	struct bpf_program *program;
 	struct bpf_map *state_map;
+	struct bpf_map *auth_map;
 	struct rl_config config;
+	struct rl_auth_config auth_config = {};
 	struct bpf_map_info state_info = {};
 	__u32 state_info_size = sizeof(state_info);
 	__u64 interval_ns;
@@ -196,8 +259,10 @@ int main(int argc, char **argv) {
 	__u32 attach_flags;
 	unsigned int ifindex;
 	int config_fd;
+	int auth_config_fd;
 	int program_fd;
 	int err;
+	int auth_pinned = 0;
 
 	if (parse_options(argc, argv, &options)) {
 		usage(argv[0]);
@@ -226,6 +291,25 @@ int main(int argc, char **argv) {
 	if (interval_ns == 0 || (__u64)(options.burst - 1) > UINT64_MAX / interval_ns) {
 		fprintf(stderr, "Rate/burst combination is out of range\n");
 		return EXIT_FAILURE;
+	}
+	if (options.validate_senders) {
+		if (!options.validation_pps || !options.validation_burst) {
+			fprintf(stderr, "Validation rate and burst must be positive\n");
+			return EXIT_FAILURE;
+		}
+		__u64 auth_interval = RL_NSEC_PER_SEC / options.validation_pps;
+		if (auth_interval == 0 ||
+		    (__u64)(options.validation_burst - 1) > UINT64_MAX / auth_interval) {
+			fprintf(stderr, "Validation rate/burst combination is out of range\n");
+			return EXIT_FAILURE;
+		}
+		auth_config = (struct rl_auth_config) {
+			.interval_ns = auth_interval,
+			.tolerance_ns = (__u64)(options.validation_burst - 1) * auth_interval,
+			.daddr = options.validation_daddr,
+			.port = options.validation_port,
+			.enabled = 1,
+		};
 	}
 	config = (struct rl_config) {
 		.interval_ns = interval_ns,
@@ -268,6 +352,19 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "Could not set map flags: %s\n", strerror(-err));
 		goto out;
 	}
+	auth_map = bpf_object__find_map_by_name(object, "rl_auth");
+	if (!auth_map) {
+		fprintf(stderr, "BPF object has no rl_auth map\n");
+		err = -ENOENT;
+		goto out;
+	}
+	if (options.validate_senders) {
+		err = bpf_map__set_max_entries(auth_map, options.entries);
+		if (err) {
+			fprintf(stderr, "Could not set admission-cache size: %s\n", strerror(-err));
+			goto out;
+		}
+	}
 
 	err = bpf_object__load(object);
 	if (err) {
@@ -293,6 +390,26 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "Could not configure limiter: %s\n", strerror(errno));
 		goto out;
 	}
+	auth_config_fd = bpf_object__find_map_fd_by_name(object, "rl_auth_cfg");
+	if (auth_config_fd < 0) {
+		err = auth_config_fd;
+		fprintf(stderr, "Could not find auth config map: %s\n", strerror(-err));
+		goto out;
+	}
+	err = bpf_map_update_elem(auth_config_fd, &zero, &auth_config, BPF_ANY);
+	if (err) {
+		err = -errno;
+		fprintf(stderr, "Could not configure sender validation: %s\n", strerror(errno));
+		goto out;
+	}
+	if (options.validate_senders) {
+		err = bpf_map__pin(auth_map, options.validation_pin);
+		if (err) {
+			fprintf(stderr, "Could not pin admission map: %s\n", strerror(-err));
+			goto out;
+		}
+		auth_pinned = 1;
+	}
 
 	program = bpf_object__find_program_by_name(object, "xdp_ratelimit");
 	if (!program) {
@@ -316,6 +433,9 @@ int main(int argc, char **argv) {
 	       options.entries,
 	       options.key_mode == KEY_SADDR ? "source" : "flow");
 	printf("Map mode: %s\n", options.map_mode->name);
+	if (options.validate_senders)
+		printf("Sender validation: %u control packets/s, burst %u; pin=%s\n",
+		       options.validation_pps, options.validation_burst, options.validation_pin);
 	int possible_cpus = libbpf_num_possible_cpus();
 	printf("State capacity: requested=%u actual=%u keys; possible_cpus=%d\n",
 	       options.entries, state_info.max_entries, possible_cpus);
@@ -332,6 +452,9 @@ int main(int argc, char **argv) {
 	err = 0;
 
 out:
+	if (err && auth_pinned && unlink(options.validation_pin))
+		fprintf(stderr, "Could not remove admission pin %s: %s\n",
+			options.validation_pin, strerror(errno));
 	bpf_object__close(object);
 	return err ? EXIT_FAILURE : EXIT_SUCCESS;
 }

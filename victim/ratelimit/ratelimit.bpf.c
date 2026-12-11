@@ -3,6 +3,7 @@
 #include <linux/if_ether.h>
 #include <linux/in.h>
 #include <linux/ip.h>
+#include <linux/udp.h>
 #include <bpf/bpf_endian.h>
 #include <bpf/bpf_helpers.h>
 
@@ -20,6 +21,36 @@ struct {
 	__type(key, struct rl_key);
 	__type(value, struct rl_entry);
 } rl_state SEC(".maps");
+
+// A short-lived permission to create a global rl_state key, never an allowance.
+// Eviction here only requires the sender to repeat validation.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 1024);
+	__type(key, __be32);
+	__type(value, __u64);
+} rl_auth SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct rl_auth_config);
+} rl_auth_cfg SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} rl_auth_gate SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct rl_auth_stats);
+} rl_auth_stats SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
@@ -128,6 +159,58 @@ static __always_inline int parse_key(struct xdp_md *ctx, __u32 key_mode, struct 
 	}
 
 	return PARSE_OK;
+}
+
+static __always_inline int is_auth_packet(struct xdp_md *ctx,
+					const struct rl_auth_config *auth) {
+	void *data = (void *)(long)ctx->data;
+	void *data_end = (void *)(long)ctx->data_end;
+	struct ethhdr *eth = data;
+	struct iphdr *ip;
+	struct udphdr *udp;
+	__u8 *magic;
+	__u32 ihl_len;
+
+	if ((void *)(eth + 1) > data_end || eth->h_proto != bpf_htons(ETH_P_IP))
+		return 0;
+	ip = (void *)(eth + 1);
+	if ((void *)(ip + 1) > data_end || ip->version != 4 || ip->ihl < 5 ||
+	    ip->protocol != IPPROTO_UDP || ip->daddr != auth->daddr ||
+	    (bpf_ntohs(ip->frag_off) & 0x3fff))
+		return 0;
+	ihl_len = (__u32)ip->ihl * 4;
+	udp = (void *)ip + ihl_len;
+	if ((void *)(udp + 1) > data_end || udp->dest != auth->port ||
+	    bpf_ntohs(udp->len) != sizeof(*udp) + RL_AUTH_PACKET_LEN ||
+	    bpf_ntohs(ip->tot_len) != ihl_len + sizeof(*udp) + RL_AUTH_PACKET_LEN)
+		return 0;
+	magic = (void *)(udp + 1);
+	if ((void *)magic + RL_AUTH_PACKET_LEN > data_end)
+		return 0;
+	return magic[0] == 'R' && magic[1] == 'V' &&
+	       magic[3] == '1' && (magic[2] == 'Q' || magic[2] == 'R');
+}
+
+static __always_inline int allow_auth_packet(const struct rl_auth_config *auth,
+					      __u64 now) {
+	const __u32 zero = 0;
+	__u64 *tat = bpf_map_lookup_elem(&rl_auth_gate, &zero);
+
+	if (!tat || auth->interval_ns == 0)
+		return 0;
+#pragma unroll
+	for (int attempt = 0; attempt < GCRA_CAS_RETRIES; attempt++) {
+		__u64 prior = *tat;
+		__u64 allow_at = prior > auth->tolerance_ns ?
+				prior - auth->tolerance_ns : 0;
+		__u64 next = (prior > now ? prior : now) + auth->interval_ns;
+
+		if (now < allow_at)
+			return 0;
+		if (__sync_val_compare_and_swap(tat, prior, next) == prior)
+			return 1;
+	}
+	return 0;
 }
 
 static __always_inline int initialize_entry(const struct rl_key *key,
@@ -263,6 +346,8 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	__u32 queue_id = ctx->rx_queue_index;
 	struct rl_stats *global = bpf_map_lookup_elem(&rl_stats, &zero);
 	struct rl_stats *queue = NULL;
+	struct rl_auth_config *auth = bpf_map_lookup_elem(&rl_auth_cfg, &zero);
+	struct rl_auth_stats *auth_stats = NULL;
 	struct rl_config *config;
 	struct rl_entry *entry;
 	struct rl_target_stats *target;
@@ -272,14 +357,29 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	int inserted = 0;
 	int result;
 
+	if (!auth)
+		return XDP_DROP;
 	if (queue_id < MAX_QUEUES)
 		queue = bpf_map_lookup_elem(&rl_queue_stats, &queue_id);
+	if (auth && auth->enabled) {
+		auth_stats = bpf_map_lookup_elem(&rl_auth_stats, &zero);
+		if (is_auth_packet(ctx, auth)) {
+			int allowed = allow_auth_packet(auth, bpf_ktime_get_ns());
+			if (auth_stats) {
+				if (allowed)
+					auth_stats->control_passed++;
+				else
+					auth_stats->control_dropped++;
+			}
+			return allowed ? XDP_PASS : XDP_DROP;
+		}
+	}
 	stats_rx(global, queue);
 
 	config = bpf_map_lookup_elem(&rl_config, &zero);
 	if (!config || config->interval_ns == 0 || config->key_mode > KEY_FLOW) {
 		STATS_INC(global, queue, bypassed);
-		return XDP_PASS;
+		return auth->enabled ? XDP_DROP : XDP_PASS;
 	}
 
 	if (parse_key(ctx, config->key_mode, &key) != PARSE_OK) {
@@ -290,10 +390,26 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	target = target_stats(config, &key);
 	now = bpf_ktime_get_ns();
 	entry = bpf_map_lookup_elem(&rl_state, &key);
+	if (!entry && auth && auth->enabled) {
+		__u64 *expires = bpf_map_lookup_elem(&rl_auth, &key.saddr);
+		if (!expires || *expires <= now) {
+			if (auth_stats)
+				auth_stats->new_key_rejected++;
+			record_target_event(target, now, 0, 0, queue_id,
+					    RL_AUDIT_AUTH_DROP, 0);
+			record_target_result(target, LIMIT_RATE_DROP);
+			STATS_INC(global, queue, dropped);
+			return XDP_DROP;
+		}
+	}
 	if (!entry || entry->created_ns == 0) {
 		result = initialize_entry(&key, &entry, now, config->interval_ns,
 					  global, queue, &inserted);
 		if (result >= 0) {
+			if (inserted && auth && auth->enabled) {
+				if (bpf_map_delete_elem(&rl_auth, &key.saddr) == 0 && auth_stats)
+					auth_stats->permission_consumed++;
+			}
 			record_target_event(target, now, 0, now, queue_id,
 					    RL_AUDIT_INITIALIZE, inserted);
 			record_target_initialization(target, now, queue_id, inserted);

@@ -19,6 +19,9 @@ FIELDS = ("first_created_ns", "latest_created_ns", "initializations", "map_inser
           "passed", "dropped", "first_cpu", "latest_cpu", "first_queue", "latest_queue",
           "event_count", "event_overflow")
 EVENT_FIELDS = ("observed_ns", "prior_tat_ns", "created_ns", "cpu", "queue", "action", "inserted")
+AUTH_CONFIG_FIELDS = ("interval_ns", "tolerance_ns", "daddr", "port", "enabled")
+AUTH_STATS_FIELDS = ("control_passed", "control_dropped", "new_key_rejected",
+                     "permission_consumed")
 MAP_MODES = ("shared-global", "shared-local", "percpu-global", "percpu-local",
              "hash-shared", "hash-percpu")
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
@@ -66,16 +69,22 @@ def capture(program_id):
         info = one(bpf("map", "show", "id", map_id))
         name = info["name"]
         if name in ("rl_config", "rl_target_stats", "rl_events", "rl_state", "rl_stats",
-                    "rl_queue_stats"):
+                    "rl_queue_stats", "rl_auth", "rl_auth_cfg", "rl_auth_stats"):
             if name in maps:
                 raise ValueError(f"duplicate map {name}")
             maps[name] = {"info": info}
     for name in ("rl_config", "rl_target_stats", "rl_events", "rl_stats", "rl_queue_stats"):
         maps[name]["entries"] = bpf("map", "dump", "id", maps[name]["info"]["id"])
+    for name in ("rl_auth_cfg", "rl_auth_stats"):
+        if name in maps:
+            maps[name]["entries"] = bpf("map", "dump", "id", maps[name]["info"]["id"])
     # All trial traffic must have stopped before capture.
     for name in ("rl_config", "rl_target_stats", "rl_stats", "rl_queue_stats"):
         if bpf("map", "dump", "id", maps[name]["info"]["id"]) != maps[name]["entries"]:
             raise ValueError("configuration or traffic counters changed during capture")
+    for name in ("rl_auth_cfg", "rl_auth_stats"):
+        if name in maps and bpf("map", "dump", "id", maps[name]["info"]["id"]) != maps[name]["entries"]:
+            raise ValueError("sender-validation configuration or counters changed during capture")
     return {"schema_version": 2, "program": program, "maps": maps}
 
 
@@ -114,6 +123,31 @@ def packet_counts(entries):
             fields = counters(value["value"])
             counts[slot, number(value["cpu"])] = fields["passed"] + fields["dropped"]
     return counts
+
+
+def admission_evidence(maps):
+    config = maps.get("rl_auth_cfg")
+    if config is None:
+        return None
+    entry = one(config["entries"])
+    if number(entry["key"]) != 0:
+        raise ValueError("unexpected rl_auth_cfg key")
+    value = entry["value"]
+    enabled = (number(value["enabled"]) if isinstance(value, dict) else
+               decode(value, AUTH_CONFIG_FIELDS, "=QQIHH")["enabled"])
+    if enabled not in (0, 1):
+        raise ValueError("invalid sender-validation setting")
+    if enabled == 0:
+        return None
+
+    entry = one(maps["rl_auth_stats"]["entries"])
+    if number(entry["key"]) != 0:
+        raise ValueError("unexpected rl_auth_stats key")
+    totals = dict.fromkeys(AUTH_STATS_FIELDS, 0)
+    for cpu in entry["values"]:
+        for field, value in decode(cpu["value"], AUTH_STATS_FIELDS, "=QQQQ").items():
+            totals[field] += value
+    return totals
 
 
 def evaluate(summary, evidence, expect="either"):
@@ -155,6 +189,7 @@ def evaluate(summary, evidence, expect="either"):
     expected_packets = warmup_count + summary["chaff_sent"] + retry_count
     global_counts = packet_counts(evidence["maps"]["rl_stats"]["entries"])
     queue_counts = packet_counts(evidence["maps"]["rl_queue_stats"]["entries"])
+    admission = admission_evidence(evidence["maps"])
     diagnostics = {
         "expected_target_packets": warmup_count + retry_count,
         "observed_target_packets": len(events),
@@ -172,6 +207,18 @@ def evaluate(summary, evidence, expect="either"):
                                          if c == cpu)
                 for (slot, cpu), count in global_counts.items()),
             "victim global and queue counters disagree by CPU")
+    if admission is not None:
+        state_inserts = sum(counters(cpu["value"])["map_inserts"]
+                            for entry in evidence["maps"]["rl_stats"]["entries"]
+                            for cpu in entry["values"])
+        diagnostics["admission_stats"] = admission
+        diagnostics["state_map_insertions"] = state_inserts
+        require(admission["new_key_rejected"] == summary["chaff_sent"],
+                "validation did not reject every chaff packet")
+        require(admission["permission_consumed"] == 1,
+                "validation did not consume exactly one target permit")
+        require(state_inserts == 1,
+                "validation allowed unexpected limiter state insertions")
     if failures:
         return {"valid": False, "outcome": "invalid", "failures": failures,
                 **diagnostics}
@@ -229,7 +276,7 @@ def evaluate(summary, evidence, expect="either"):
             stats["map_insertions"] == sum(e["inserted"] for e in inits),
             "aggregate initialization audit disagrees with packet evidence")
     require(stats["passed"] == sum(e["action"] in (0, 3) for e in events) and
-            stats["dropped"] == sum(e["action"] in (1, 2, 4) for e in events),
+            stats["dropped"] == sum(e["action"] in (1, 2, 4, 5) for e in events),
             "aggregate decisions disagree with packet evidence")
     require(stats["first_created_ns"] == first["created_ns"] and
             stats["latest_created_ns"] == inits[-1]["created_ns"] and
