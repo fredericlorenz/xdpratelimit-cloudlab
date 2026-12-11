@@ -183,6 +183,11 @@ class CommandTests(unittest.TestCase):
                                   {**sample, "enabled": True, "busy": 3,
                                    "passed": 197, "dropped": 3}]}
         self.assertTrue(run_trial.verify_contention_benchmark(transcript, settings)["valid"])
+        with_ordinary_drop = {**transcript, "samples": [
+            {**transcript["samples"][0], "passed": 196, "dropped": 4},
+            transcript["samples"][1]]}
+        self.assertEqual(run_trial.verify_contention_benchmark(
+            with_ordinary_drop, settings)["other_drops"], [4, 0])
         self.assertFalse(run_trial.verify_contention_benchmark(
             {**transcript, "samples": [transcript["samples"][0],
                                        {**transcript["samples"][1], "rx": 199}]},

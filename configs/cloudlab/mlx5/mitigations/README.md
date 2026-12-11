@@ -50,5 +50,7 @@ different CPUs against one program and shared maps, alternating sketch off/on.
 It records guard-busy and state-contention drops. Wall time includes syscall
 overhead; it is not NIC throughput. At the fixed seed and width, the eight
 separate sources occupy different first-row guard columns.
+The verifier reports other drops separately; concurrent use of one source can
+also exhaust its ordinary rate allowance.
 Report `protected` separately from `retained`: retention may simply mean chaff
 failed to evict the target, especially with sender validation enabled.

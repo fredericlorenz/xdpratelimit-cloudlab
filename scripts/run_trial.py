@@ -271,14 +271,18 @@ def verify_contention_benchmark(transcript, settings):
             if (sample["rx"] != benchmark["threads"] * benchmark["repeat"] or
                     sample["wall_ns"] == 0 or
                     sample["passed"] + sample["dropped"] != sample["rx"] or
-                    sample["dropped"] != sample["busy"] + sample["contention"] or
+                    sample["dropped"] < (sample["busy"] + sample["contention"] +
+                                         sample["rate"] + sample["fail"]) or
                     sample["fail"] or sample["rate"] or
                     (sample.get("enabled") is False and sample["busy"] != 0)):
                 failures.append("benchmark sample has inconsistent packet accounting")
                 break
+    other_drops = ([sample["dropped"] - sample["busy"] - sample["contention"] -
+                    sample["rate"] - sample["fail"] for sample in samples]
+                   if not failures else [])
     return {"valid": not failures,
             "outcome": "measured" if not failures else "invalid",
-            "failures": failures}
+            "failures": failures, "other_drops": other_drops}
 
 
 def run_sketch_benchmark(controller, settings, work_dir):
