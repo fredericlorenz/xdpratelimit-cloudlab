@@ -238,22 +238,78 @@ def verify_sketch_benchmark(transcript, settings):
             if not failures else []}
 
 
+def verify_contention_benchmark(transcript, settings):
+    if not isinstance(transcript, dict):
+        return {"valid": False, "outcome": "invalid",
+                "failures": ["benchmark output must be a JSON object"]}
+    benchmark, limiter = settings["benchmark"], settings["limiter"]
+    expected = {
+        "method": "BPF_PROG_TEST_RUN", "path": "concurrent-existing-source",
+        "feature": "penalty-sketch", "threads": benchmark["threads"],
+        "repeat": benchmark["repeat"], "rounds": benchmark["rounds"],
+        "sketch_rows": limiter["sketch_rows"],
+        "sketch_columns": limiter["sketch_columns"],
+        "source_mode": benchmark["source_mode"],
+    }
+    failures = [f"benchmark {key} differs from configuration"
+                for key, value in expected.items() if transcript.get(key) != value]
+    samples = transcript.get("samples")
+    if not isinstance(samples, list) or len(samples) != 2 * benchmark["rounds"]:
+        failures.append("benchmark samples are incomplete")
+    else:
+        for pair in (samples[i:i + 2] for i in range(0, len(samples), 2)):
+            if {sample.get("enabled") for sample in pair if isinstance(sample, dict)} != {False, True}:
+                failures.append("benchmark pair lacks off/on samples")
+                break
+        for sample in samples:
+            if not isinstance(sample, dict) or any(
+                type(sample.get(key)) is not int or sample[key] < 0
+                for key in ("rx", "passed", "dropped", "busy", "contention",
+                            "rate", "fail", "wall_ns")):
+                failures.append("benchmark sample has invalid counters")
+                break
+            if (sample["rx"] != benchmark["threads"] * benchmark["repeat"] or
+                    sample["wall_ns"] == 0 or
+                    sample["passed"] + sample["dropped"] != sample["rx"] or
+                    sample["dropped"] != sample["busy"] + sample["contention"] or
+                    sample["fail"] or sample["rate"] or
+                    (sample.get("enabled") is False and sample["busy"] != 0)):
+                failures.append("benchmark sample has inconsistent packet accounting")
+                break
+    return {"valid": not failures,
+            "outcome": "measured" if not failures else "invalid",
+            "failures": failures}
+
+
 def run_sketch_benchmark(controller, settings, work_dir):
     repo = controller.settings["remote_repository"]
+    benchmark = settings["benchmark"]
+    target = ("contention-benchmark" if benchmark["kind"] == "sketch-contention"
+              else "benchmark")
     controller.remote_command(
-        "victim", ["make", "-C", f"{repo}/victim/ratelimit", "benchmark"],
+        "victim", ["make", "-C", f"{repo}/victim/ratelimit", target],
         "build penalty-sketch benchmark")
-    result = controller.remote_command(
-        "victim", ["sudo", "taskset", "-c", "0",
+    if benchmark["kind"] == "sketch-contention":
+        command = ["sudo", f"{repo}/victim/ratelimit/ratelimit_contention_bench",
+                   f"{repo}/victim/ratelimit/ratelimit.bpf.o",
+                   benchmark["threads"], benchmark["repeat"], benchmark["rounds"],
+                   settings["limiter"]["sketch_rows"],
+                   settings["limiter"]["sketch_columns"], benchmark["source_mode"]]
+    else:
+        command = ["sudo", "taskset", "-c", "0",
                    f"{repo}/victim/ratelimit/ratelimit_bench",
                    f"{repo}/victim/ratelimit/ratelimit.bpf.o",
-                   settings["benchmark"]["repeat"], settings["benchmark"]["rounds"],
+                   benchmark["repeat"], benchmark["rounds"],
                    settings["limiter"]["sketch_rows"],
-                   settings["limiter"]["sketch_columns"]],
-        "measure penalty-sketch hot path")
+                   settings["limiter"]["sketch_columns"]]
+    label = ("measure penalty-sketch contention" if benchmark["kind"] == "sketch-contention"
+             else "measure penalty-sketch hot path")
+    result = controller.remote_command("victim", command, label)
     transcript = json.loads(result.stdout)
     write_json(work_dir / "benchmark.json", transcript)
-    report = verify_sketch_benchmark(transcript, settings)
+    report = (verify_contention_benchmark(transcript, settings)
+              if benchmark["kind"] == "sketch-contention" else
+              verify_sketch_benchmark(transcript, settings))
     write_json(work_dir / "verification.json", report)
     return report
 

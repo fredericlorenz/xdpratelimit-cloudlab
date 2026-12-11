@@ -165,6 +165,29 @@ class CommandTests(unittest.TestCase):
         self.assertFalse(run_trial.verify_sketch_benchmark(
             {**transcript, "on_ns": [42]}, settings)["valid"])
 
+    def test_contention_benchmark_requires_complete_packet_accounting(self):
+        settings = defaults()
+        settings["limiter"].update(sketch_rows=3, sketch_columns=4096)
+        settings["benchmark"] = {"kind": "sketch-contention", "threads": 2,
+                                 "repeat": 100, "rounds": 1,
+                                 "source_mode": "shared"}
+        sample = {"rx": 200, "passed": 200, "dropped": 0,
+                  "busy": 0, "contention": 0,
+                  "rate": 0, "fail": 0, "wall_ns": 1000}
+        transcript = {"method": "BPF_PROG_TEST_RUN",
+                      "path": "concurrent-existing-source",
+                      "feature": "penalty-sketch", "threads": 2,
+                      "repeat": 100, "rounds": 1, "sketch_rows": 3,
+                      "sketch_columns": 4096, "source_mode": "shared",
+                      "samples": [{**sample, "enabled": False},
+                                  {**sample, "enabled": True, "busy": 3,
+                                   "passed": 197, "dropped": 3}]}
+        self.assertTrue(run_trial.verify_contention_benchmark(transcript, settings)["valid"])
+        self.assertFalse(run_trial.verify_contention_benchmark(
+            {**transcript, "samples": [transcript["samples"][0],
+                                       {**transcript["samples"][1], "rx": 199}]},
+            settings)["valid"])
+
     def test_sketch_benchmark_uses_victim_and_archives_raw_output(self):
         settings = defaults()
         settings["limiter"].update(sketch_rows=3, sketch_columns=4096)

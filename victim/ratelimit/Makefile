@@ -8,11 +8,13 @@ USER_CFLAGS := -O2 -g -Wall -Wextra
 LIBBPF_CFLAGS := $(shell $(PKG_CONFIG) --cflags libbpf)
 LIBBPF_LIBS := $(shell $(PKG_CONFIG) --libs libbpf)
 
-.PHONY: all benchmark check clean
+.PHONY: all benchmark contention-benchmark check clean
 
 all: ratelimit.bpf.o ratelimit
 
 benchmark: ratelimit.bpf.o ratelimit_bench
+
+contention-benchmark: ratelimit.bpf.o ratelimit_contention_bench
 
 check: ratelimit.bpf.o ratelimit_sketch_test
 	./ratelimit_sketch_test ./ratelimit.bpf.o
@@ -26,8 +28,11 @@ ratelimit: ratelimit.c ratelimit.h
 ratelimit_bench: ratelimit_bench.c ratelimit.h
 	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
 
+ratelimit_contention_bench: ratelimit_contention_bench.c ratelimit.h
+	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS) -pthread
+
 ratelimit_sketch_test: ratelimit_sketch_test.c ratelimit.h
 	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
 
 clean:
-	rm -f ratelimit.bpf.o ratelimit ratelimit_bench ratelimit_sketch_test
+	rm -f ratelimit.bpf.o ratelimit ratelimit_bench ratelimit_contention_bench ratelimit_sketch_test

@@ -72,7 +72,7 @@ ALLOWED_SECTIONS = {
         "mode", "sources", "packets", "samples", "pace_ms", "pace_us",
         "expect_budget_drops", "repeat", "rounds",
     },
-    "benchmark": {"kind", "repeat", "rounds"},
+    "benchmark": {"kind", "repeat", "rounds", "threads", "source_mode"},
 }
 OPTIONAL_SECTIONS = {"validation", "benchmark"}
 OPTIONAL_FIELDS = {
@@ -85,6 +85,7 @@ OPTIONAL_FIELDS = {
         "packets", "samples", "pace_ms", "pace_us", "expect_budget_drops",
         "repeat", "rounds",
     },
+    "benchmark": {"threads", "source_mode"},
 }
 
 
@@ -408,15 +409,21 @@ def validate_trial(trial):
 
     benchmark = trial.get("benchmark")
     if benchmark is not None:
-        if benchmark["kind"] != "sketch-hot-path":
-            fail("benchmark.kind must be sketch-hot-path")
+        if benchmark["kind"] not in ("sketch-hot-path", "sketch-contention"):
+            fail("benchmark.kind must be sketch-hot-path or sketch-contention")
         require_int(benchmark["repeat"], "benchmark.repeat", 1, 0x7fffffff)
         require_int(benchmark["rounds"], "benchmark.rounds", 1, 100)
         if validation is not None or not limiter["sketch_rows"] or limiter[
                 "validate_senders"] or traffic["echo_endpoint"]:
             fail("sketch hot-path benchmark requires the sketch alone")
         if limiter["sketch_seed"] != 1:
-            fail("sketch hot-path benchmark uses fixed limiter.sketch_seed=1")
+            fail("sketch benchmarks use fixed limiter.sketch_seed=1")
+        if benchmark["kind"] == "sketch-contention":
+            require_int(benchmark.get("threads"), "benchmark.threads", 1, 32)
+            if benchmark.get("source_mode") not in ("shared", "separate"):
+                fail("benchmark.source_mode must be shared or separate")
+        elif "threads" in benchmark or "source_mode" in benchmark:
+            fail("threads and source_mode require sketch-contention")
 
     if limiter["key"] != "source" or traffic["key"] != "source":
         fail("verified attack trials currently require source keys")

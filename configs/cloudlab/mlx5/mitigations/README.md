@@ -38,11 +38,17 @@ config path. Every attack trial uses a fresh map and records its sketch seed.
 | `penalty-sketch-layout.yaml` | Which row layout works best at 4096 timestamp cells? | 1, 2 or 4 rows, 20 runs each |
 | `penalty-sketch-validation.yaml` | Does the sketch change outcomes after validation rejects chaff? | Validation alone/with sketch, 20 runs each |
 | `penalty-sketch-hot-path.yaml` | How does existing-source cost grow with depth? | 1–4 rows, 5 runs of 20 paired rounds each |
+| `penalty-sketch-contention.yaml` | How often does the guard reject concurrent packets? | 1, 2, 4 or 8 CPU threads; one shared source or separate sources; 5 runs each |
 
 For fresh-source trials, burst 1 and one packet per synthetic identity make
 `sketch_chaff_rate_drops` a collision-drop count; inspect `sketch_busy_drop`
 separately. The layout trial holds timestamp-cell count fixed, while guard memory
 varies. Hot-path results use `BPF_PROG_TEST_RUN` on CPU 0 with a fixed seed; they
 do not measure NIC throughput or real benign-user fairness.
+The contention study makes individual concurrent `BPF_PROG_TEST_RUN` calls on
+different CPUs against one program and shared maps, alternating sketch off/on.
+It records guard-busy and state-contention drops. Wall time includes syscall
+overhead; it is not NIC throughput. At the fixed seed and width, the eight
+separate sources occupy different first-row guard columns.
 Report `protected` separately from `retained`: retention may simply mean chaff
 failed to evict the target, especially with sender validation enabled.
