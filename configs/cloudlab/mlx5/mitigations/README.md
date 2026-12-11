@@ -1,10 +1,11 @@
 # Sender-validation experiments
 
 Run the existing matched eviction comparison with `scripts/run_trial.py` and
-`sender-validation.yaml`. It performs five fresh-map runs per condition. With validation off,
-the 256 steered chaff identities should reset the target. With validation on, the target should
-remain blocked. The verifier requires all 512 chaff packets to be rejected before allocation,
-exactly one consumed permit and state insertion, and complete target and queue evidence.
+`sender-validation.yaml`. It performs five fresh-map runs per condition and records either
+verified outcome, so resets and retained state both remain in the denominator. The expected
+pattern is more resets with validation off than on. The verifier requires all 512 chaff packets
+to be rejected before allocation with validation on, exactly one consumed permit and state
+insertion, and complete target and queue evidence.
 
 The focused isolated-link configs use the same controller. For example:
 
@@ -29,7 +30,7 @@ experiments.
 | Cookie replay | Same-address replay before expiry is acknowledged. Different-address and expired replays are not. Two independent admissions remain required; 7 control passes, 0 drops, 2 consumed permits, 2 insertions and 2 ordinary packets. |
 | Paced budget control | Eight requests below the configured rate; 8 control passes, 0 drops and no permits, state insertions or ordinary packets. |
 | Bounded budget burst | Sixteen requests complete within one one-second interval; the four-packet burst passes exactly 4 and drops 12, without allocating state. |
-| Handshake latency | Thirty successful two-flight handshakes and paired application replies; 60 control passes, 0 drops, 1 consumed permit, 1 insertion and 30 ordinary packets. The archive reports handshake and application RTT summaries. |
+| Protocol exchange latency | Thirty successful two-flight handshakes and paired application replies; 60 control passes, 0 drops, 1 consumed permit, 1 insertion and 30 ordinary packets. The archive separates the first admission from 29 exchanges after that source already has limiter state. |
 | Established-source hot path | Twenty complete paired kernel-duration samples with validation off/on, each repeating 100,000 packets. |
 
 The handshake measurement supports client-observed latency for this validation exchange on the

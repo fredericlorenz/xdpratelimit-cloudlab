@@ -151,9 +151,13 @@ class VerifierTests(unittest.TestCase):
             "reply_capable_admissions": [{"source": "10.77.0.2"}],
             "cookie_replays": [],
         }
-        self.assertTrue(verify(scenario, transcript, evidence({
+        report = verify(scenario, transcript, evidence({
             "control_passed": 4, "permission_consumed": 1,
-        }, 2, insertions=1))["valid"])
+        }, 2, insertions=1))
+        self.assertTrue(report["valid"])
+        self.assertEqual(200, report["metrics"]["first_admission_protocol_exchange_ns"])
+        self.assertEqual(300, report["metrics"][
+            "established_source_protocol_exchange_ns"]["median"])
         transcript["samples"].pop()
         self.assertFalse(verify(scenario, transcript, evidence({
             "control_passed": 4, "permission_consumed": 1,

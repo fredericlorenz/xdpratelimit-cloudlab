@@ -166,13 +166,16 @@ def verify(scenario, transcript, evidence):
                 "established-source evidence is incomplete", failures)
         if samples:
             totals = [sample["total_ns"] for sample in samples]
-            metrics["handshake_latency_ns"] = {
-                "count": len(totals),
-                "median": statistics.median(totals),
-                "p95": percentile(totals, 0.95),
-                "minimum": min(totals),
-                "maximum": max(totals),
-            }
+            metrics["first_admission_protocol_exchange_ns"] = totals[0]
+            if len(totals) > 1:
+                repeats = totals[1:]
+                metrics["established_source_protocol_exchange_ns"] = {
+                    "count": len(repeats),
+                    "median": statistics.median(repeats),
+                    "p95": percentile(repeats, 0.95),
+                    "minimum": min(repeats),
+                    "maximum": max(repeats),
+                }
             metrics["application_latency_ns"] = {
                 "median": statistics.median(
                     sample["application_rtt_ns"] for sample in samples),

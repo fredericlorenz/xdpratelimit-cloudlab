@@ -35,9 +35,14 @@ case $action in
         trap - ERR
         ;;
     remove)
+        failed=0
         for address in "${aliases[@]}"; do
-            sudo ip address del "$address/24" dev "$iface" 2>/dev/null || true
+            if ! sudo ip address del "$address/24" dev "$iface"; then
+                echo "could not remove sender address $address" >&2
+                failed=1
+            fi
         done
+        exit "$failed"
         ;;
     *)
         echo "usage: $0 add|remove PRIMARY [ALIAS ...]" >&2

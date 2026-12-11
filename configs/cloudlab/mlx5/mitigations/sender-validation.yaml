@@ -63,7 +63,7 @@ defaults:
     chaff: steered
     dry_run_first: true
   verification:
-    expect: reset
+    expect: either
     drain_seconds: 1.0
   cleanup:
     detach: true
@@ -76,5 +76,3 @@ experiments:
     overrides:
       limiter:
         validate_senders: true
-      verification:
-        expect: retained

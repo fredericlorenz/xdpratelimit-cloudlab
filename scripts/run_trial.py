@@ -379,10 +379,13 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
                 except (OSError, TrialError, subprocess.SubprocessError) as error:
                     cleanup_errors.append(f"detach limiter: {error}")
             if aliases_configured:
-                result = configure_sender_aliases(
-                    controller, settings["network"], "remove")
-                if result.returncode:
-                    cleanup_errors.append("remove sender aliases failed")
+                try:
+                    result = configure_sender_aliases(
+                        controller, settings["network"], "remove")
+                    if result.returncode:
+                        cleanup_errors.append("remove sender aliases failed")
+                except (OSError, TrialError, subprocess.SubprocessError) as error:
+                    cleanup_errors.append(f"remove sender aliases: {error}")
             if routes_owned:
                 cleanup_errors.extend(remove_victim_routes(
                     controller, settings["network"]["blackhole_routes"]))

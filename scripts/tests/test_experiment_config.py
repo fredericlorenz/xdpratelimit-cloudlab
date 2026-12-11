@@ -86,7 +86,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual([10] * 10, [
             trial["settings"]["limiter"]["validation_lifetime_seconds"]
             for trial in trials])
-        self.assertEqual(["reset"] * 5 + ["retained"] * 5, [
+        self.assertEqual(["either"] * 10, [
             trial["settings"]["verification"]["expect"] for trial in trials])
 
     def test_sender_validation_controls_have_valid_types_and_cleanup(self):
