@@ -5,7 +5,7 @@ AUTO = "auto"
 
 
 def size_spec(value, pool_size):
-    """Return explicit sizes or ``None`` for an adaptive search."""
+    """Return explicit sizes, or ``None`` for an adaptive search."""
     if value.strip().lower() == AUTO:
         return None
     sizes = sorted({int(part) for part in value.split(",")})

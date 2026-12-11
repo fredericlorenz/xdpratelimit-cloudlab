@@ -14,7 +14,15 @@ fi
 
 iface=$(find_experiment_interface "$address")
 cd "$repo/victim/ratelimit"
-sudo ./ratelimit --interface "$iface" --detach
-if [[ -n $trial_id ]]; then
-    sudo rm -f -- /sys/fs/bpf/rl_auth_"$trial_id"
+status=0
+if ! sudo ./ratelimit --interface "$iface" --detach; then
+    echo "could not detach limiter" >&2
+    status=1
 fi
+if [[ -n $trial_id ]]; then
+    if ! sudo rm -f -- /sys/fs/bpf/rl_auth_"$trial_id"; then
+        echo "could not remove admission pin" >&2
+        status=1
+    fi
+fi
+exit "$status"
