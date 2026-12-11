@@ -22,6 +22,23 @@ struct {
 	__type(value, struct rl_entry);
 } rl_state SEC(".maps");
 
+// Every accepted source advances all its cells. Cells are never evicted.
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1); // Loader sets rows * columns when enabled
+	__type(key, __u32);
+	__type(value, __u64);
+} rl_shadow SEC(".maps");
+
+// A miss may proceed only if no other packet in its first-row partition
+// has been processing since before the rl_state lookup.
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1); // Loader sets columns when enabled
+	__type(key, __u32);
+	__type(value, __u32);
+} rl_shadow_guard SEC(".maps");
+
 // A short-lived permission to create a global rl_state key, never an allowance.
 // Eviction here only requires the sender to repeat validation.
 struct {
@@ -101,6 +118,8 @@ enum limit_result {
 	LIMIT_PASS = 0,
 	LIMIT_RATE_DROP,
 	LIMIT_CONTENTION_DROP,
+	LIMIT_SHADOW_FAIL,
+	LIMIT_SHADOW_RATE_DROP,
 };
 
 static __always_inline void stats_rx(struct rl_stats *global, struct rl_stats *queue) {
@@ -215,12 +234,12 @@ static __always_inline int allow_auth_packet(const struct rl_auth_config *auth,
 
 static __always_inline int initialize_entry(const struct rl_key *key,
 					    struct rl_entry **entry_out,
-					    __u64 now, __u64 interval_ns,
+					    __u64 now, __u64 initial_tat,
 					    struct rl_stats *global,
 					    struct rl_stats *queue,
 					    int *inserted_out) {
 	struct rl_entry initial = {
-		.tat = now + interval_ns,
+		.tat = initial_tat,
 		.created_ns = now,
 		.passed = 1,
 	};
@@ -292,13 +311,77 @@ static __always_inline void record_target_result(struct rl_target_stats *target,
 		__sync_fetch_and_add(&target->dropped, 1);
 }
 
+static __always_inline __u32 shadow_column(const struct rl_config *config,
+						   const struct rl_key *key, __u32 row) {
+	__u32 hash = (__u32)key->saddr ^ (__u32)config->shadow_seed ^
+		     (__u32)(config->shadow_seed >> 32) ^ (row * 0x9e3779b9U);
+
+	// An inexpensive, seeded 32-bit mixer. The per-row salt prevents a
+	// collision in one row from automatically repeating in every row.
+	hash ^= hash >> 16;
+	hash *= 0x7feb352dU;
+	hash ^= hash >> 15;
+	hash *= 0x846ca68bU;
+	hash ^= hash >> 16;
+	return hash & (config->shadow_columns - 1);
+}
+
+static __always_inline int shadow_estimate(const struct rl_config *config,
+						  const struct rl_key *key, __u64 *tat_out) {
+	__u64 estimate = ~0ULL;
+
+#pragma unroll
+	for (__u32 row = 0; row < RL_SHADOW_MAX_ROWS; row++) {
+		if (row >= config->shadow_rows)
+			break;
+		__u32 index = row * config->shadow_columns + shadow_column(config, key, row);
+		__u64 *cell = bpf_map_lookup_elem(&rl_shadow, &index);
+		__u64 value;
+		if (!cell)
+			return 0;
+		value = *cell;
+		if (value < estimate)
+			estimate = value;
+	}
+	*tat_out = estimate;
+	return 1;
+}
+
+static __always_inline int shadow_reserve(const struct rl_config *config,
+						 const struct rl_key *key, __u64 tat) {
+#pragma unroll
+	for (__u32 row = 0; row < RL_SHADOW_MAX_ROWS; row++) {
+		if (row >= config->shadow_rows)
+			break;
+		__u32 index = row * config->shadow_columns + shadow_column(config, key, row);
+		__u64 *cell = bpf_map_lookup_elem(&rl_shadow, &index);
+		int done = 0;
+		if (!cell)
+			return 0;
+#pragma unroll
+		for (int attempt = 0; attempt < GCRA_CAS_RETRIES; attempt++) {
+			__u64 old = *cell;
+			if (old >= tat || __sync_val_compare_and_swap(cell, old, tat) == old) {
+				done = 1;
+				break;
+			}
+		}
+		if (!done)
+			return 0;
+	}
+	return 1;
+}
+
 static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
+						   const struct rl_key *key,
 						   const struct rl_config *config,
 						   __u64 now, __u64 *prior_tat) {
 #pragma unroll
 	for (int attempt = 0; attempt < GCRA_CAS_RETRIES; attempt++) {
 		__u64 tat = entry->tat;
+		__u64 effective_tat = tat;
 		__u64 allow_at = tat > config->tolerance_ns ? tat - config->tolerance_ns : 0;
+		__u64 shadow_tat;
 		__u64 next_tat;
 		*prior_tat = tat;
 
@@ -307,7 +390,23 @@ static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 			return LIMIT_RATE_DROP;
 		}
 
-		next_tat = (tat > now ? tat : now) + config->interval_ns;
+		if (config->shadow_rows) {
+			if (!shadow_estimate(config, key, &shadow_tat))
+				return LIMIT_SHADOW_FAIL;
+			if (shadow_tat > tat) {
+				*prior_tat = shadow_tat;
+				allow_at = shadow_tat > config->tolerance_ns ?
+					shadow_tat - config->tolerance_ns : 0;
+				if (now < allow_at) {
+					__sync_fetch_and_add(&entry->dropped, 1);
+					return LIMIT_SHADOW_RATE_DROP;
+				}
+				effective_tat = shadow_tat;
+			}
+		}
+		next_tat = (effective_tat > now ? effective_tat : now) + config->interval_ns;
+		if (config->shadow_rows && !shadow_reserve(config, key, next_tat))
+			return LIMIT_SHADOW_FAIL;
 		if (__sync_val_compare_and_swap(&entry->tat, tat, next_tat) == tat) {
 			__sync_fetch_and_add(&entry->passed, 1);
 			return LIMIT_PASS;
@@ -352,9 +451,13 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	struct rl_entry *entry;
 	struct rl_target_stats *target;
 	struct rl_key key = {};
+	__u32 *inflight = NULL;
 	__u64 now;
 	__u64 prior_tat = 0;
+	__u64 initial_tat;
 	int inserted = 0;
+	int exclusive = 1;
+	int verdict = XDP_DROP;
 	int result;
 
 	if (!auth)
@@ -389,7 +492,22 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 
 	target = target_stats(config, &key);
 	now = bpf_ktime_get_ns();
+	if (config->shadow_rows) {
+		__u32 column = shadow_column(config, &key, 0);
+		inflight = bpf_map_lookup_elem(&rl_shadow_guard, &column);
+		if (!inflight) {
+			STATS_INC(global, queue, shadow_fail_drop);
+			record_target_event(target, now, 0, 0, queue_id,
+					    RL_AUDIT_SHADOW_FAIL, 0);
+			record_target_result(target, LIMIT_SHADOW_FAIL);
+			STATS_INC(global, queue, dropped);
+			return XDP_DROP;
+		}
+		exclusive = __sync_fetch_and_add(inflight, 1) == 0;
+	}
 	entry = bpf_map_lookup_elem(&rl_state, &key);
+	if (!entry && config->shadow_rows)
+		STATS_INC(global, queue, shadow_misses);
 	if (!entry && auth && auth->enabled) {
 		__u64 *expires = bpf_map_lookup_elem(&rl_auth, &key.saddr);
 		if (!expires || *expires <= now) {
@@ -399,45 +517,98 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 					    RL_AUDIT_AUTH_DROP, 0);
 			record_target_result(target, LIMIT_RATE_DROP);
 			STATS_INC(global, queue, dropped);
-			return XDP_DROP;
+			goto out;
+		}
+	}
+	initial_tat = now + config->interval_ns;
+	if (!entry && config->shadow_rows) {
+		__u64 allow_at;
+		if (!exclusive) {
+			STATS_INC(global, queue, shadow_busy_drop);
+			record_target_event(target, now, 0, 0, queue_id,
+					    RL_AUDIT_SHADOW_BUSY, 0);
+			record_target_result(target, LIMIT_SHADOW_FAIL);
+			STATS_INC(global, queue, dropped);
+			goto out;
+		}
+		if (!shadow_estimate(config, &key, &prior_tat)) {
+			STATS_INC(global, queue, shadow_fail_drop);
+			record_target_event(target, now, 0, 0, queue_id,
+					    RL_AUDIT_SHADOW_FAIL, 0);
+			record_target_result(target, LIMIT_SHADOW_FAIL);
+			STATS_INC(global, queue, dropped);
+			goto out;
+		}
+		if (prior_tat > now)
+			STATS_INC(global, queue, shadow_inherited);
+		allow_at = prior_tat > config->tolerance_ns ?
+			prior_tat - config->tolerance_ns : 0;
+		if (now < allow_at) {
+			STATS_INC(global, queue, shadow_rate_drop);
+			record_target_event(target, now, prior_tat, 0, queue_id,
+					    RL_AUDIT_SHADOW_DROP, 0);
+			record_target_result(target, LIMIT_RATE_DROP);
+			STATS_INC(global, queue, dropped);
+			goto out;
+		}
+		initial_tat = (prior_tat > now ? prior_tat : now) + config->interval_ns;
+		if (!shadow_reserve(config, &key, initial_tat)) {
+			STATS_INC(global, queue, shadow_fail_drop);
+			record_target_event(target, now, prior_tat, 0, queue_id,
+					    RL_AUDIT_SHADOW_FAIL, 0);
+			record_target_result(target, LIMIT_SHADOW_FAIL);
+			STATS_INC(global, queue, dropped);
+			goto out;
 		}
 	}
 	if (!entry || entry->created_ns == 0) {
-		result = initialize_entry(&key, &entry, now, config->interval_ns,
+		result = initialize_entry(&key, &entry, now, initial_tat,
 					  global, queue, &inserted);
 		if (result >= 0) {
 			if (inserted && auth && auth->enabled) {
 				if (bpf_map_delete_elem(&rl_auth, &key.saddr) == 0 && auth_stats)
 					auth_stats->permission_consumed++;
 			}
-			record_target_event(target, now, 0, now, queue_id,
+			record_target_event(target, now, prior_tat, now, queue_id,
+					    config->shadow_rows ? RL_AUDIT_SHADOW_INITIALIZE :
 					    RL_AUDIT_INITIALIZE, inserted);
 			record_target_initialization(target, now, queue_id, inserted);
 			record_target_result(target, LIMIT_PASS);
 			STATS_INC(global, queue, passed);
-			return result;
+			verdict = result;
+			goto out;
 		}
 		if (!entry) {
 			record_target_event(target, now, 0, 0, queue_id,
 					    RL_AUDIT_INSERT_FAIL, 0);
 			record_target_result(target, LIMIT_RATE_DROP);
 			STATS_INC(global, queue, dropped);
-			return XDP_DROP;
+			goto out;
 		}
 	}
 
-	result = apply_gcra(entry, config, now, &prior_tat);
-	record_target_event(target, now, prior_tat, entry->created_ns, queue_id, result, 0);
+	result = apply_gcra(entry, &key, config, now, &prior_tat);
+	record_target_event(target, now, prior_tat, entry->created_ns, queue_id,
+		result == LIMIT_SHADOW_FAIL ? RL_AUDIT_SHADOW_FAIL :
+		result == LIMIT_SHADOW_RATE_DROP ? RL_AUDIT_SHADOW_DROP : result, 0);
 	if (result == LIMIT_PASS) {
 		record_target_result(target, LIMIT_PASS);
 		STATS_INC(global, queue, passed);
-		return XDP_PASS;
+		verdict = XDP_PASS;
+		goto out;
 	}
 	if (result == LIMIT_CONTENTION_DROP)
 		STATS_INC(global, queue, contention_drop);
+	if (result == LIMIT_SHADOW_FAIL)
+		STATS_INC(global, queue, shadow_fail_drop);
+	if (result == LIMIT_SHADOW_RATE_DROP)
+		STATS_INC(global, queue, shadow_rate_drop);
 	record_target_result(target, result);
 	STATS_INC(global, queue, dropped);
-	return XDP_DROP;
+out:
+	if (inflight)
+		__sync_fetch_and_sub(inflight, 1);
+	return verdict;
 }
 
 char LICENSE[] SEC("license") = "GPL";

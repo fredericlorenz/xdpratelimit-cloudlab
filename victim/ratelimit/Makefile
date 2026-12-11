@@ -8,11 +8,14 @@ USER_CFLAGS := -O2 -g -Wall -Wextra
 LIBBPF_CFLAGS := $(shell $(PKG_CONFIG) --cflags libbpf)
 LIBBPF_LIBS := $(shell $(PKG_CONFIG) --libs libbpf)
 
-.PHONY: all benchmark clean
+.PHONY: all benchmark check clean
 
 all: ratelimit.bpf.o ratelimit
 
 benchmark: ratelimit.bpf.o ratelimit_bench
+
+check: ratelimit.bpf.o ratelimit_shadow_test
+	./ratelimit_shadow_test ./ratelimit.bpf.o
 
 ratelimit.bpf.o: ratelimit.bpf.c ratelimit.h
 	$(CLANG) $(BPF_CPPFLAGS) $(BPF_CFLAGS) -c $< -o $@
@@ -23,5 +26,8 @@ ratelimit: ratelimit.c ratelimit.h
 ratelimit_bench: ratelimit_bench.c ratelimit.h
 	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
 
+ratelimit_shadow_test: ratelimit_shadow_test.c ratelimit.h
+	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
+
 clean:
-	rm -f ratelimit.bpf.o ratelimit ratelimit_bench
+	rm -f ratelimit.bpf.o ratelimit ratelimit_bench ratelimit_shadow_test

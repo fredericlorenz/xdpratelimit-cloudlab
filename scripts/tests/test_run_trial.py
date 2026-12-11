@@ -117,7 +117,7 @@ class CommandTests(unittest.TestCase):
         run_trial.attach_and_export(controller, settings, 123,
                                     "/tmp/trials/123", 512)
         loader = controller.remote_command.call_args.args[1]
-        self.assertEqual([1, 1234, 80, 12], loader[-4:])
+        self.assertEqual([1, 1234, 80, 12], loader[-7:-3])
         run_trial.control_echo_endpoint(
             controller, settings, 123, "/tmp/trials/123", "start")
         endpoint = controller.remote_command.call_args.args[1]
@@ -133,6 +133,19 @@ class CommandTests(unittest.TestCase):
         run_trial.validate_sender(controller, settings)
         client = controller.remote_command.call_args.args[1]
         self.assertEqual(["--port", 1234], client[-2:])
+
+    def test_timestamp_sketch_parameters_reach_loader(self):
+        settings = defaults()
+        settings["limiter"].update(shadow_rows=3, shadow_columns=4096,
+                                    shadow_seed=123456789)
+        controller = SimpleNamespace(
+            settings={"remote_repository": "/local/repository"},
+            remote_command=Mock(return_value=SimpleNamespace(returncode=0)),
+        )
+        run_trial.attach_and_export(controller, settings, 123,
+                                    "/tmp/trials/123", 512)
+        loader = controller.remote_command.call_args.args[1]
+        self.assertEqual([3, 4096, 123456789], loader[-3:])
 
     def test_validation_command_uses_configured_sources_and_mode(self):
         settings = defaults()

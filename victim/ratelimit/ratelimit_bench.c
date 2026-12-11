@@ -60,6 +60,8 @@ static int run_packet(int program_fd, const struct frame *packet, int repeat,
 int main(int argc, char **argv) {
 	struct bpf_object *object;
 	struct bpf_map *state_map;
+	struct bpf_map *shadow_map;
+	struct bpf_map *guard_map;
 	struct bpf_program *program;
 	struct frame packet = {};
 	struct rl_config config = {
@@ -77,11 +79,22 @@ int main(int argc, char **argv) {
 	__u32 off[MAX_ROUNDS], on[MAX_ROUNDS], unused;
 	const __u32 zero = 0;
 	int repeat, rounds, program_fd, config_fd, auth_fd, error = 1;
+	int shadow_rows = 0, shadow_columns = 0, shadow_mode;
 
-	if (argc != 4 || positive_int(argv[2], &repeat) ||
+	shadow_mode = argc == 6;
+	if ((argc != 4 && argc != 6) || positive_int(argv[2], &repeat) ||
 	    positive_int(argv[3], &rounds) || rounds > MAX_ROUNDS) {
-		fprintf(stderr, "usage: %s BPF_OBJECT REPEAT ROUNDS (1..%d)\n",
+		fprintf(stderr, "usage: %s BPF_OBJECT REPEAT ROUNDS (1..%d) "
+			"[SHADOW_ROWS SHADOW_COLUMNS]\n",
 			argv[0], MAX_ROUNDS);
+		return 2;
+	}
+	if (shadow_mode && (positive_int(argv[4], &shadow_rows) ||
+	    positive_int(argv[5], &shadow_columns) ||
+	    shadow_rows > RL_SHADOW_MAX_ROWS || shadow_columns < 16 ||
+	    shadow_columns > RL_SHADOW_MAX_COLUMNS ||
+	    (shadow_columns & (shadow_columns - 1)))) {
+		fprintf(stderr, "invalid timestamp-sketch dimensions\n");
 		return 2;
 	}
 
@@ -108,6 +121,18 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "could not configure shared-value state map\n");
 		goto out;
 	}
+	if (shadow_mode) {
+		shadow_map = bpf_object__find_map_by_name(object, "rl_shadow");
+		guard_map = bpf_object__find_map_by_name(object, "rl_shadow_guard");
+		if (!shadow_map || !guard_map ||
+		    bpf_map__set_max_entries(shadow_map, shadow_rows * shadow_columns) ||
+		    bpf_map__set_max_entries(guard_map, shadow_columns)) {
+			fprintf(stderr, "could not configure timestamp-sketch maps\n");
+			goto out;
+		}
+		config.shadow_columns = shadow_columns;
+		config.shadow_seed = 1;
+	}
 	if (bpf_object__load(object)) {
 		fprintf(stderr, "could not load BPF object\n");
 		goto out;
@@ -130,19 +155,27 @@ int main(int argc, char **argv) {
 			int enabled = (round & 1) ^ step;
 			__u32 *sample = enabled ? &on[round] : &off[round];
 
-			auth.enabled = enabled;
-			if (bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY) ||
+			if (shadow_mode)
+				config.shadow_rows = enabled ? shadow_rows : 0;
+			else
+				auth.enabled = enabled;
+			if ((shadow_mode ? bpf_map_update_elem(config_fd, &zero,
+						&config, BPF_ANY) :
+				    bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY)) ||
 			    run_packet(program_fd, &packet, 1000, &unused) ||
 			    run_packet(program_fd, &packet, repeat, sample)) {
-			fprintf(stderr, "benchmark round %d failed\n", round + 1);
-			goto out;
+				fprintf(stderr, "benchmark round %d failed\n", round + 1);
+				goto out;
 			}
 		}
 	}
 
 	printf("{\"method\":\"BPF_PROG_TEST_RUN\",\"path\":\"existing-source\","
-	       "\"map_mode\":\"shared-local\",\"repeat\":%d,\"rounds\":%d,"
-	       "\"off_ns\":[", repeat, rounds);
+	       "\"feature\":\"%s\",\"map_mode\":\"shared-local\","
+	       "\"repeat\":%d,\"rounds\":%d,\"shadow_rows\":%d,"
+	       "\"shadow_columns\":%d,\"off_ns\":[",
+	       shadow_mode ? "timestamp-sketch" : "sender-validation",
+	       repeat, rounds, shadow_rows, shadow_columns);
 	for (int round = 0; round < rounds; round++)
 		printf("%s%u", round ? "," : "", off[round]);
 	printf("],\"on_ns\":[");

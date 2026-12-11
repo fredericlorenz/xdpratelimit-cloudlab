@@ -17,6 +17,37 @@ Use it only on an isolated experiment interface. Attaching it to the management 
 
 `shared-local` is the primary RSS-steering target because it isolates CPU-local eviction without also multiplying a client's allowance across CPUs. `percpu-local` is a comparison that combines local eviction with per-CPU values. Non-evicting modes are controls. Once full, they reject new keys instead of evicting existing state.
 
+## Optional protected timestamp sketch
+
+With `--key source --map-mode shared-local`, pass `--shadow-rows 3 --shadow-columns 4096`
+to enable a bounded, shared timestamp sketch. `--shadow-seed N` fixes the hash seed
+for a reproducible trial; otherwise the loader chooses a new random seed and records
+it in `rl_config`. The number of rows is 1..4 and columns must be a power of two
+from 16..65536. The raw sketch uses `8 * rows * columns` bytes; its overlap guard
+uses another `4 * columns` bytes, before map overhead.
+
+Each packet must pass both its `rl_state` GCRA check and the sketch check. Accepted
+packets raise one timestamp in every row. After a miss, the minimum row timestamp
+is inherited as the new entry's starting debt; a miss during concurrent activity
+in its first-row partition is dropped. One-row collisions are ignored when another
+row is lower, but collisions in every row can delay an innocent source. The stored
+timestamps never decrease; their debt expires as monotonic time advances. Sender
+validation control packets do not touch the sketch, and unvalidated misses are
+rejected before the sketch is consulted.
+
+This is an experimental mitigation rather than a proof of exact per-source service:
+collisions, concurrent processing, and the extra shared-map accesses must be measured.
+The fast hash is seeded for independent trial layouts, not cryptographic protection
+against an adaptive adversary. Pre-reservation and overlapping misses can cause
+conservative drops. No bounded state can provide exact per-source fairness to an
+unbounded set of identities.
+The verifier reports `protected` for a target whose LRU entry disappeared but whose
+retry was rejected by the sketch, and `busy` for a drop by the overlap guard. The
+non-evicting `hash-shared` mode remains the exact fail-closed control.
+
+Run the kernel-level sketch behavior check with `sudo make check`; it uses
+`BPF_PROG_TEST_RUN` without attaching an interface.
+
 ## Optional sender validation
 
 `--validate-senders` requires a short UDP return-path proof before a new source-IP key is inserted into `rl_state`. It is off by default and currently supports `--key source` only. XDP admits only exact 40-byte validation requests and responses for the configured destination and port, subject to one shared GCRA budget (`--validation-pps 100 --validation-burst 20` by default). These control packets use `rl_auth_stats`, not the attack trial's normal packet counters. All other packets from an unknown, unvalidated source are dropped before state insertion.

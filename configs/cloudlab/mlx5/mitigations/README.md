@@ -38,3 +38,27 @@ isolated CloudLab link. The paired `BPF_PROG_TEST_RUN` measurement supports only
 in kernel-reported processing duration for an existing source on the tested kernel and CPU. It
 does not measure endpoint CPU use, NIC throughput, line-rate overhead, Internet latency,
 application throughput or new-sender handshake processing inside XDP.
+
+## Protected timestamp-sketch experiment
+
+`protpen-countmin-sketch.yaml` compares the original shared-local LRU with an optional
+bounded timestamp sketch. It sweeps one through four rows at 4096 columns, then four
+widths with three rows, and includes a sender-validation combination. Each condition
+has 20 fresh-map repetitions with a random sketch seed recorded in the attached
+program's configuration evidence. The verifier distinguishes retained LRU state,
+sketch-protected drops after eviction, overlap-guard drops and early passes after
+reinsertion. Compare these outcomes together with map insertions and shadow counters;
+retention caused by rejected chaff is not evidence that the sketch recovered debt.
+
+The paired existing-source cost can be measured on the victim with:
+
+```sh
+make -C victim/ratelimit benchmark
+sudo taskset -c 0 victim/ratelimit/ratelimit_bench \
+  victim/ratelimit/ratelimit.bpf.o 100000 20 3 4096
+```
+
+That benchmark keeps one source and one CPU hot. It does not measure multi-source
+cache misses, cross-CPU contention, or native-XDP throughput. The trial sweep measures
+mitigation outcomes; a separate multi-source link-load measurement is needed for a
+complete performance result.

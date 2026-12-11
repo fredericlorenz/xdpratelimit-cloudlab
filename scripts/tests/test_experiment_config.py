@@ -89,6 +89,17 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(["either"] * 60, [
             trial["settings"]["verification"]["expect"] for trial in trials])
 
+    def test_timestamp_sketch_sweep_expands(self):
+        root = Path(__file__).resolve().parents[2]
+        _, trials = experiment_config.load_configuration(
+            root / "configs/cloudlab/mlx5/mitigations/protpen-countmin-sketch.yaml")
+        self.assertEqual(200, len(trials))
+        self.assertEqual(200, len({trial["name"] for trial in trials}))
+        self.assertEqual({0, 1, 2, 3, 4}, {
+            trial["settings"]["limiter"]["shadow_rows"] for trial in trials})
+        self.assertEqual({256, 1024, 4096, 16384}, {
+            trial["settings"]["limiter"]["shadow_columns"] for trial in trials})
+
     def test_sender_validation_controls_have_valid_types_and_cleanup(self):
         trial = defaults()
         trial["limiter"]["validate_senders"] = "true"
@@ -108,6 +119,24 @@ class ConfigurationTests(unittest.TestCase):
         trial["traffic"]["echo_endpoint"] = "true"
         with self.assertRaisesRegex(ValueError, "traffic.echo_endpoint"):
             experiment_config.validate_trial(trial)
+
+    def test_timestamp_sketch_requires_shared_source_state_and_power_of_two_width(self):
+        trial = defaults()
+        trial["limiter"].update(shadow_rows=3, shadow_columns=4096, shadow_seed=7)
+        with self.assertRaisesRegex(ValueError, "timestamp sketch requires"):
+            experiment_config.validate_trial(copy.deepcopy(trial))
+        trial["limiter"]["map_mode"] = "shared-local"
+        experiment_config.validate_trial(copy.deepcopy(trial))
+        trial["limiter"]["shadow_columns"] = 4095
+        with self.assertRaisesRegex(ValueError, "power of two"):
+            experiment_config.validate_trial(copy.deepcopy(trial))
+        trial["limiter"]["shadow_columns"] = 4096
+        trial["limiter"]["shadow_rows"] = 5
+        with self.assertRaisesRegex(ValueError, "limiter.shadow_rows"):
+            experiment_config.validate_trial(copy.deepcopy(trial))
+        trial["limiter"]["shadow_rows"] = 0
+        with self.assertRaisesRegex(ValueError, "limiter.shadow_seed requires"):
+            experiment_config.validate_trial(copy.deepcopy(trial))
 
     def test_cloudlab_mlx5_characterization_configs_expand_with_targeted_conditions(self):
         root = Path(__file__).resolve().parents[2]

@@ -21,10 +21,20 @@ validate_senders=${14:-0}
 validation_port=${15:-}
 validation_pps=${16:-100}
 validation_burst=${17:-20}
+shadow_rows=${18:-0}
+shadow_columns=${19:-4096}
+shadow_seed=${20:-}
 
 if [[ $validate_senders != 0 && $validate_senders != 1 ]]; then
     echo "validate_senders must be 0 or 1" >&2
     exit 2
+fi
+shadow_args=()
+if [[ $shadow_rows != 0 ]]; then
+    shadow_args=(--shadow-rows "$shadow_rows" --shadow-columns "$shadow_columns")
+    if [[ -n $shadow_seed ]]; then
+        shadow_args+=(--shadow-seed "$shadow_seed")
+    fi
 fi
 admission_pin=
 validation_args=()
@@ -68,7 +78,8 @@ sudo ./ratelimit \
     --map-mode "$map_mode" \
     --target-source "$target_source" \
     --trial-id "$trial_id" \
-    "${validation_args[@]}"
+    "${validation_args[@]}" \
+    "${shadow_args[@]}"
 attached_here=1
 
 # RSS cannot steer packets while receive hashing is disabled. Check it after
