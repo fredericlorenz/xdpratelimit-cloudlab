@@ -2,7 +2,7 @@ CC ?= gcc
 CFLAGS ?= -O3 -Wall -Wextra -std=gnu11
 
 OBJS = main.o options.o report.o rss.o profiles.o net_tx.o timing_probe.o timing_order.o \
-	timing_trial.o timing_oracle.o json_writer.o
+	timing_trial.o timing_oracle.o timing_report.o json_writer.o
 
 all: trafficgen
 
