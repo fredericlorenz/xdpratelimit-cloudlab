@@ -181,6 +181,7 @@ enum rl_audit_action {
 	RL_AUDIT_PROTPEN_TABLE_FULL = 9,
 	RL_AUDIT_PROTPEN_TABLE_BUSY = 10,
 	RL_AUDIT_PROTPEN_TABLE_ERROR = 11,
+	RL_AUDIT_PROTPEN_TABLE_GUARD_BUSY = 12,
 };
 
 // Bounded, non-evicting packet evidence. Read only after traffic has stopped.

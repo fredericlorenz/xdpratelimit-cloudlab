@@ -65,7 +65,7 @@ ALLOWED_SECTIONS = {
         "prediction_transform",
         "dry_run_first", "echo_endpoint",
     },
-    "verification": {"expect", "drain_seconds"},
+    "verification": {"expect", "drain_seconds", "map_memory_budget_bytes"},
     "cleanup": {"detach"},
     "validation": {
         "mode", "sources", "packets", "samples", "pace_ms", "pace_us",
@@ -74,6 +74,7 @@ ALLOWED_SECTIONS = {
 }
 OPTIONAL_SECTIONS = {"validation"}
 OPTIONAL_FIELDS = {
+    "verification": {"map_memory_budget_bytes"},
     "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
     "limiter": {"entries_per_lru", "max_entries", "validate_senders",
                 "validation_pps", "validation_burst", "validation_lifetime_seconds",
@@ -352,6 +353,9 @@ def validate_trial(trial):
     require_int(traffic["deadline_ms"], "traffic.deadline_ms", 1)
 
     verification = trial["verification"]
+    if "map_memory_budget_bytes" in verification:
+        require_int(verification["map_memory_budget_bytes"],
+                    "verification.map_memory_budget_bytes", 1)
     if verification["expect"] not in EXPECTATIONS:
         fail(f"verification.expect must be one of {sorted(EXPECTATIONS)}")
     if verification["expect"] == "missteered":

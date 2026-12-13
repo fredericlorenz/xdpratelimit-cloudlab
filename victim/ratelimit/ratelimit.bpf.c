@@ -582,7 +582,7 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 				goto protected_result;
 			if (protpen_table_stats)
 				protpen_table_stats->guard_busy_drop++;
-			action = RL_AUDIT_PROTPEN_TABLE_BUSY;
+			action = RL_AUDIT_PROTPEN_TABLE_GUARD_BUSY;
 			goto protpen_table_failure;
 		}
 		guard_held = 1;

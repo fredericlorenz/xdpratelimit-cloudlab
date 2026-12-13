@@ -361,6 +361,15 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         if actual_max_entries != capacity["derived_max_entries"]:
             raise TrialError("actual state-map capacity differs from the resolved capacity")
 
+        budget = settings["verification"].get("map_memory_budget_bytes")
+        measured = evidence.get("total_bytes_memlock")
+        capacity["total_bytes_memlock"] = measured
+        if budget is not None:
+            if type(measured) is not int or measured <= 0:
+                raise TrialError("evidence lacks measured map memory")
+            if measured > budget or 105 * measured < 100 * budget:
+                raise TrialError(f"map charge {measured} is outside the 5% band below {budget}")
+
         expect = settings["verification"]["expect"]
         verify_result = controller.local([
             sys.executable, str(LOCAL_VERIFIER),

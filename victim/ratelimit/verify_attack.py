@@ -71,8 +71,10 @@ def capture(program_id):
     # Resolve IDs through the selected program; never select by ambiguous map names.
     program = one(bpf("prog", "show", "id", program_id))
     maps = {}
+    charges = []
     for map_id in program["map_ids"]:
         info = one(bpf("map", "show", "id", map_id))
+        charges.append(info.get("bytes_memlock"))
         name = info["name"]
         if name in ("rl_config", "rl_target_stats", "rl_events", "rl_state", "rl_stats",
                     "rl_queue_stats", "rl_auth", "rl_auth_cfg", "rl_auth_stats",
@@ -92,7 +94,10 @@ def capture(program_id):
     for name in ("rl_auth_cfg", "rl_auth_stats", "rl_protpen_tcfg", "rl_protpen_tst"):
         if name in maps and bpf("map", "dump", "id", maps[name]["info"]["id"]) != maps[name]["entries"]:
             raise ValueError("sender-validation configuration or counters changed during capture")
-    return {"schema_version": 2, "program": program, "maps": maps}
+    return {"schema_version": 2, "program": program, "maps": maps,
+            "total_bytes_memlock": (sum(charges) if charges and
+                                    all(type(n) is int and n >= 0 for n in charges)
+                                    else None)}
 
 
 def unpack_aggregate_evidence(evidence):
@@ -233,6 +238,10 @@ def evaluate(summary, evidence, expect="either"):
         "expected_ipv4_packets": expected_packets,
         "observed_ipv4_packets": sum(global_counts.values()),
         "observed_queue_ipv4_packets": sum(queue_counts.values()),
+        "state_insert_failures": sum(
+            counters(cpu["value"])["insert_fail"]
+            for entry in evidence["maps"]["rl_stats"]["entries"]
+            for cpu in entry["values"]),
         "victim_packets_by_queue_cpu": [
             {"queue": queue, "cpu": cpu, "packets": count}
             for (queue, cpu), count in sorted(queue_counts.items()) if count],
@@ -263,7 +272,7 @@ def evaluate(summary, evidence, expect="either"):
         table_stats = protpen_table["stats"]
         for field, action in (("promotions", 6), ("protected_pass", 7),
                               ("protected_drop", 8), ("promotion_full", 9),
-                              ("errors", 11)):
+                              ("errors", 11), ("guard_busy_drop", 12)):
             require(table_stats[field] >= target_actions[action],
                     f"protected penalty table {field} is below audited target events")
         require(table_stats["promotion_busy"] + table_stats["guard_busy_drop"] >=
@@ -341,7 +350,7 @@ def evaluate(summary, evidence, expect="either"):
             stats["map_insertions"] == sum(e["inserted"] for e in inits),
             "aggregate initialization audit disagrees with packet evidence")
     require(stats["passed"] == sum(e["action"] in (0, 3, 7) for e in events) and
-            stats["dropped"] == sum(e["action"] in (1, 2, 4, 5, 6, 8, 9, 10, 11)
+            stats["dropped"] == sum(e["action"] in (1, 2, 4, 5, 6, 8, 9, 10, 11, 12)
                                     for e in events),
             "aggregate decisions disagree with packet evidence")
     require(stats["first_created_ns"] == first["created_ns"] and
@@ -356,13 +365,25 @@ def evaluate(summary, evidence, expect="either"):
     protected = (protpen_table is not None and 6 in warmup_actions and
                  all(e["action"] == 8 and e["created_ns"] == 0 for e in retry) and
                  len(inits) == 1)
-    retained = (not protected and len(inits) == 1 and
-                all(e["action"] in (1, 6, 8, 9, 10, 11) for e in retry))
-    require(reset or retained or protected,
-            "retry is neither a proven reinsertion nor a protected or retained rate drop")
+    retained = (len(inits) == 1 and retry[0]["action"] in (1, 6, 9, 10) and
+                all((e["action"] in (1, 6, 9, 10) and
+                     e["created_ns"] == first["created_ns"]) or
+                    (e["action"] == 8 and e["created_ns"] == 0 and
+                     any(prior["action"] == 6 for prior in retry[:i]))
+                    for i, e in enumerate(retry)))
+    internal_error = any(e["action"] == 11 for e in retry)
+    guard_busy = any(e["action"] == 12 or
+                     (e["action"] == 10 and e["created_ns"] == 0) for e in retry)
+    require(reset or retained or protected or internal_error or guard_busy,
+            "retry does not establish a recognized limiter outcome")
     if config["map_mode"] in (4, 5):
         require(not reset, "unexpected reinsertion in non-evicting control")
-    limiter_outcome = "protected" if protected else "reset" if reset else "retained"
+    if internal_error:
+        limiter_outcome = "internal_error"
+    elif guard_busy:
+        limiter_outcome = "guard_busy"
+    else:
+        limiter_outcome = "protected" if protected else "reset" if reset else "retained"
     outcome = ("missteered" if expect == "missteered" and
                steering_outcome == "missteered" else limiter_outcome)
     return {"valid": not failures,

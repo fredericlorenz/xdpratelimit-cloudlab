@@ -227,6 +227,22 @@ class VerifyAttackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "table size differs"):
             evaluate(summary, evidence)
 
+    def test_retry_error_and_guard_drop_do_not_prove_retained_debt(self):
+        for action, counter, outcome in (
+            (11, "errors", "internal_error"),
+            (12, "guard_busy_drop", "guard_busy"),
+            (10, "guard_busy_drop", "guard_busy"),  # Older audit records.
+        ):
+            with self.subTest(action=action):
+                summary, evidence = protpen_table_trial(promoted=False)
+                maps = evidence["maps"]
+                maps["rl_events"]["entries"][-1]["value"].update(
+                    action=action, created_ns=0, prior_tat_ns=0)
+                maps["rl_protpen_tst"]["entries"][0]["values"][0]["value"][counter] = 1
+                report = evaluate(summary, evidence)
+                self.assertTrue(report["valid"], report["failures"])
+                self.assertEqual(report["outcome"], outcome)
+
     def test_validated_trial_proves_chaff_rejection_and_single_insertion(self):
         summary, evidence = validated_trial()
         report = evaluate(summary, evidence, expect="retained")

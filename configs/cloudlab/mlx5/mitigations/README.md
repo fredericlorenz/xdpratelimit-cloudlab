@@ -20,14 +20,16 @@ Handshake RTT describes this isolated link. `BPF_PROG_TEST_RUN` duration describ
 
 ## Protected penalty table
 
-[Matched RSS trial](protpen-table-eviction.yaml): ten fresh-map repetitions for each LRU/table × validation off/on × before/after first rate drop condition (80 total):
+[Matched RSS trial](protpen-table-eviction.yaml): 80 trials at the same ordinary LRU capacity, plus 60 trials comparing the table, a larger LRU, and a non-evicting hash at matched map memory. Each condition has ten fresh-map repetitions.
 
 ```sh
 python3 scripts/run_trial.py --victim cl-victim --attacker cl-sender \
   --config configs/cloudlab/mlx5/mitigations/protpen-table-eviction.yaml
 ```
 
-Review `reset`, `retained`, and `protected` separately. Protection begins only at a rate drop. Record total map `bytes_memlock` and effective active-LRU capacity; reject unmatched-memory comparisons. `sudo make -C victim/ratelimit check` is the kernel correctness gate, not a throughput result.
+Use the `matched-memory-*` arms for the headline comparison. Their budgets were calibrated on the 32-possible-CPU CloudLab victim, separately for validation off/on. The runner archives total map `bytes_memlock` and rejects charges outside the 5% band below the configured budget. Recalibrate on a different host if needed.
+
+Report `reset`, `retained`, `protected`, `guard_busy`, and `internal_error` separately, along with state insertion failures for the hash. Protection begins only at a rate drop. Run `sudo make -C victim/ratelimit check` for kernel correctness.
 
 For other live workloads, attach a **fresh** source-key, shared-local limiter at 10 packets/s and burst 10; build `attacker/trafficgen/trafficgen` on the sender. [Live limiter conditions](protpen-table-live-limiter.yaml) specify LRU, 16/64/256-bucket tables, and client variants. The runner rejects mismatched attachment settings, client IPs, or map size. Example:
 
