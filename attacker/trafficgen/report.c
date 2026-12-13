@@ -4,9 +4,11 @@
 #include <stdio.h>
 
 #include "cli_internal.h"
+#include "json_writer.h"
 
 static int write_attack_json(FILE *output, const struct tg_options *opts,
 			     const struct attack_result *result, const char *source) {
+	struct json_writer json;
 	uint64_t duration_ns;
 	uint64_t eviction_window_ns;
 
@@ -15,60 +17,30 @@ static int write_attack_json(FILE *output, const struct tg_options *opts,
 	eviction_window_ns = result->retry_end_ns >= result->warmup_end_ns ?
 		result->retry_end_ns - result->warmup_end_ns : 0;
 
-	if (fprintf(output,
-		    "{"
-		    "\"schema_version\":2,"
-		    "\"trial_id\":%llu,"
-		    "\"target_source\":\"%s\","
-		    "\"chaff_profile\":\"%s\","
-		    "\"packet_size\":%u,"
-		    "\"target_queue\":%u,",
-		    (unsigned long long)opts->trial_id,
-		    source,
-		    opts->chaff_profile,
-		    opts->packet_size,
-		    result->target_queue) < 0)
-		return -1;
-
-	if (fprintf(output,
-		    "\"warmup_intended\":%zu,"
-		    "\"warmup_sent\":%zu,"
-		    "\"chaff_intended\":%zu,"
-		    "\"chaff_sent\":%zu,"
-		    "\"retry_intended\":%zu,"
-		    "\"retry_sent\":%zu,",
-		    result->warmup_intended,
-		    result->warmup_sent,
-		    result->chaff_intended,
-		    result->chaff_sent,
-		    result->retry_intended,
-		    result->retry_sent) < 0)
-		return -1;
-
-	if (fprintf(output,
-		    "\"start_ns\":%llu,"
-		    "\"warmup_end_ns\":%llu,"
-		    "\"chaff_end_ns\":%llu,"
-		    "\"retry_end_ns\":%llu,"
-		    "\"duration_ns\":%llu,"
-		    "\"eviction_window_ns\":%llu,",
-		    (unsigned long long)result->start_ns,
-		    (unsigned long long)result->warmup_end_ns,
-		    (unsigned long long)result->chaff_end_ns,
-		    (unsigned long long)result->retry_end_ns,
-		    (unsigned long long)duration_ns,
-		    (unsigned long long)eviction_window_ns) < 0)
-		return -1;
-
-	if (fprintf(output,
-		    "\"deadline_ns\":%llu,"
-		    "\"within_deadline\":%s"
-		    "}\n",
-		    (unsigned long long)result->deadline_ns,
-		    result->within_deadline ? "true" : "false") < 0)
-		return -1;
-
-	return 0;
+	json_init(&json, output);
+	json_begin_object(&json, NULL);
+	json_u64(&json, "schema_version", 2);
+	json_u64(&json, "trial_id", opts->trial_id);
+	json_string(&json, "target_source", source);
+	json_string(&json, "chaff_profile", opts->chaff_profile);
+	json_u64(&json, "packet_size", opts->packet_size);
+	json_u64(&json, "target_queue", result->target_queue);
+	json_u64(&json, "warmup_intended", result->warmup_intended);
+	json_u64(&json, "warmup_sent", result->warmup_sent);
+	json_u64(&json, "chaff_intended", result->chaff_intended);
+	json_u64(&json, "chaff_sent", result->chaff_sent);
+	json_u64(&json, "retry_intended", result->retry_intended);
+	json_u64(&json, "retry_sent", result->retry_sent);
+	json_u64(&json, "start_ns", result->start_ns);
+	json_u64(&json, "warmup_end_ns", result->warmup_end_ns);
+	json_u64(&json, "chaff_end_ns", result->chaff_end_ns);
+	json_u64(&json, "retry_end_ns", result->retry_end_ns);
+	json_u64(&json, "duration_ns", duration_ns);
+	json_u64(&json, "eviction_window_ns", eviction_window_ns);
+	json_u64(&json, "deadline_ns", result->deadline_ns);
+	json_bool(&json, "within_deadline", result->within_deadline);
+	json_end_object(&json);
+	return json_finish(&json);
 }
 
 int write_attack_summary(const struct tg_options *opts, const struct attack_result *result) {
