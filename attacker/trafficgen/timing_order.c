@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
+#include <stdlib.h>
+
 #include "timing_internal.h"
 
 static uint64_t xorshift64_next(uint64_t *state) {
@@ -75,4 +77,39 @@ void candidate_order(uint32_t *order, uint32_t trials, uint64_t order_seed) {
 		order[i] = order[other];
 		order[other] = temporary;
 	}
+}
+
+// Sequential passes measure the whole pool once per pass, each pass in its own order. Adjacent
+// passes measure each candidate passes times in a row, while its map entry certainly still exists.
+int build_trial_order(uint32_t *order, uint32_t pool, uint32_t passes, int adjacent_passes,
+		uint64_t order_seed) {
+	uint32_t *permutation = calloc(pool, sizeof(*permutation));
+
+	if (!permutation)
+		return -1;
+
+	for (uint32_t pass = 0; pass < passes; pass++) {
+		uint64_t seed = order_seed;
+
+		// Seed 0 keeps index order in every pass. Wrapping skips 0 so later passes stay shuffled.
+		if (!adjacent_passes && seed) {
+			seed += pass;
+			if (!seed)
+				seed = 1;
+		}
+
+		if (pass == 0 || !adjacent_passes)
+			candidate_order(permutation, pool, seed);
+
+		for (uint32_t index = 0; index < pool; index++) {
+			size_t position = adjacent_passes ? (size_t)index * passes + pass :
+												(size_t)pass * pool + index;
+
+			order[position] = permutation[index];
+		}
+	}
+
+	free(permutation);
+
+	return 0;
 }

@@ -45,6 +45,7 @@ int open_probe_socket(const struct tg_options *opts, const struct flow_tuple *pr
 		.sin_port = probe->dport_be,
 		.sin_addr.s_addr = probe->daddr_be,
 	};
+	socklen_t ifname_len = (socklen_t)strlen(opts->ifname) + 1;
 	int enabled = 1;
 	int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 
@@ -53,8 +54,7 @@ int open_probe_socket(const struct tg_options *opts, const struct flow_tuple *pr
 		return -1;
 	}
 
-	if (setsockopt(sock, SOL_SOCKET, SO_BINDTODEVICE, opts->ifname,
-			strlen(opts->ifname) + 1) != 0) {
+	if (setsockopt(sock, SOL_SOCKET, SO_BINDTODEVICE, opts->ifname, ifname_len) != 0) {
 		perror("setsockopt timing probe SO_BINDTODEVICE");
 		close(sock);
 		return -1;
@@ -127,8 +127,8 @@ static ssize_t receive_probe_message(int sock, struct timing_probe_payload *payl
 }
 
 int receive_probe_batch(int sock, const struct timing_probe_payload *expected,
-		const struct probe_time *started, uint32_t count, uint32_t timeout_ms,
-		uint64_t *rtts_ns, uint64_t *kernel_rtts_ns, uint8_t *received) {
+		const struct probe_time *started, uint32_t count, uint32_t timeout_ms, uint64_t *rtts_ns,
+		uint64_t *kernel_rtts_ns, uint8_t *received) {
 	if (count == 0)
 		return 0;
 
