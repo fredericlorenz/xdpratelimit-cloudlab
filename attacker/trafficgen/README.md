@@ -76,7 +76,7 @@ The default source-address chaff range is covered by `10.100.0.0/16`; collateral
 
 The `timing` profile tests whether a burst delays a UDP echo probe more when both arrive on the same RX queue. It needs an echo endpoint on the victim at `--dport`. Each trial measures a baseline probe, then a loaded probe sent within a burst to the closed `--burst-dport`. Bursts are steered to the probe's queue or to another queue in random order, which requires `--rss-file`. With `--blind-candidates`, every trial instead measures one fresh unsteered key, and RSS labels are only recorded for evaluation.
 
-`--summary` writes schema 4 JSON. Each sample holds user-space RTTs and kernel RTTs from `SO_TIMESTAMPNS`. The kernel RTTs exclude the time a reply waits while the burst is still being sent. Run `./trafficgen --help` for the remaining timing options. Inspect the candidates before transmitting:
+`--summary` writes schema 4 JSON. Each sample holds user-space RTTs and kernel RTTs from `SO_TIMESTAMPNS`. The kernel RTTs exclude the time a reply waits while the burst is still being sent. Run `./trafficgen --help` for the remaining timing options. `analyze_timing.py SUMMARY` compares the RTT delays and losses of both classes with permutation and Fisher tests and `--expect-effect` makes it exit with 1 when no effect is found. Inspect the candidates before transmitting:
 
 ```sh
 ./trafficgen --profile timing --rss-file rss.conf --blind-candidates --fresh-keys --keys 1 --pkts-per-key 64 --trials 200 --dry-run
