@@ -1,0 +1,9 @@
+# Compare kernel-reported map memory charges captured from fresh lab programs.
+version: 1
+kind: protpen-table-equal-memory
+maximum_deviation_percent: 5
+conditions:
+  - {name: lru, report: results/raw/cloudlab/mlx5/mitigations/map-memory/lru.json, active_cpus: 4}
+  - {name: protpen-table, report: results/raw/cloudlab/mlx5/mitigations/map-memory/protpen-table.json, active_cpus: 4}
+  - {name: protpen-sketch, report: results/raw/cloudlab/mlx5/mitigations/map-memory/protpen-sketch.json, active_cpus: 4}
+  - {name: non-evicting-hash, report: results/raw/cloudlab/mlx5/mitigations/map-memory/non-evicting-hash.json, active_cpus: 4}

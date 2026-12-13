@@ -1,5 +1,6 @@
 *.o
 victim/ratelimit/ratelimit
+victim/ratelimit/ratelimit_protpen_table_test
 attacker/trafficgen/trafficgen
 __pycache__/
 .venv/

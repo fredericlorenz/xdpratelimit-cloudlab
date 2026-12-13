@@ -109,6 +109,23 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "traffic.echo_endpoint"):
             experiment_config.validate_trial(trial)
 
+    def test_protpen_table_requires_source_shared_local_and_power_of_two_buckets(self):
+        trial = defaults()
+        trial["limiter"].update(map_mode="shared-local", protpen_table_buckets=1024,
+                                protpen_table_ways=4, protpen_table_seed=1)
+        experiment_config.validate_trial(trial)
+
+        for field, value in (("protpen_table_buckets", 1000), ("protpen_table_ways", 9),
+                             ("map_mode", "percpu-local"), ("key", "flow")):
+            invalid = copy.deepcopy(trial)
+            invalid["limiter"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                experiment_config.validate_trial(invalid)
+
+        trial["limiter"]["protpen_table_buckets"] = 0
+        with self.assertRaisesRegex(ValueError, "protpen_table_seed"):
+            experiment_config.validate_trial(trial)
+
     def test_cloudlab_mlx5_characterization_configs_expand_with_targeted_conditions(self):
         root = Path(__file__).resolve().parents[2]
         expected_trials = {

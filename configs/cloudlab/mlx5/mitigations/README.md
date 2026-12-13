@@ -1,40 +1,67 @@
-# Sender-validation experiments
+# CloudLab mlx5 mitigation experiments
 
-Run the existing matched eviction comparison with `scripts/run_trial.py` and
-`sender-validation.yaml`. It performs 30 fresh-map runs per condition and records either
-verified outcome, so resets and retained state both remain in the denominator. The expected
-pattern is more resets with validation off than on. The verifier requires all 512 chaff packets
-to be rejected before allocation with validation on, exactly one consumed permit and state
-insertion, and complete target and queue evidence.
+The matched-trial controller requires both hosts at the same clean commit. It builds, attaches a fresh limiter, checks RSS and packet accounting, archives each trial, then detaches.
 
-The focused isolated-link configs use the same controller. For example:
+## Sender validation
+
+Run `sender-validation.yaml` with `python3 scripts/run_trial.py --victim cl-victim --attacker cl-sender --config CONFIG`. It keeps both resets and retained state across 30 fresh-map trials per condition. With validation on, the verifier requires all 512 chaff packets rejected before allocation, one consumed permit and state insertion, and complete target/queue evidence.
+
+Focused configs use the same controller and five fresh-map repetitions each. Lab-owned `10.77.0.2`, `.3`, and `.4` receive replies; replayed cookies do not count as independently reply-capable addresses.
+
+| Config | Required observation |
+|---|---|
+| `sender-validation-admission.yaml` | Three handshakes and application replies; six control passes, three permits consumed and state insertions, three ordinary packets. |
+| `sender-validation-replay.yaml` | Same-address replay acknowledged before expiry; different-address and expired replays rejected. Two independent admissions; seven control passes, two permits and insertions. |
+| `sender-validation-budget.yaml` | Eight paced requests pass; a 16-request burst admits four and drops 12, without state allocation. |
+| `sender-validation-handshake.yaml` | Thirty two-flight handshakes and paired replies; 60 control passes, one permit and insertion. The archive separates first admission from 29 later exchanges. |
+| `sender-validation-hot-path.yaml` | Twenty paired kernel-duration samples with validation off/on, each repeating 100,000 packets. |
+
+Handshake RTT describes this isolated link. `BPF_PROG_TEST_RUN` duration describes the established-source XDP path on the tested kernel/CPU; neither measures Internet latency, NIC throughput, endpoint CPU, or new-sender XDP cost.
+
+## Protected penalty table
+
+[Matched RSS trial](protpen-table-eviction.yaml): ten fresh-map repetitions for each LRU/table × validation off/on × before/after first rate drop condition (80 total):
 
 ```sh
-python3 scripts/run_trial.py \
-    --victim USER@VICTIM \
-    --attacker USER@ATTACKER \
-    --config configs/cloudlab/mlx5/mitigations/sender-validation-admission.yaml
+python3 scripts/run_trial.py --victim cl-victim --attacker cl-sender \
+  --config configs/cloudlab/mlx5/mitigations/protpen-table-eviction.yaml
 ```
 
-Each condition has five fresh-map repetitions. `10.77.0.2`, `.3` and `.4` are temporary
-lab-owned addresses on the sender interface and can receive replies. Replayed cookies are
-recorded separately and never counted as independently reply-capable addresses.
+Review `reset`, `retained`, and `protected` separately. Protection begins only at a rate drop. Record total map `bytes_memlock` and effective active-LRU capacity; reject unmatched-memory comparisons. `sudo make -C victim/ratelimit check` is the kernel correctness gate, not a throughput result.
 
-Use `sender-validation-replay.yaml`, `sender-validation-budget.yaml`,
-`sender-validation-handshake.yaml` and `sender-validation-hot-path.yaml` for the other focused
-experiments.
+For other live workloads, attach a **fresh** source-key, shared-local limiter at 10 packets/s and burst 10; build `attacker/trafficgen/trafficgen` on the sender. [Live limiter conditions](protpen-table-live-limiter.yaml) specify LRU, 16/64/256-bucket tables, and client variants. The runner rejects mismatched attachment settings, client IPs, or map size. Example:
 
-| Condition | Expected evidence per run |
+```sh
+python3 scripts/run_protpen_table_live_workload.py \
+  configs/cloudlab/mlx5/mitigations/protpen-table-cold-live-paced.yaml \
+  --limiter-config configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml \
+  --condition table16 --victim cl-victim --sender cl-sender --output /tmp/cold-live.json
+```
+
+| Workload YAML | Question and traffic |
 |---|---|
-| Low-rate admission | Three completed handshakes and application replies; 6 control passes, 0 control drops, 3 consumed permits, 3 state insertions and 3 ordinary packets. |
-| Cookie replay | Same-address replay before expiry is acknowledged. Different-address and expired replays are not. Two independent admissions remain required; 7 control passes, 0 drops, 2 consumed permits, 2 insertions and 2 ordinary packets. |
-| Paced budget control | Eight requests below the configured rate; 8 control passes, 0 drops and no permits, state insertions or ordinary packets. |
-| Bounded budget burst | Sixteen requests complete within one one-second interval; the four-packet burst passes exactly 4 and drops 12, without allocating state. |
-| Protocol exchange latency | Thirty successful two-flight handshakes and paired application replies; 60 control passes, 0 drops, 1 consumed permit, 1 insertion and 30 ordinary packets. The archive separates the first admission from 29 exchanges after that source already has limiter state. |
-| Established-source hot path | Twenty complete paired kernel-duration samples with validation off/on, each repeating 100,000 packets. |
+| `protpen-table-cold-live-paced.yaml`, `-burst.yaml` | Guard-busy drops: 20,000 distinct, unselected source IPs, one packet each, at 10,000 packets/s or sender maximum. Compare `guard_busy_drop / cold_miss_attempts` across bucket counts and LRU. |
+| `protpen-table-penalty-live.yaml` | Placement failures: 64 sources × 11 packets against a nominal 16 × 4-slot table; inspect `promotion_full`. |
+| `protpen-table-hot-live.yaml`, `-8.yaml`, `-16.yaml` | Protected-source cost with 4/8/16 sender processes and 200,000 packets total; check offered versus XDP ingress rate and RX-queue spread. |
 
-The handshake measurement supports client-observed latency for this validation exchange on the
-isolated CloudLab link. The paired `BPF_PROG_TEST_RUN` measurement supports only the difference
-in kernel-reported processing duration for an existing source on the tested kernel and CPU. It
-does not measure endpoint CPU use, NIC throughput, line-rate overhead, Internet latency,
-application throughput or new-sender handshake processing inside XDP.
+For distinct-source workloads, temporarily blackhole `10.100.0.0/16` on the victim to suppress ICMP replies, then remove the route. Repeat with fresh maps and recorded hash keys. Sources follow a controlled lab sequence, not Internet client traffic. If every offered packet reaches XDP, throughput is only a lower bound on capacity.
+
+The [passive NIC sampler](protpen-table-live-nic.yaml) records attached settings, map memory, per-queue and XDP counters over 60 seconds. Start it before traffic; its rate includes idle time. Use the same `--limiter-config` and `--condition` arguments.
+
+### Controlled client service
+
+[Client mix](protpen-table-clients.yaml): `10.77.0.3` sends 5 packets/s, `.4` sends 10 packets/s, `.5` sends bursts of five once per second, and `.6` bursts of 20 once per second. The attack target is `.2`. Add sender aliases with `bash scripts/remote/sender_aliases.sh add 10.77.0.2 10.77.0.3 10.77.0.4 10.77.0.5 10.77.0.6`; remove them afterward with `remove`. Attach a fresh limiter with `--client-source` for `.3`–`.6` and the matching `clients-*` condition. Run the validation echo endpoint and use `send --validate` when validation is on.
+
+Start the receiver and passive NIC sampler on the victim; wait for the ready file. Run the sender and bounded RSS trial traffic during the 30-second window with one trial ID. Transfer sender reports over management SSH, then compare:
+
+```sh
+python3 scripts/protpen_table_clients.py receive configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml --trial-id "$TRIAL_ID" --ready-file /tmp/protpen-clients.ready --output /tmp/protpen-received.json
+python3 scripts/protpen_table_clients.py send configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml --trial-id "$TRIAL_ID" --output /tmp/protpen-sent.json
+python3 scripts/protpen_table_clients.py compare configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml --sent /tmp/protpen-sent.json --received /tmp/protpen-received.json --xdp-report /tmp/protpen-nic.json --attack-summary /tmp/protpen-attack.json --output /tmp/protpen-service.json
+```
+
+Repeat LRU/table × validation off/on with fresh maps and matched memory. The strict matched-RSS verifier rejects concurrent client packets; use the separate matched trial to prove steering and eviction. Report XDP drops, post-XDP loss, and received service per client.
+
+### Equal memory
+
+[Equal-memory config](protpen-table-equal-memory.yaml) lists LRU, table, sketch, and non-evicting-hash reports. Capture each attached program with `python3 scripts/protpen_table_equal_memory.py capture PROGRAM_ID --output REPORT.json`, then run `compare` with that YAML. It sums kernel `bytes_memlock`, reports active-CPU LRU capacity, and rejects differences over 5%; it does not select capacities or create missing reports.

@@ -21,10 +21,22 @@ validate_senders=${14:-0}
 validation_port=${15:-}
 validation_pps=${16:-100}
 validation_burst=${17:-20}
+protpen_table_buckets=${18:-0}
+protpen_table_ways=${19:-4}
+protpen_table_seed=${20:-}
 
 if [[ $validate_senders != 0 && $validate_senders != 1 ]]; then
     echo "validate_senders must be 0 or 1" >&2
     exit 2
+fi
+
+protpen_table_args=()
+if [[ $protpen_table_buckets != 0 ]]; then
+    protpen_table_args=(--protpen-table-buckets "$protpen_table_buckets"
+                        --protpen-table-ways "$protpen_table_ways")
+    if [[ -n $protpen_table_seed ]]; then
+        protpen_table_args+=(--protpen-table-seed "$protpen_table_seed")
+    fi
 fi
 admission_pin=
 validation_args=()
@@ -68,7 +80,8 @@ sudo ./ratelimit \
     --map-mode "$map_mode" \
     --target-source "$target_source" \
     --trial-id "$trial_id" \
-    "${validation_args[@]}"
+    "${validation_args[@]}" \
+    "${protpen_table_args[@]}"
 attached_here=1
 
 # RSS cannot steer packets while receive hashing is disabled. Check it after

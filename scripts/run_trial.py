@@ -111,6 +111,28 @@ def auth_enabled(evidence):
     return len(raw) == 24 and struct.unpack("=QQIHH", raw)[-1] == 1
 
 
+def protpen_table_settings(evidence):
+    entries = evidence.get("maps", {}).get("rl_protpen_tcfg", {}).get("entries", [])
+    if len(entries) != 1:
+        raise TrialError("evidence lacks protected penalty table configuration")
+    value = entries[0]["value"]
+    if isinstance(value, dict):
+        return {key: int(str(value[key]), 0)
+                for key in ("buckets", "ways", "seed", "seed_high")}
+    raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
+    if len(raw) != 24:
+        raise TrialError("invalid protected penalty table configuration ABI")
+    return dict(zip(("buckets", "ways", "seed", "seed_high"),
+                    struct.unpack("=IIQQ", raw)))
+
+
+def protpen_table_seed_high(seed):
+    value = (seed + 0x9e3779b97f4a7c15) & 0xffffffffffffffff
+    value = ((value ^ (value >> 30)) * 0xbf58476d1ce4e5b9) & 0xffffffffffffffff
+    value = ((value ^ (value >> 27)) * 0x94d049bb133111eb) & 0xffffffffffffffff
+    return value ^ (value >> 31)
+
+
 def control_echo_endpoint(controller, settings, trial_id, remote_dir, action,
                           check=True):
     repo = controller.settings["remote_repository"]
@@ -321,6 +343,16 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         evidence = json.loads(evidence_local.read_text(encoding="utf-8"))
         if settings["limiter"].get("validate_senders", False) != auth_enabled(evidence):
             raise TrialError("victim sender-validation setting differs from trial configuration")
+        table_settings = protpen_table_settings(evidence)
+        limiter = settings["limiter"]
+        if (table_settings["buckets"] != limiter.get("protpen_table_buckets", 0) or
+                (table_settings["buckets"] and
+                 table_settings["ways"] != limiter.get("protpen_table_ways", 4)) or
+                (limiter.get("protpen_table_seed") is not None and
+                 (table_settings["seed"] != limiter["protpen_table_seed"] or
+                  table_settings["seed_high"] != protpen_table_seed_high(
+                      limiter["protpen_table_seed"])))):
+            raise TrialError("victim protected penalty table differs from trial configuration")
         try:
             actual_max_entries = evidence["maps"]["rl_state"]["info"]["max_entries"]
         except (KeyError, TypeError) as error:

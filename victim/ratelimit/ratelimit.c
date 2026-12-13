@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 #include <unistd.h>
 
 #include <linux/bpf.h>
@@ -56,6 +57,14 @@ struct options {
 	__u32 validation_pps;
 	__u32 validation_burst;
 	int validation_tuning_set;
+	__u32 protpen_table_buckets;
+	__u32 protpen_table_ways;
+	__u64 protpen_table_seed;
+	__u64 protpen_table_seed_high;
+	int protpen_table_ways_set;
+	int protpen_table_seed_set;
+	__be32 client_sources[RL_CLIENT_SLOTS];
+	__u32 client_count;
 };
 
 static const struct map_mode_spec *find_map_mode(const char *name) {
@@ -88,6 +97,10 @@ static void usage(const char *program) {
 		"      --validation-pin PATH  bpffs pin for temporary admission permits\n"
 		"      --validation-pps PPS   Global challenge packet rate (default: 100)\n"
 		"      --validation-burst N   Global challenge burst (default: 20)\n"
+		"      --protpen-table-buckets N  Power-of-two protected-table buckets (off by default)\n"
+		"      --protpen-table-ways N     Active slots per bucket (1..8; default: 4)\n"
+		"      --protpen-table-seed N     Optional reproducible bucket hash seed\n"
+		"      --client-source IP          Count XDP decisions for this source (up to 4)\n"
 		"      --replace           Replace an existing native-XDP program\n"
 		"      --detach            Detach the native-XDP program\n"
 		"  -h, --help              Show this help\n",
@@ -103,6 +116,18 @@ static int parse_u32(const char *text, __u32 *value) {
 	if (errno || !end || *end != '\0' || parsed == 0 || parsed > UINT_MAX)
 		return -1;
 	*value = (__u32)parsed;
+	return 0;
+}
+
+static int parse_u64(const char *text, __u64 *value) {
+	char *end = NULL;
+	unsigned long long parsed;
+
+	errno = 0;
+	parsed = strtoull(text, &end, 10);
+	if (errno || !*text || *end || *text == '-')
+		return -1;
+	*value = (__u64)parsed;
 	return 0;
 }
 
@@ -125,6 +150,10 @@ static int parse_options(int argc, char **argv, struct options *options) {
 		{ "validation-pin", required_argument, NULL, 1007 },
 		{ "validation-pps", required_argument, NULL, 1008 },
 		{ "validation-burst", required_argument, NULL, 1009 },
+		{ "protpen-table-buckets", required_argument, NULL, 1020 },
+		{ "protpen-table-ways", required_argument, NULL, 1021 },
+		{ "protpen-table-seed", required_argument, NULL, 1022 },
+		{ "client-source", required_argument, NULL, 1023 },
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
@@ -215,6 +244,28 @@ static int parse_options(int argc, char **argv, struct options *options) {
 				if (parse_u32(optarg, &options->validation_burst)) return -1;
 				options->validation_tuning_set = 1;
 				break;
+			case 1020:
+				if (parse_u32(optarg, &options->protpen_table_buckets)) return -1;
+				break;
+			case 1021:
+				if (parse_u32(optarg, &options->protpen_table_ways)) return -1;
+				options->protpen_table_ways_set = 1;
+				break;
+			case 1022:
+				if (parse_u64(optarg, &options->protpen_table_seed)) return -1;
+				options->protpen_table_seed_set = 1;
+				break;
+			case 1023: {
+				struct in_addr address;
+				if (options->client_count == RL_CLIENT_SLOTS ||
+				    inet_pton(AF_INET, optarg, &address) != 1 || !address.s_addr)
+					return -1;
+				for (__u32 i = 0; i < options->client_count; i++)
+					if (options->client_sources[i] == address.s_addr)
+						return -1;
+				options->client_sources[options->client_count++] = address.s_addr;
+				break;
+			}
 			default: 
 				return -1;
 		}
@@ -232,6 +283,17 @@ static int parse_options(int argc, char **argv, struct options *options) {
 	    (options->validation_daddr || options->validation_port ||
 	     options->validation_pin || options->validation_tuning_set))
 		return -1;
+	if (options->protpen_table_buckets) {
+		if (options->protpen_table_buckets > RL_PROTPEN_TABLE_MAX_BUCKETS ||
+		    (options->protpen_table_buckets & (options->protpen_table_buckets - 1)) ||
+		    options->protpen_table_ways < 1 ||
+		    options->protpen_table_ways > RL_PROTPEN_TABLE_MAX_WAYS ||
+		    options->key_mode != KEY_SADDR ||
+		    options->map_mode->id != RL_MAP_SHARED_LOCAL)
+			return -1;
+	} else if (options->protpen_table_ways_set || options->protpen_table_seed_set) {
+		return -1;
+	}
 	return 0;
 }
 
@@ -245,13 +307,17 @@ int main(int argc, char **argv) {
 		.key_mode = KEY_SADDR,
 		.validation_pps = 100,
 		.validation_burst = 20,
+		.protpen_table_ways = 4,
 	};
 	struct bpf_object *object = NULL;
 	struct bpf_program *program;
 	struct bpf_map *state_map;
 	struct bpf_map *auth_map;
+	struct bpf_map *protpen_table_map;
 	struct rl_config config;
 	struct rl_auth_config auth_config = {};
+	struct rl_protpen_table_config protpen_table_config = {};
+	struct rl_client_observations client_observations = {};
 	struct bpf_map_info state_info = {};
 	__u32 state_info_size = sizeof(state_info);
 	__u64 interval_ns;
@@ -259,6 +325,8 @@ int main(int argc, char **argv) {
 	__u32 attach_flags;
 	unsigned int ifindex;
 	int config_fd;
+	int protpen_table_config_fd;
+	int client_observations_fd;
 	int auth_config_fd;
 	int program_fd;
 	int err;
@@ -309,6 +377,30 @@ int main(int argc, char **argv) {
 			.daddr = options.validation_daddr,
 			.port = options.validation_port,
 			.enabled = 1,
+		};
+	}
+	if (options.protpen_table_buckets) {
+		if (!options.protpen_table_seed_set) {
+			__u64 key[2];
+			ssize_t received = getrandom(key, sizeof(key), 0);
+			if (received != (ssize_t)sizeof(key)) {
+				fprintf(stderr, "Could not generate penalty-table seed: %s\n",
+					received < 0 ? strerror(errno) : "short read");
+				return EXIT_FAILURE;
+			}
+			options.protpen_table_seed = key[0];
+			options.protpen_table_seed_high = key[1];
+		} else {
+			__u64 value = options.protpen_table_seed + 0x9e3779b97f4a7c15ULL;
+			value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+			value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+			options.protpen_table_seed_high = value ^ (value >> 31);
+		}
+		protpen_table_config = (struct rl_protpen_table_config) {
+			.buckets = options.protpen_table_buckets,
+			.ways = options.protpen_table_ways,
+			.seed = options.protpen_table_seed,
+			.seed_high = options.protpen_table_seed_high,
 		};
 	}
 	config = (struct rl_config) {
@@ -365,6 +457,19 @@ int main(int argc, char **argv) {
 			goto out;
 		}
 	}
+	protpen_table_map = bpf_object__find_map_by_name(object, "rl_protpen_tbl");
+	if (!protpen_table_map) {
+		fprintf(stderr, "BPF object has no penalty table\n");
+		err = -ENOENT;
+		goto out;
+	}
+	if (options.protpen_table_buckets) {
+		err = bpf_map__set_max_entries(protpen_table_map, options.protpen_table_buckets);
+		if (err) {
+			fprintf(stderr, "Could not size penalty table: %s\n", strerror(-err));
+			goto out;
+		}
+	}
 
 	err = bpf_object__load(object);
 	if (err) {
@@ -388,6 +493,22 @@ int main(int argc, char **argv) {
 	if (err) {
 		err = -errno;
 		fprintf(stderr, "Could not configure limiter: %s\n", strerror(errno));
+		goto out;
+	}
+	for (__u32 i = 0; i < options.client_count; i++)
+		client_observations.slots[i].source = options.client_sources[i];
+	client_observations_fd = bpf_object__find_map_fd_by_name(object, "rl_client_obs");
+	if (client_observations_fd < 0 ||
+	    bpf_map_update_elem(client_observations_fd, &zero, &client_observations, BPF_ANY)) {
+		err = client_observations_fd < 0 ? client_observations_fd : -errno;
+		fprintf(stderr, "Could not configure client observations: %s\n", strerror(-err));
+		goto out;
+	}
+	protpen_table_config_fd = bpf_object__find_map_fd_by_name(object, "rl_protpen_tcfg");
+	if (protpen_table_config_fd < 0 ||
+	    bpf_map_update_elem(protpen_table_config_fd, &zero, &protpen_table_config, BPF_ANY)) {
+		err = protpen_table_config_fd < 0 ? protpen_table_config_fd : -errno;
+		fprintf(stderr, "Could not configure penalty table: %s\n", strerror(-err));
 		goto out;
 	}
 	auth_config_fd = bpf_object__find_map_fd_by_name(object, "rl_auth_cfg");
@@ -433,6 +554,12 @@ int main(int argc, char **argv) {
 	       options.entries,
 	       options.key_mode == KEY_SADDR ? "source" : "flow");
 	printf("Map mode: %s\n", options.map_mode->name);
+	if (options.protpen_table_buckets)
+		printf("Penalty table: buckets=%u ways=%u seed=%llu seed_high=%llu raw_bytes=%zu\n",
+		       options.protpen_table_buckets, options.protpen_table_ways,
+		       (unsigned long long)options.protpen_table_seed,
+		       (unsigned long long)options.protpen_table_seed_high,
+		       (size_t)options.protpen_table_buckets * sizeof(struct rl_protpen_table_bucket));
 	if (options.validate_senders)
 		printf("Sender validation: %u control packets/s, burst %u; pin=%s\n",
 		       options.validation_pps, options.validation_burst, options.validation_pin);
