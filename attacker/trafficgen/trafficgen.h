@@ -54,6 +54,7 @@ struct timing_options {
 	uint32_t timeout_ms; // Echo timeout for loaded probes
 	uint32_t anchor_timeout_ms; // Echo timeout for warm-up, conditioning and baseline probes
 	uint32_t interval_ms; // Pause between trials
+	uint16_t burst_dport; // Closed UDP port that receives the bursts
 	uint64_t seed; // Seeds the trial classes
 	int fresh_keys; // Use a disjoint burst-key set for every trial
 	int blind_candidates; // Measure candidates without steering them by RSS class
@@ -85,7 +86,7 @@ struct tg_options {
 	uint32_t retry_pkts;     // Target packets sent after eviction traffic
 	uint32_t deadline_ms;    // Maximum warmup-to-retry duration for attack mode
 	struct timing_options timing;
-	const char *summary_file; // Optional JSON result path for attack mode
+	const char *summary_file; // Optional JSON result path for attack or timing mode
 	int dry_run;             // Print generated tuples & queues without sending
 	uint64_t trial_id;        // Identity of the fresh victim attachment
 	const char *chaff_profile; // attack chaff generator: steered or random

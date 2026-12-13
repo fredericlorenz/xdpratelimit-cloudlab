@@ -16,7 +16,7 @@ void usage(const char *program) {
 		"  -i, --interface IFACE     Experiment interface (required unless dry-run)\n"
 		"  -d, --dst IP              Victim IPv4 address (default: 10.77.0.1)\n"
 		"  -s, --src IP              Target source address (default: 10.77.0.2)\n"
-		"  -P, --profile NAME        probe, random, steered, attack, collateral\n"
+		"  -P, --profile NAME        probe, random, steered, attack, timing, collateral\n"
 		"  -k, --key source|flow     Map key dimension to vary (default: source)\n"
 		"  -p, --proto udp|tcp       Transport protocol (default: udp)\n"
 		"  -q, --target-queue QUEUE  Queue for steered traffic; attack auto-detects\n"
@@ -30,11 +30,28 @@ void usage(const char *program) {
 		"      --warmup-pkts COUNT   Target packets before chaff (default: 11)\n"
 		"      --retry-pkts COUNT    Target packets after chaff (default: 1)\n"
 		"      --deadline-ms MS      Attack recovery deadline (default: 900)\n"
-		"      --summary PATH        Write attack phase results as JSON\n"
+		"      --summary PATH        Write attack or timing results as JSON\n"
 		"      --trial-id ID         Identity shared with fresh victim attachment\n"
 		"      --chaff PROFILE       Attack chaff: steered or random (default: steered)\n"
 		"      --dry-run             Print tuples and predicted queues only\n"
-		"  -h, --help                Show this help\n\n",
+		"  -h, --help                Show this help\n\n"
+		"Timing options (--profile timing):\n"
+		"      --trials COUNT        Trials or blind candidates per pass (default: 200)\n"
+		"      --timeout-ms MS       Loaded probe timeout (default: 250)\n"
+		"      --anchor-timeout-ms MS\n"
+		"                            Warm-up and baseline probe timeout (default: 250)\n"
+		"      --interval-ms MS      Pause between trials (default: 5)\n"
+		"      --burst-dport PORT    Closed port for the bursts (default: 1235)\n"
+		"      --seed VALUE          Seed for trial classes and blind candidates (default: 1)\n"
+		"      --paired-trials       Pair same and different trials to limit drift\n"
+		"      --fresh-keys          Use disjoint burst keys in every trial\n"
+		"      --blind-candidates    Measure unsteered candidates without RSS selection\n"
+		"      --order-seed SEED     Shuffle fresh-key candidate order (0: index order)\n"
+		"      --prefill-keys N      Blind keys sent once to fill the map before trials\n"
+		"      --probe-placement P   Loaded probe placement: middle (default) or end\n"
+		"      --loaded-probes K     Probes spread through each single-key burst\n"
+		"      --passes N            Measure the blind candidate pool N times per run\n"
+		"      --adjacent-passes     Repeat each candidate back to back across passes\n\n",
 		program);
 	list_profiles();
 }
@@ -72,6 +89,54 @@ static int parse_u64(const char *text, uint64_t minimum, uint64_t *value) {
 	return 0;
 }
 
+// Parses one option of the timing profile. Returns -1 for an invalid value or an unknown option.
+static int parse_timing_option(int option, const char *arg, struct timing_options *timing) {
+	switch (option) {
+	case 1010:
+		return parse_u32(arg, 2, 1000000, &timing->trials);
+	case 1011:
+		return parse_u32(arg, 1, 60000, &timing->timeout_ms);
+	case 1012:
+		return parse_u32(arg, 1, 60000, &timing->anchor_timeout_ms);
+	case 1013:
+		return parse_u32(arg, 0, 60000, &timing->interval_ms);
+	case 1014:
+		return parse_port(arg, &timing->burst_dport);
+	case 1015:
+		return parse_u64(arg, 1, &timing->seed);
+	case 1016:
+		timing->paired_trials = 1;
+		return 0;
+	case 1017:
+		timing->fresh_keys = 1;
+		return 0;
+	case 1018:
+		timing->blind_candidates = 1;
+		return 0;
+	case 1019:
+		return parse_u64(arg, 0, &timing->order_seed);
+	case 1020:
+		return parse_u32(arg, 0, UINT16_MAX - 1, &timing->prefill_keys);
+	case 1021:
+		if (strcmp(arg, "middle") == 0)
+			timing->probe_at_end = 0;
+		else if (strcmp(arg, "end") == 0)
+			timing->probe_at_end = 1;
+		else
+			return -1;
+		return 0;
+	case 1022:
+		return parse_u32(arg, 1, TG_MAX_TIMING_PROBES, &timing->loaded_probes);
+	case 1023:
+		return parse_u32(arg, 1, 100, &timing->passes);
+	case 1024:
+		timing->adjacent_passes = 1;
+		return 0;
+	default:
+		return -1;
+	}
+}
+
 int parse_ipv4(const char *text, uint32_t *address_be) {
 	struct in_addr address;
 
@@ -104,6 +169,21 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 		{ "trial-id", required_argument, NULL, 1007 },
 		{ "chaff", required_argument, NULL, 1008 },
 		{ "packet-size", required_argument, NULL, 1009 },
+		{ "trials", required_argument, NULL, 1010 },
+		{ "timeout-ms", required_argument, NULL, 1011 },
+		{ "anchor-timeout-ms", required_argument, NULL, 1012 },
+		{ "interval-ms", required_argument, NULL, 1013 },
+		{ "burst-dport", required_argument, NULL, 1014 },
+		{ "seed", required_argument, NULL, 1015 },
+		{ "paired-trials", no_argument, NULL, 1016 },
+		{ "fresh-keys", no_argument, NULL, 1017 },
+		{ "blind-candidates", no_argument, NULL, 1018 },
+		{ "order-seed", required_argument, NULL, 1019 },
+		{ "prefill-keys", required_argument, NULL, 1020 },
+		{ "probe-placement", required_argument, NULL, 1021 },
+		{ "loaded-probes", required_argument, NULL, 1022 },
+		{ "passes", required_argument, NULL, 1023 },
+		{ "adjacent-passes", no_argument, NULL, 1024 },
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
@@ -208,7 +288,9 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 			usage(argv[0]);
 			exit(EXIT_SUCCESS);
 		default:
-			return -1;
+			if (parse_timing_option(option, optarg, &opts->timing) != 0)
+				return -1;
+			break;
 		}
 	}
 	if (optind != argc || (!opts->dry_run && !opts->ifname))

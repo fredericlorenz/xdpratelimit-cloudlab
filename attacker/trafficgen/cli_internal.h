@@ -16,4 +16,10 @@ int write_attack_summary(const struct tg_options *opts, const struct attack_resu
 
 int write_timing_summary(const struct tg_options *opts, const struct timing_result *result);
 
+void print_tuple(uint32_t index, const struct flow_tuple *tuple);
+
+struct flow_tuple target_tuple(const struct tg_options *opts, const struct rss_config *rss);
+
+int run_timing_profile(struct tg_options *opts, const struct rss_config *rss);
+
 #endif

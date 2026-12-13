@@ -6,7 +6,7 @@
 
 #include "cli_internal.h"
 
-static void print_tuple(uint32_t index, const struct flow_tuple *tuple) {
+void print_tuple(uint32_t index, const struct flow_tuple *tuple) {
 	char source[INET_ADDRSTRLEN];
 	char destination[INET_ADDRSTRLEN];
 
@@ -23,8 +23,7 @@ static void print_tuple(uint32_t index, const struct flow_tuple *tuple) {
 	}
 }
 
-static struct flow_tuple target_tuple(const struct tg_options *opts,
-				      const struct rss_config *rss) {
+struct flow_tuple target_tuple(const struct tg_options *opts, const struct rss_config *rss) {
 	struct flow_tuple target = {
 		.saddr_be = opts->src_ip_be,
 		.daddr_be = opts->dst_ip_be,
@@ -73,6 +72,16 @@ int main(int argc, char **argv) {
 		.warmup_pkts = 11,
 		.retry_pkts = 1,
 		.deadline_ms = 900,
+		.timing = {
+			.trials = 200,
+			.timeout_ms = 250,
+			.anchor_timeout_ms = 250,
+			.interval_ms = 5,
+			.burst_dport = 1235,
+			.seed = 1,
+			.loaded_probes = 1,
+			.passes = 1,
+		},
 		.chaff_profile = "steered",
 	};
 	const struct traffic_profile *profile;
@@ -108,6 +117,8 @@ int main(int argc, char **argv) {
 	}
 	if (opts.rss_file && rss_load_file(opts.rss_file, &rss) < 0)
 		return EXIT_FAILURE;
+	if (strcmp(opts.profile_name, "timing") == 0)
+		return run_timing_profile(&opts, &rss) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 
 	target = target_tuple(&opts, &rss);
 	if (is_attack) {

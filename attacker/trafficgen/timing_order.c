@@ -3,7 +3,7 @@
 
 #include "timing_internal.h"
 
-static uint64_t xorshift64_next(uint64_t *state) {
+uint64_t xorshift64_next(uint64_t *state) {
 	uint64_t value = *state;
 
 	// Marsaglia's (13, 7, 17) shifts. A zero state stays zero.

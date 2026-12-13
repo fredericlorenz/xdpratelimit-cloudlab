@@ -196,6 +196,7 @@ static const struct traffic_profile profiles[] = {
 	  gen_steered },
 	{ "attack", "Timed target warmup, RSS-steered eviction traffic, and retry",
 	  gen_steered },
+	{ "timing", "RTT timing oracle over same-queue and different-queue bursts", gen_probe },
 	{ "collateral", "Background flows (10.200.0.0/16) to measure collateral eviction",
 	  gen_collateral },
 };

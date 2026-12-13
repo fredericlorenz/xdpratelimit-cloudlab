@@ -50,6 +50,8 @@ int receive_probe_batch(int sock, const struct timing_probe_payload *expected,
 		const struct probe_time *started, uint32_t count, uint32_t timeout_ms, uint64_t *rtts_ns,
 		uint64_t *kernel_rtts_ns, uint8_t *received);
 
+uint64_t xorshift64_next(uint64_t *state);
+
 // Requires trials > 0 and a nonzero seed. Paired trials also require an even count.
 void randomized_classes(uint8_t *classes, uint32_t trials, uint64_t seed, int paired_trials);
 
