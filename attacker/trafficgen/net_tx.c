@@ -16,7 +16,6 @@
 #include "tx_internal.h"
 
 #define BATCH_SIZE 64
-#define PAYLOAD_LEN 16
 
 static uint32_t checksum_add(const void *data, size_t len, uint32_t sum) {
 	const uint8_t *bytes = data;
@@ -37,15 +36,17 @@ static uint16_t checksum_finish(uint32_t sum) {
 	return htons((uint16_t)~sum);
 }
 
-static size_t build_packet(uint8_t *buf, const struct flow_tuple *tuple) {
-	memset(buf, 0, MAX_PACKET_LEN);
+// The caller guarantees that packet_len covers the IPv4 and transport headers
+static size_t build_packet(uint8_t *buf, const struct flow_tuple *tuple, size_t packet_len) {
 	struct iphdr *ip = (struct iphdr *)buf;
-	size_t l4_len = (tuple->proto == IPPROTO_TCP) ? sizeof(struct tcphdr) : sizeof(struct udphdr);
-	size_t total_len = sizeof(struct iphdr) + l4_len + PAYLOAD_LEN;
+	size_t l4_len = tuple->proto == IPPROTO_TCP ? sizeof(struct tcphdr) : sizeof(struct udphdr);
+	size_t payload_len = packet_len - sizeof(*ip) - l4_len;
+
+	memset(buf, 0, packet_len);
 
 	ip->ihl = 5;
 	ip->version = 4;
-	ip->tot_len = htons((uint16_t)total_len);
+	ip->tot_len = htons((uint16_t)packet_len);
 	ip->id = htons(0x1234);
 	ip->ttl = 64;
 	ip->protocol = tuple->proto;
@@ -58,12 +59,12 @@ static size_t build_packet(uint8_t *buf, const struct flow_tuple *tuple) {
 
 		udp->source = tuple->sport_be;
 		udp->dest = tuple->dport_be;
-		udp->len = htons((uint16_t)(sizeof(*udp) + PAYLOAD_LEN));
+		udp->len = htons((uint16_t)(sizeof(*udp) + payload_len));
 		udp->check = 0; // Optional for IPv4 UDP
 	} else {
 		struct tcphdr *tcp = (struct tcphdr *)(buf + sizeof(*ip));
 		uint32_t sum = 0;
-		size_t tcp_len = sizeof(*tcp) + PAYLOAD_LEN;
+		size_t tcp_len = sizeof(*tcp) + payload_len;
 
 		tcp->source = tuple->sport_be;
 		tcp->dest = tuple->dport_be;
@@ -80,7 +81,7 @@ static size_t build_packet(uint8_t *buf, const struct flow_tuple *tuple) {
 		tcp->check = checksum_finish(sum);
 	}
 
-	return total_len;
+	return packet_len;
 }
 
 uint64_t monotonic_ns(void) {
@@ -124,6 +125,7 @@ int open_tx_context(const struct tg_options *opts, struct tx_context *tx) {
 	tx->dst.sin_family = AF_INET;
 	tx->dst.sin_addr.s_addr = opts->dst_ip_be;
 	tx->rate_pps = opts->rate_pps;
+	tx->packet_size = opts->packet_size;
 	tx->start_ns = monotonic_ns();
 	if (tx->start_ns == 0) {
 		perror("clock_gettime");
@@ -161,7 +163,7 @@ static ssize_t send_paced(struct tx_context *tx, const struct flow_tuple *tuples
 
 	for (size_t i = 0; i < num_tuples; i++) {
 		for (uint32_t repetition = 0; repetition < packets_per_tuple; repetition++) {
-			size_t packet_len = build_packet(packet, &tuples[i]);
+			size_t packet_len = build_packet(packet, &tuples[i], tx->packet_size);
 			ssize_t result;
 
 			wait_for_packet_slot(tx);
@@ -207,7 +209,8 @@ static ssize_t send_batched(struct tx_context *tx, const struct flow_tuple *tupl
 			size_t tuple_index = (logical_index + i) / packets_per_tuple;
 
 			iovecs[i].iov_base = packet_buffers[i];
-			iovecs[i].iov_len = build_packet(packet_buffers[i], &tuples[tuple_index]);
+			iovecs[i].iov_len = build_packet(packet_buffers[i], &tuples[tuple_index],
+					tx->packet_size);
 			messages[i].msg_hdr.msg_name = &tx->dst;
 			messages[i].msg_hdr.msg_namelen = sizeof(tx->dst);
 			messages[i].msg_hdr.msg_iov = &iovecs[i];

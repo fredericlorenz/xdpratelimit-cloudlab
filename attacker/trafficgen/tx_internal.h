@@ -13,6 +13,7 @@ struct tx_context {
 	uint64_t next_send_ns;
 	uint64_t packet_index;
 	uint32_t rate_pps;
+	uint32_t packet_size;
 };
 
 uint64_t monotonic_ns(void);

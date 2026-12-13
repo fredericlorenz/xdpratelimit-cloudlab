@@ -8,7 +8,10 @@
 
 #define RSS_KEY_LEN 128 // Maximum supported key length; four-tuple hashing uses 16 bytes
 #define RSS_INDIR_MAX 4096
-#define MAX_PACKET_LEN 128
+#define MAX_PACKET_LEN 1500
+// IPv4 and transport headers plus the original 16-byte payload, default sizes.
+#define TG_MIN_UDP_PACKET_LEN 44
+#define TG_MIN_TCP_PACKET_LEN 56
 #define TG_QUEUE_UNKNOWN UINT32_MAX
 
 enum tg_key_mode {
@@ -56,6 +59,7 @@ struct tg_options {
 	int target_queue;        // 0..N-1 for steered, -1 for any
 	uint32_t num_keys;       // Number of unique keys (K)
 	uint32_t pkts_per_key;   // Packets sent per key (1 vs 2+)
+	uint32_t packet_size;    // IPv4 packet size, excluding the Ethernet header
 	uint32_t rate_pps;       // 0 = unthrottled burst, >0 = paced pps
 	uint32_t warmup_pkts;    // Target packets sent before eviction traffic
 	uint32_t retry_pkts;     // Target packets sent after eviction traffic

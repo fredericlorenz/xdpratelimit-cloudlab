@@ -21,10 +21,12 @@ static int write_attack_json(FILE *output, const struct tg_options *opts,
 		    "\"trial_id\":%llu,"
 		    "\"target_source\":\"%s\","
 		    "\"chaff_profile\":\"%s\","
+		    "\"packet_size\":%u,"
 		    "\"target_queue\":%u,",
 		    (unsigned long long)opts->trial_id,
 		    source,
 		    opts->chaff_profile,
+		    opts->packet_size,
 		    result->target_queue) < 0)
 		return -1;
 

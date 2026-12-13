@@ -14,7 +14,7 @@ Use it only on an isolated experiment interface. Transmission requires root or `
 | `attack` | Run warm-up, steered or random chaff, and retry. |
 | `collateral` | Generate separate sources for collateral-eviction measurements. |
 
-Standalone profiles support source-address or flow keys and UDP or TCP packets. The audited `attack` workflow currently targets a source-address limiter. RSS prediction supports IPv4 four-tuple Toeplitz hashing with either no input transformation or symmetric OR-XOR.
+Standalone profiles support source-address or flow keys and UDP or TCP packets. The audited `attack` workflow currently targets a source-address limiter. RSS prediction supports IPv4 four-tuple Toeplitz hashing with either no input transformation or symmetric OR-XOR. Packets carry a 16-byte zero payload by default. `--packet-size` sets the IPv4 packet size up to 1500 bytes.
 
 ## Build and test
 

@@ -22,6 +22,7 @@ void usage(const char *program) {
 		"  -q, --target-queue QUEUE  Queue for steered traffic; attack auto-detects\n"
 		"  -n, --keys COUNT          Number of disposable keys (default: 256)\n"
 		"  -c, --pkts-per-key COUNT  Chaff packets per key (default: 1)\n"
+		"      --packet-size BYTES   IPv4 size, up to 1500 (default: 44 UDP, 56 TCP)\n"
 		"  -r, --rate PPS            0 for unthrottled, otherwise 1..1e9 pps\n"
 		"  -x, --rss-file PATH       rss.conf generated from the victim\n"
 		"      --sport PORT          Target source port (default: 50000)\n"
@@ -102,6 +103,7 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 		{ "dry-run", no_argument, NULL, 1006 },
 		{ "trial-id", required_argument, NULL, 1007 },
 		{ "chaff", required_argument, NULL, 1008 },
+		{ "packet-size", required_argument, NULL, 1009 },
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
@@ -197,6 +199,10 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 			if (strcmp(optarg, "steered") != 0 && strcmp(optarg, "random") != 0)
 				return -1;
 			opts->chaff_profile = optarg;
+			break;
+		case 1009:
+			if (parse_u32(optarg, TG_MIN_UDP_PACKET_LEN, MAX_PACKET_LEN, &opts->packet_size) != 0)
+				return -1;
 			break;
 		case 'h':
 			usage(argv[0]);

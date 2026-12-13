@@ -41,6 +41,22 @@ static struct flow_tuple target_tuple(const struct tg_options *opts,
 	return target;
 }
 
+// The protocol's minimum size is also its default, which keeps the original 16-byte payload.
+static int resolve_packet_size(struct tg_options *opts) {
+	uint32_t minimum;
+
+	minimum = opts->proto == TG_PROTO_TCP ? TG_MIN_TCP_PACKET_LEN : TG_MIN_UDP_PACKET_LEN;
+	if (opts->packet_size == 0)
+		opts->packet_size = minimum;
+
+	if (opts->packet_size < minimum) {
+		fprintf(stderr, "Packet size must be at least %u bytes\n", minimum);
+		return -1;
+	}
+
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	struct tg_options opts = {
 		.profile_name = "probe",
@@ -73,6 +89,8 @@ int main(int argc, char **argv) {
 		usage(argv[0]);
 		return EXIT_FAILURE;
 	}
+	if (resolve_packet_size(&opts) != 0)
+		return EXIT_FAILURE;
 	profile = find_profile(opts.profile_name);
 	if (!profile) {
 		fprintf(stderr, "Unknown profile: %s\n", opts.profile_name);
