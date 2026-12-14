@@ -236,6 +236,9 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
         settings["traffic"]["destination_port"],
         limiter.get("validation_pps", 100),
         limiter.get("validation_burst", 20),
+        limiter.get("protpen_table_buckets", 0),
+        limiter.get("protpen_table_ways", 4),
+        "" if limiter.get("protpen_table_seed") is None else limiter["protpen_table_seed"],
     ]
     controller.remote_command("victim", command, "attach limiter and export RSS")
 

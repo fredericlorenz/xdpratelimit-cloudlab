@@ -13,7 +13,7 @@ MAP_MODES = {
     "hash-shared", "hash-percpu",
 }
 LOCAL_LRU_MODES = {"shared-local", "percpu-local"}
-EXPECTATIONS = {"reset", "retained", "either", "missteered"}
+EXPECTATIONS = {"reset", "retained", "protected", "either", "missteered"}
 TRANSFORMS = {"auto", "none", "symmetric-or-xor"}
 KEY_MODES = {"source", "flow"}
 PROTOCOLS = {"udp", "tcp"}
@@ -25,6 +25,8 @@ MATRIX_NAME_KEYS = {
     "limiter.entries_per_lru": "lru-entries",
     "limiter.max_entries": "max-entries",
     "limiter.validate_senders": "validate",
+    "limiter.protpen_table_buckets": "protpen-table-buckets",
+    "limiter.protpen_table_ways": "protpen-table-ways",
     "traffic.chaff": "chaff",
 }
 
@@ -54,6 +56,7 @@ ALLOWED_SECTIONS = {
         "target_source",
         "validate_senders", "validation_pps", "validation_burst",
         "validation_lifetime_seconds",
+        "protpen_table_buckets", "protpen_table_ways", "protpen_table_seed",
     },
     "traffic": {
         "destination", "source", "key", "protocol", "target_queue", "keys",
@@ -62,7 +65,7 @@ ALLOWED_SECTIONS = {
         "prediction_transform",
         "dry_run_first", "echo_endpoint",
     },
-    "verification": {"expect", "drain_seconds"},
+    "verification": {"expect", "drain_seconds", "map_memory_budget_bytes"},
     "cleanup": {"detach"},
     "validation": {
         "mode", "sources", "packets", "samples", "pace_ms", "pace_us",
@@ -71,9 +74,11 @@ ALLOWED_SECTIONS = {
 }
 OPTIONAL_SECTIONS = {"validation"}
 OPTIONAL_FIELDS = {
+    "verification": {"map_memory_budget_bytes"},
     "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
     "limiter": {"entries_per_lru", "max_entries", "validate_senders",
-                "validation_pps", "validation_burst", "validation_lifetime_seconds"},
+                "validation_pps", "validation_burst", "validation_lifetime_seconds",
+                "protpen_table_buckets", "protpen_table_ways", "protpen_table_seed"},
     "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint"},
     "validation": {
         "packets", "samples", "pace_ms", "pace_us", "expect_budget_drops",
@@ -264,12 +269,28 @@ def validate_trial(trial):
     limiter.setdefault("validation_pps", 100)
     limiter.setdefault("validation_burst", 20)
     limiter.setdefault("validation_lifetime_seconds", 10)
+    limiter.setdefault("protpen_table_buckets", 0)
+    limiter.setdefault("protpen_table_ways", 4)
+    limiter.setdefault("protpen_table_seed", None)
     require_bool(limiter["validate_senders"], "limiter.validate_senders")
     require_int(limiter["validation_pps"], "limiter.validation_pps", 1, 1000000000)
     require_int(limiter["validation_burst"], "limiter.validation_burst", 1,
                 0xffffffff)
     require_int(limiter["validation_lifetime_seconds"],
                 "limiter.validation_lifetime_seconds", 1, 3600)
+    require_int(limiter["protpen_table_buckets"], "limiter.protpen_table_buckets", 0, 65536)
+    require_int(limiter["protpen_table_ways"], "limiter.protpen_table_ways", 1, 8)
+    if limiter["protpen_table_buckets"] and (
+        limiter["protpen_table_buckets"] & (limiter["protpen_table_buckets"] - 1) or
+        limiter["key"] != "source" or limiter["map_mode"] != "shared-local"
+    ):
+        fail("protected penalty table requires source keys, shared-local mode, "
+             "and a power-of-two bucket count")
+    if limiter["protpen_table_seed"] is not None:
+        require_int(limiter["protpen_table_seed"], "limiter.protpen_table_seed", 0,
+                    0xffffffffffffffff)
+        if not limiter["protpen_table_buckets"]:
+            fail("limiter.protpen_table_seed requires a nonzero limiter.protpen_table_buckets")
     require_int(limiter["rate_pps"], "limiter.rate_pps", 1)
     require_int(limiter["burst"], "limiter.burst", 1)
     if limiter["key"] not in KEY_MODES:
@@ -332,6 +353,9 @@ def validate_trial(trial):
     require_int(traffic["deadline_ms"], "traffic.deadline_ms", 1)
 
     verification = trial["verification"]
+    if "map_memory_budget_bytes" in verification:
+        require_int(verification["map_memory_budget_bytes"],
+                    "verification.map_memory_budget_bytes", 1)
     if verification["expect"] not in EXPECTATIONS:
         fail(f"verification.expect must be one of {sorted(EXPECTATIONS)}")
     if verification["expect"] == "missteered":

@@ -1,0 +1,9 @@
+version: 1
+kind: protpen-table-live-workload
+victim_ip: 10.77.0.1
+sender_ip: 10.77.0.2
+profile: random
+keys: 64
+packets_per_key: 11
+rate_pps: 10000
+destination_port: 12345

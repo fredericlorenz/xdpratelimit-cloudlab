@@ -1,0 +1,30 @@
+version: 1
+kind: protpen-table-limiter
+rate_pps: 10
+burst: 10
+entries_per_lru: 16
+conditions:
+  lru: {validate_senders: false, buckets: 0, ways: 4, client_sources: []}
+  table16: {validate_senders: false, buckets: 16, ways: 4, client_sources: []}
+  table64: {validate_senders: false, buckets: 64, ways: 4, client_sources: []}
+  table256: {validate_senders: false, buckets: 256, ways: 4, client_sources: []}
+  clients-lru:
+    validate_senders: false
+    buckets: 0
+    ways: 4
+    client_sources: [10.77.0.3, 10.77.0.4, 10.77.0.5, 10.77.0.6]
+  clients-table:
+    validate_senders: false
+    buckets: 16
+    ways: 4
+    client_sources: [10.77.0.3, 10.77.0.4, 10.77.0.5, 10.77.0.6]
+  clients-lru-validation:
+    validate_senders: true
+    buckets: 0
+    ways: 4
+    client_sources: [10.77.0.3, 10.77.0.4, 10.77.0.5, 10.77.0.6]
+  clients-table-validation:
+    validate_senders: true
+    buckets: 16
+    ways: 4
+    client_sources: [10.77.0.3, 10.77.0.4, 10.77.0.5, 10.77.0.6]

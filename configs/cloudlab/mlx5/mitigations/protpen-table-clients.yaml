@@ -1,0 +1,12 @@
+# Controlled lab mix at a limiter rate of 10 packets/s and burst of 10.
+version: 1
+kind: protpen-table-clients
+victim_ip: 10.77.0.1
+service_port: 12345
+validation_port: 1234
+duration_seconds: 30
+clients:
+  - {source: 10.77.0.3, class: normal, period_ms: 200, packets_per_period: 1}
+  - {source: 10.77.0.4, class: normal, period_ms: 100, packets_per_period: 1}
+  - {source: 10.77.0.5, class: normal, period_ms: 1000, packets_per_period: 5}
+  - {source: 10.77.0.6, class: over-limit, period_ms: 1000, packets_per_period: 20}

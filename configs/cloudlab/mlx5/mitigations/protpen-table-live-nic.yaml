@@ -1,0 +1,6 @@
+# Passive attached-XDP sample during an independently supplied benign workload.
+version: 1
+kind: protpen-table-live-nic
+victim_experiment_ip: 10.77.0.1
+duration_seconds: 60
+minimum_rx_packets: 1000

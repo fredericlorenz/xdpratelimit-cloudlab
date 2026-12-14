@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -61,6 +62,9 @@ def defaults():
 
 
 class CommandTests(unittest.TestCase):
+    def test_reproducible_table_seed_derivation(self):
+        self.assertEqual(run_trial.protpen_table_seed_high(0), 0xe220a8397b1dcdaf)
+
     def test_no_key_configuration_dispatches_to_no_key_controller(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / "no-key.yaml"
@@ -117,7 +121,8 @@ class CommandTests(unittest.TestCase):
         run_trial.attach_and_export(controller, settings, 123,
                                     "/tmp/trials/123", 512)
         loader = controller.remote_command.call_args.args[1]
-        self.assertEqual([1, 1234, 80, 12], loader[-4:])
+        self.assertEqual([1, 1234, 80, 12], loader[-7:-3])
+        self.assertEqual([0, 4, ""], loader[-3:])
         run_trial.control_echo_endpoint(
             controller, settings, 123, "/tmp/trials/123", "start")
         endpoint = controller.remote_command.call_args.args[1]
@@ -133,6 +138,14 @@ class CommandTests(unittest.TestCase):
         run_trial.validate_sender(controller, settings)
         client = controller.remote_command.call_args.args[1]
         self.assertEqual(["--port", 1234], client[-2:])
+
+    def test_protpen_table_evidence_decodes_dict_and_raw_values(self):
+        expected = {"buckets": 1024, "ways": 4, "seed": 17, "seed_high": 23}
+        for value in (expected, list(struct.pack("=IIQQ", 1024, 4, 17, 23))):
+            evidence = {"maps": {"rl_protpen_tcfg": {
+                "entries": [{"key": 0, "value": value}],
+            }}}
+            self.assertEqual(run_trial.protpen_table_settings(evidence), expected)
 
     def test_validation_command_uses_configured_sources_and_mode(self):
         settings = defaults()
