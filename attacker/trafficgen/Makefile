@@ -13,6 +13,12 @@ trafficgen: $(OBJS)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJS) trafficgen
+	rm -f $(OBJS) trafficgen test_schedule
 
-.PHONY: all clean
+test_schedule: tests/test_schedule.c net_tx.c
+	$(CC) $(CFLAGS) -I. $^ -o $@
+
+check: test_schedule
+	./test_schedule
+
+.PHONY: all check clean

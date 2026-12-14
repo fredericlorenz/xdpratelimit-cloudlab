@@ -8,17 +8,23 @@ USER_CFLAGS := -O2 -g -Wall -Wextra
 LIBBPF_CFLAGS := $(shell $(PKG_CONFIG) --cflags libbpf)
 LIBBPF_LIBS := $(shell $(PKG_CONFIG) --libs libbpf)
 
-.PHONY: all benchmark check clean
+.PHONY: all benchmark contention-benchmark check clean
 
-all: ratelimit.bpf.o ratelimit
+all: ratelimit.bpf.o ratelimit_sketch.bpf.o ratelimit
 
-benchmark: ratelimit.bpf.o ratelimit_bench
+benchmark: ratelimit.bpf.o ratelimit_sketch.bpf.o ratelimit_bench
 
-check: ratelimit.bpf.o ratelimit_protpen_table_test
+contention-benchmark: ratelimit_sketch.bpf.o ratelimit_contention_bench
+
+check: ratelimit.bpf.o ratelimit_sketch.bpf.o ratelimit_sketch_test ratelimit_protpen_table_test
+	./ratelimit_sketch_test ./ratelimit_sketch.bpf.o
 	./ratelimit_protpen_table_test ./ratelimit.bpf.o
 
 ratelimit.bpf.o: ratelimit.bpf.c ratelimit.h
 	$(CLANG) $(BPF_CPPFLAGS) $(BPF_CFLAGS) -c $< -o $@
+
+ratelimit_sketch.bpf.o: ratelimit.bpf.c ratelimit.h
+	$(CLANG) $(BPF_CPPFLAGS) $(BPF_CFLAGS) -DRL_SKETCH_VARIANT -c $< -o $@
 
 ratelimit: ratelimit.c ratelimit.h
 	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
@@ -26,8 +32,14 @@ ratelimit: ratelimit.c ratelimit.h
 ratelimit_bench: ratelimit_bench.c ratelimit.h
 	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
 
+ratelimit_contention_bench: ratelimit_contention_bench.c ratelimit.h
+	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS) -pthread
+
+ratelimit_sketch_test: ratelimit_sketch_test.c ratelimit.h
+	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
+
 ratelimit_protpen_table_test: ratelimit_protpen_table_test.c ratelimit.h
 	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS) -pthread
 
 clean:
-	rm -f ratelimit.bpf.o ratelimit ratelimit_bench ratelimit_protpen_table_test
+	rm -f ratelimit.bpf.o ratelimit_sketch.bpf.o ratelimit ratelimit_bench ratelimit_contention_bench ratelimit_sketch_test ratelimit_protpen_table_test

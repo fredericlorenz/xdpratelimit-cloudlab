@@ -16,7 +16,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "victim/ratelimit"))
 from stats import FIELDS, counters, map_entries, number  # noqa: E402
-from verify_attack import (AUTH_CONFIG_FIELDS, CONFIG_FIELDS,  # noqa: E402
+from verify_attack import (AUTH_CONFIG_FIELDS, CONFIG_FIELDS, SKETCH_CONFIG_FIELDS,  # noqa: E402
                            PROTPEN_TABLE_CONFIG_FIELDS, PROTPEN_TABLE_STATS_FIELDS,
                            decode)
 from protpen_table_equal_memory import capture as capture_memory  # noqa: E402
@@ -137,7 +137,15 @@ def limiter_settings(maps, counters, memory):
                                       str(maps[name])))
         if len(entries) != 1 or number(entries[0]["key"]) != 0:
             raise ValueError(f"unexpected {name} keys")
-        return decode(entries[0]["value"], fields, fmt)
+        raw = entries[0]["value"]
+        if name == "rl_config":
+            if isinstance(raw, dict):
+                result = decode(raw, fields, fmt)
+                result.update({field: number(raw.get(field, 0))
+                               for field in SKETCH_CONFIG_FIELDS})
+                return result
+            return decode(raw, fields + SKETCH_CONFIG_FIELDS, "=QQIIIIIIQIIQ")
+        return decode(raw, fields, fmt)
 
     state = [item for item in memory["maps"] if item["name"] == "rl_state"]
     if len(state) != 1:
@@ -146,7 +154,9 @@ def limiter_settings(maps, counters, memory):
             "validation": value("rl_auth_cfg", AUTH_CONFIG_FIELDS, "=QQIHH"),
             "table": value("rl_protpen_tcfg", PROTPEN_TABLE_CONFIG_FIELDS, "=IIQQ"),
             "state_max_entries": state[0]["max_entries"],
-            "client_sources": list(counters["rl_client_obs"])}
+            "client_sources": list(counters["rl_client_obs"]),
+            "program_variant": ("sketch" if any(item["name"] == "rl_sketch_tat"
+                                                for item in memory["maps"]) else "table")}
 
 
 def load_limiter_config(path, condition):
@@ -158,11 +168,16 @@ def load_limiter_config(path, condition):
             condition not in document["conditions"]):
         raise ValueError("invalid expected limiter condition")
     selected = document["conditions"][condition]
-    if not isinstance(selected, dict) or set(selected) != {
-            "validate_senders", "buckets", "ways", "client_sources"}:
+    required = {"validate_senders", "buckets", "ways", "client_sources"}
+    optional = {"sketch_rows", "sketch_columns", "sketch_seed", "program_variant"}
+    if not isinstance(selected, dict) or not required <= set(selected) or set(selected) - required - optional:
         raise ValueError("invalid expected limiter settings")
     config = {**{key: document[key] for key in
                  ("rate_pps", "burst", "entries_per_lru")}, **selected}
+    config.setdefault("sketch_rows", 0)
+    config.setdefault("sketch_columns", 4096)
+    config.setdefault("sketch_seed", None)
+    config.setdefault("program_variant", "sketch" if config["sketch_rows"] else "table")
     if (any(type(config[key]) is not int or config[key] < 1 for key in
             ("rate_pps", "burst", "entries_per_lru", "ways")) or
             type(config["buckets"]) is not int or config["buckets"] < 0 or
@@ -171,7 +186,18 @@ def load_limiter_config(path, condition):
             not isinstance(config["client_sources"], list) or
             len(config["client_sources"]) > 4 or
             any(not isinstance(source, str) for source in config["client_sources"]) or
-            len(set(config["client_sources"])) != len(config["client_sources"])):
+            len(set(config["client_sources"])) != len(config["client_sources"]) or
+            type(config["sketch_rows"]) is not int or not 0 <= config["sketch_rows"] <= 4 or
+            type(config["sketch_columns"]) is not int or
+            not 16 <= config["sketch_columns"] <= 65536 or
+            config["sketch_columns"] & (config["sketch_columns"] - 1) or
+            (config["sketch_seed"] is not None and
+             (type(config["sketch_seed"]) is not int or
+              not 0 <= config["sketch_seed"] <= 0xffffffffffffffff or
+              not config["sketch_rows"])) or
+            config["program_variant"] not in ("table", "sketch") or
+            (config["sketch_rows"] and config["program_variant"] != "sketch") or
+            (config["buckets"] and config["program_variant"] != "table")):
         raise ValueError("invalid expected limiter values")
     for source in config["client_sources"]:
         IPv4Address(source)
@@ -179,6 +205,8 @@ def load_limiter_config(path, condition):
 
 
 def verify_limiter(report, expected):
+    expected = {"sketch_rows": 0, "sketch_columns": 4096,
+                "sketch_seed": None, "program_variant": "table", **expected}
     actual = report["settings"]
     limiter, table = actual["limiter"], actual["table"]
     maps = {item["name"]: item for item in report["memory"]["maps"]}
@@ -193,7 +221,19 @@ def verify_limiter(report, expected):
               (not table["buckets"] or table["ways"] == expected["ways"]) and
               maps["rl_state"]["type"] == "lru_hash" and
               maps["rl_state"]["flags"] & 2 and
-              maps["rl_protpen_tbl"]["max_entries"] == max(1, table["buckets"]) and
+              (maps.get("rl_protpen_tbl", {}).get("max_entries") == max(1, table["buckets"])
+               if expected["program_variant"] == "table" else
+               "rl_protpen_tbl" not in maps) and
+              limiter.get("sketch_rows", 0) == expected["sketch_rows"] and
+              (not expected["sketch_rows"] or
+               (limiter["sketch_columns"] == expected["sketch_columns"] and
+                maps.get("rl_sketch_tat", {}).get("max_entries") ==
+                expected["sketch_rows"] * expected["sketch_columns"] and
+                maps.get("rl_sketch_guard", {}).get("max_entries") ==
+                expected["sketch_columns"])) and
+              (expected["sketch_seed"] is None or
+               limiter["sketch_seed"] == expected["sketch_seed"]) and
+              actual.get("program_variant", "table") == expected["program_variant"] and
               actual["state_max_entries"] == expected["entries_per_lru"] *
               report["memory"]["possible_cpus"] and
               actual["client_sources"] == expected["client_sources"])

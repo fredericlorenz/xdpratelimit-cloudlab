@@ -31,6 +31,31 @@ class LiveNicTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "attached limiter differs"):
             live.verify_limiter(report, expected)
 
+    def test_sketch_client_condition_requires_sketch_program_and_dimensions(self):
+        root = Path(__file__).resolve().parents[2]
+        path = root / "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml"
+        expected = live.load_limiter_config(path, "clients-sketch")
+        self.assertEqual((expected["sketch_rows"], expected["sketch_columns"]), (3, 64))
+        report = {"settings": {"limiter": {"rate_pps": 10, "burst": 10,
+                                           "interval_ns": 100000000,
+                                           "tolerance_ns": 900000000,
+                                           "key_mode": 0, "map_mode": 1,
+                                           "sketch_rows": 3, "sketch_columns": 64,
+                                           "sketch_seed": 1},
+                               "validation": {"enabled": 0},
+                               "table": {"buckets": 0, "ways": 4},
+                               "state_max_entries": 512,
+                               "program_variant": "sketch",
+                               "client_sources": expected["client_sources"]},
+                  "memory": {"possible_cpus": 32,
+                             "maps": [{"name": "rl_state", "type": "lru_hash", "flags": 2},
+                                      {"name": "rl_sketch_tat", "max_entries": 192},
+                                      {"name": "rl_sketch_guard", "max_entries": 64}]}}
+        live.verify_limiter(report, expected)
+        report["memory"]["maps"][1]["max_entries"] = 128
+        with self.assertRaisesRegex(ValueError, "attached limiter differs"):
+            live.verify_limiter(report, expected)
+
     def test_passive_sample_checks_packet_accounting(self):
         def values(rx):
             return {field: rx if field in ("rx", "passed") else 0

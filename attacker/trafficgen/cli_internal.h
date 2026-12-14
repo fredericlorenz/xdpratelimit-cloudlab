@@ -13,6 +13,10 @@ int parse_ipv4(const char *text, uint32_t *address_be);
 int parse_options(int argc, char **argv, struct tg_options *opts);
 
 int write_attack_summary(const struct tg_options *opts, const struct attack_result *result);
+int write_workload_summary(const struct tg_options *opts,
+			   const struct workload_result *result,
+			   const struct flow_tuple *tuples,
+			   size_t num_tuples);
 
 int write_timing_summary(const struct tg_options *opts, const struct timing_result *result);
 

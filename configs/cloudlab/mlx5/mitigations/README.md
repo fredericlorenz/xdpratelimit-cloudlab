@@ -1,69 +1,61 @@
-# CloudLab mlx5 mitigation experiments
+# CloudLab mlx5 mitigation studies
 
-The matched-trial controller requires both hosts at the same clean commit. It builds, attaches a fresh limiter, checks RSS and packet accounting, archives each trial, then detaches.
-
-## Sender validation
-
-Run `sender-validation.yaml` with `python3 scripts/run_trial.py --victim cl-victim --attacker cl-sender --config CONFIG`. It keeps both resets and retained state across 30 fresh-map trials per condition. With validation on, the verifier requires all 512 chaff packets rejected before allocation, one consumed permit and state insertion, and complete target/queue evidence.
-
-Focused configs use the same controller and five fresh-map repetitions each. Lab-owned `10.77.0.2`, `.3`, and `.4` receive replies; replayed cookies do not count as independently reply-capable addresses.
-
-| Config | Required observation |
-|---|---|
-| `sender-validation-admission.yaml` | Three handshakes and application replies; six control passes, three permits consumed and state insertions, three ordinary packets. |
-| `sender-validation-replay.yaml` | Same-address replay acknowledged before expiry; different-address and expired replays rejected. Two independent admissions; seven control passes, two permits and insertions. |
-| `sender-validation-budget.yaml` | Eight paced requests pass; a 16-request burst admits four and drops 12, without state allocation. |
-| `sender-validation-handshake.yaml` | Thirty two-flight handshakes and paired replies; 60 control passes, one permit and insertion. The archive separates first admission from 29 later exchanges. |
-| `sender-validation-hot-path.yaml` | Twenty paired kernel-duration samples with validation off/on, each repeating 100,000 packets. |
-
-Handshake RTT describes this isolated link. `BPF_PROG_TEST_RUN` duration describes the established-source XDP path on the tested kernel/CPU; neither measures Internet latency, NIC throughput, endpoint CPU, or new-sender XDP cost.
-
-## Protected penalty table
-
-[Matched RSS trial](protpen-table-eviction.yaml): 80 trials at the same ordinary LRU capacity, plus 60 trials comparing the table, a larger LRU, and a non-evicting hash at matched map memory. Each condition has ten fresh-map repetitions.
+Run a plan first, then the selected config, from a controller with management SSH to both nodes:
 
 ```sh
 python3 scripts/run_trial.py --victim cl-victim --attacker cl-sender \
-  --config configs/cloudlab/mlx5/mitigations/protpen-table-eviction.yaml
+  --config configs/cloudlab/mlx5/mitigations/CONFIG.yaml --plan
 ```
 
-Use the `matched-memory-*` arms for the headline comparison. Their budgets were calibrated on the 32-possible-CPU CloudLab victim, separately for validation off/on. The runner archives total map `bytes_memlock` and rejects charges outside the 5% band below the configured budget. Recalibrate on a different host if needed.
+Remove `--plan` to collect data. The controller requires clean, matching remote commits; it builds, checks RSS and packet accounting, archives each fresh-map trial, and detaches XDP. A `passed` trial means its evidence is valid, not that the mitigation was effective. Compare `protected`, `retained`, and `reset` separately: retaining the LRU entry does not prove penalty protection.
 
-Report `reset`, `retained`, `protected`, `guard_busy`, and `internal_error` separately, along with state insertion failures for the hash. Protection begins only at a rate drop. Run `sudo make -C victim/ratelimit check` for kernel correctness.
+## Sender validation
 
-For other live workloads, attach a **fresh** source-key, shared-local limiter at 10 packets/s and burst 10; build `attacker/trafficgen/trafficgen` on the sender. [Live limiter conditions](protpen-table-live-limiter.yaml) specify LRU, 16/64/256-bucket tables, and client variants. The runner rejects mismatched attachment settings, client IPs, or map size. Example:
+`sender-validation.yaml` compares validation off/on across 30 trials per arm. With validation on, unvalidated chaff must be rejected before state allocation. Focused configs have five repetitions each:
+
+| Config | Question |
+|---|---|
+| `sender-validation-admission.yaml` | Can three reply-capable clients join and receive application replies? |
+| `sender-validation-replay.yaml` | Which same-address, different-address, and expired cookie replays are accepted? |
+| `sender-validation-budget.yaml` | Does the global challenge budget bound bursts? |
+| `sender-validation-handshake.yaml` | What is the two-flight handshake RTT on this link? |
+| `sender-validation-hot-path.yaml` | What is established-source kernel test-run cost with validation off/on? |
+
+Replay does not prove a new address is reply-capable. RTT is link-specific; kernel test-run time is not NIC throughput.
+
+## Penalty sketch
+
+| Config | Question |
+|---|---|
+| `penalty-sketch-eviction.yaml` | Does sketch-on block a premature retry after LRU pressure, compared with sketch-off? |
+| `penalty-sketch-validation.yaml` | Does adding the sketch change results when validation already rejects chaff? |
+| `penalty-sketch-fresh-sources.yaml` | How does width affect first-packet drops for synthetic identities? |
+| `penalty-sketch-layout.yaml` | How do one, two, or four rows behave with 4096 timestamp cells? |
+| `penalty-sketch-hot-path.yaml` | How does established-source kernel test-run cost change with row count? |
+| `penalty-sketch-contention.yaml` | How often do concurrent kernel test runs hit the first-row guard? |
+| `penalty-sketch-live-contention-{1q,4q}.yaml` | Does real one- versus four-queue RSS produce guard-busy drops? |
+
+Fresh-source trials use one packet per synthetic identity and burst one; report collision-related rate drops separately from guard-busy drops. The layout trial fixes timestamp-cell count, not total map memory. Kernel test-run studies do not send NIC traffic. Live contention trials record sender, NIC, XDP, RSS, CPU and seed evidence; invalid queue spread or packet accounting invalidates a trial. `scripts/summarize_live_contention.py` pairs sketch-off/on results. None of these are a table-versus-sketch contention test.
+
+## Table, sketch, and memory-matched eviction
+
+`protpen-table-eviction.yaml` contains same-LRU-capacity controls and `matched-memory-*` arms for table, sketch, larger LRU and non-evicting hash, with validation off/on. Use the matched-memory arms for the headline comparison. Their map-charge budgets were measured on the 32-possible-CPU CloudLab victim and are checked within 5%; recalibrate after a host or kernel change. Each arm has ten fresh-map trials. Report `reset`, `retained`, `protected`, table guard/full/error outcomes, and hash insertion failures separately.
+
+`protpen-table-equal-memory.yaml` checks separately captured map charges. Capture each attached program with `python3 scripts/protpen_table_equal_memory.py capture PROGRAM_ID --output REPORT.json`, then use its `compare` command with that config.
+
+## Live workloads and client service
+
+Attach a fresh source-key `shared-local` limiter at 10 packets/s, burst 10. `protpen-table-live-limiter.yaml` names table16/64/256, comparable sketch64/256/1024, LRU, and client conditions. The live runner checks the actual attachment and archives memory and XDP counters:
 
 ```sh
 python3 scripts/run_protpen_table_live_workload.py \
-  configs/cloudlab/mlx5/mitigations/protpen-table-cold-live-paced.yaml \
+  configs/cloudlab/mlx5/mitigations/protpen-table-hot-live-8.yaml \
   --limiter-config configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml \
-  --condition table16 --victim cl-victim --sender cl-sender --output /tmp/cold-live.json
+  --condition table16 --victim cl-victim --sender cl-sender --output table.json
 ```
 
-| Workload YAML | Question and traffic |
-|---|---|
-| `protpen-table-cold-live-paced.yaml`, `-burst.yaml` | Guard-busy drops: 20,000 distinct, unselected source IPs, one packet each, at 10,000 packets/s or sender maximum. Compare `guard_busy_drop / cold_miss_attempts` across bucket counts and LRU. |
-| `protpen-table-penalty-live.yaml` | Placement failures: 64 sources × 11 packets against a nominal 16 × 4-slot table; inspect `promotion_full`. |
-| `protpen-table-hot-live.yaml`, `-8.yaml`, `-16.yaml` | Protected-source cost with 4/8/16 sender processes and 200,000 packets total; check offered versus XDP ingress rate and RX-queue spread. |
+Run the same workload on a fresh `sketch64` attachment, saving `sketch.json`; then check the pair with `python3 scripts/compare_protpen_hot_live.py table.json sketch.json --output pair.json`. Alternate order across repetitions. This verifies matched offered load, queue distribution and memory, and gives a hot-source XDP ingress floor, not maximum XDP throughput. The cold paced/burst workloads test distinct-source guard behavior; the penalty workload tests table placement failures. Blackhole `10.100.0.0/16` on the victim during distinct-source workloads to suppress replies, then remove the route.
 
-For distinct-source workloads, temporarily blackhole `10.100.0.0/16` on the victim to suppress ICMP replies, then remove the route. Repeat with fresh maps and recorded hash keys. Sources follow a controlled lab sequence, not Internet client traffic. If every offered packet reaches XDP, throughput is only a lower bound on capacity.
+For benign service, `protpen-table-clients.yaml` defines four clients: 5 packets/s, 10 packets/s, bursts of five, and bursts of 20. Use `clients-lru`, `clients-table`, or `clients-sketch`, each with validation off/on and fresh maps. On the sender, add aliases with `bash scripts/remote/sender_aliases.sh add 10.77.0.2 10.77.0.3 10.77.0.4 10.77.0.5 10.77.0.6`; remove them afterward with `remove`.
 
-The [passive NIC sampler](protpen-table-live-nic.yaml) records attached settings, map memory, per-queue and XDP counters over 60 seconds. Start it before traffic; its rate includes idle time. Use the same `--limiter-config` and `--condition` arguments.
-
-### Controlled client service
-
-[Client mix](protpen-table-clients.yaml): `10.77.0.3` sends 5 packets/s, `.4` sends 10 packets/s, `.5` sends bursts of five once per second, and `.6` bursts of 20 once per second. The attack target is `.2`. Add sender aliases with `bash scripts/remote/sender_aliases.sh add 10.77.0.2 10.77.0.3 10.77.0.4 10.77.0.5 10.77.0.6`; remove them afterward with `remove`. Attach a fresh limiter with `--client-source` for `.3`–`.6` and the matching `clients-*` condition. Run the validation echo endpoint and use `send --validate` when validation is on.
-
-Start the receiver and passive NIC sampler on the victim; wait for the ready file. Run the sender and bounded RSS trial traffic during the 30-second window with one trial ID. Transfer sender reports over management SSH, then compare:
-
-```sh
-python3 scripts/protpen_table_clients.py receive configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml --trial-id "$TRIAL_ID" --ready-file /tmp/protpen-clients.ready --output /tmp/protpen-received.json
-python3 scripts/protpen_table_clients.py send configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml --trial-id "$TRIAL_ID" --output /tmp/protpen-sent.json
-python3 scripts/protpen_table_clients.py compare configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml --sent /tmp/protpen-sent.json --received /tmp/protpen-received.json --xdp-report /tmp/protpen-nic.json --attack-summary /tmp/protpen-attack.json --output /tmp/protpen-service.json
-```
-
-Repeat LRU/table × validation off/on with fresh maps and matched memory. The strict matched-RSS verifier rejects concurrent client packets; use the separate matched trial to prove steering and eviction. Report XDP drops, post-XDP loss, and received service per client.
-
-### Equal memory
-
-[Equal-memory config](protpen-table-equal-memory.yaml) lists LRU, table, sketch, and non-evicting-hash reports. Capture each attached program with `python3 scripts/protpen_table_equal_memory.py capture PROGRAM_ID --output REPORT.json`, then run `compare` with that YAML. It sums kernel `bytes_memlock`, reports active-CPU LRU capacity, and rejects differences over 5%; it does not select capacities or create missing reports.
+Attach with four `--client-source` observers, then start `scripts/protpen_table_clients.py receive` and `scripts/run_protpen_table_live_nic.py` on the victim. During their 30-second window, run `protpen_table_clients.py send` and the bounded RSS trial; use `protpen_table_clients.py compare` with sender, receiver, NIC and attack reports. The 16-bucket table and 3×64-cell sketch differ by under 0.1% measured map charge on the lab host. This workflow is manually synchronized; archive every report and verify packet accounting before using it for fairness claims. The strict eviction verifier does not accept concurrent client traffic, so use a separate matched trial to establish eviction protection.

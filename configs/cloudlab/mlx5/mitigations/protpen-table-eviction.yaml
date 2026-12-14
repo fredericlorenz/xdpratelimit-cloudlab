@@ -117,34 +117,44 @@ experiments:
       traffic:
         warmup_packets: 10
 
-  # Measured on 32 possible CPUs. Match memory within each validation setting.
+  # Measured on 32 possible CPUs with the merged table/sketch build.
   - name: matched-memory-table
     repetitions: 10
     overrides:
       limiter: {protpen_table_buckets: 128}
-      verification: {map_memory_budget_bytes: 313144}
+      verification: {map_memory_budget_bytes: 396360}
+  - name: matched-memory-sketch
+    repetitions: 10
+    overrides:
+      limiter: {sketch_rows: 3, sketch_columns: 512}
+      verification: {map_memory_budget_bytes: 396360}
   - name: matched-memory-lru
     repetitions: 10
     overrides:
       limiter: {entries_per_lru: 19}
-      verification: {map_memory_budget_bytes: 313144}
+      verification: {map_memory_budget_bytes: 396360}
   - name: matched-memory-hash
     repetitions: 10
     overrides:
       limiter: {map_mode: hash-shared, max_entries: 576}
-      verification: {map_memory_budget_bytes: 313144}
+      verification: {map_memory_budget_bytes: 396360}
   - name: matched-memory-table-validation
     repetitions: 10
     overrides:
       limiter: {validate_senders: true, protpen_table_buckets: 128}
-      verification: {map_memory_budget_bytes: 276792}
+      verification: {map_memory_budget_bytes: 360008}
+  - name: matched-memory-sketch-validation
+    repetitions: 10
+    overrides:
+      limiter: {validate_senders: true, sketch_rows: 3, sketch_columns: 512}
+      verification: {map_memory_budget_bytes: 360008}
   - name: matched-memory-lru-validation
     repetitions: 10
     overrides:
       limiter: {validate_senders: true, entries_per_lru: 17}
-      verification: {map_memory_budget_bytes: 276792}
+      verification: {map_memory_budget_bytes: 360008}
   - name: matched-memory-hash-validation
     repetitions: 10
     overrides:
       limiter: {validate_senders: true, map_mode: hash-shared, max_entries: 528}
-      verification: {map_memory_budget_bytes: 276792}
+      verification: {map_memory_budget_bytes: 360008}

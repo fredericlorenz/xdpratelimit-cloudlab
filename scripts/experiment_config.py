@@ -13,7 +13,7 @@ MAP_MODES = {
     "hash-shared", "hash-percpu",
 }
 LOCAL_LRU_MODES = {"shared-local", "percpu-local"}
-EXPECTATIONS = {"reset", "retained", "protected", "either", "missteered"}
+EXPECTATIONS = {"reset", "retained", "protected", "busy", "either", "missteered"}
 TRANSFORMS = {"auto", "none", "symmetric-or-xor"}
 KEY_MODES = {"source", "flow"}
 PROTOCOLS = {"udp", "tcp"}
@@ -25,9 +25,15 @@ MATRIX_NAME_KEYS = {
     "limiter.entries_per_lru": "lru-entries",
     "limiter.max_entries": "max-entries",
     "limiter.validate_senders": "validate",
+    "limiter.sketch_rows": "sketch-rows",
+    "limiter.sketch_columns": "sketch-cols",
+    "limiter.sketch_seed": "sketch-seed",
     "limiter.protpen_table_buckets": "protpen-table-buckets",
     "limiter.protpen_table_ways": "protpen-table-ways",
     "traffic.chaff": "chaff",
+    "traffic.rate_pps": "tx-rate",
+    "traffic.flow_seed": "seed",
+    "live_contention.flows": "flows",
 }
 
 CONTROLLER_DEFAULTS = {
@@ -56,7 +62,9 @@ ALLOWED_SECTIONS = {
         "target_source",
         "validate_senders", "validation_pps", "validation_burst",
         "validation_lifetime_seconds",
+        "sketch_rows", "sketch_columns", "sketch_seed",
         "protpen_table_buckets", "protpen_table_ways", "protpen_table_seed",
+        "program_variant",
     },
     "traffic": {
         "destination", "source", "key", "protocol", "target_queue", "keys",
@@ -64,6 +72,7 @@ ALLOWED_SECTIONS = {
         "warmup_packets", "retry_packets", "deadline_ms", "chaff",
         "prediction_transform",
         "dry_run_first", "echo_endpoint",
+        "flow_seed",
     },
     "verification": {"expect", "drain_seconds", "map_memory_budget_bytes"},
     "cleanup": {"detach"},
@@ -71,19 +80,28 @@ ALLOWED_SECTIONS = {
         "mode", "sources", "packets", "samples", "pace_ms", "pace_us",
         "expect_budget_drops", "repeat", "rounds",
     },
+    "benchmark": {"kind", "repeat", "rounds", "threads", "source_mode"},
+    "live_contention": {
+        "flows", "packets", "expected_active_queues", "minimum_received_fraction",
+        "minimum_rate_fraction", "maximum_background_packets", "maximum_flow_imbalance",
+    },
 }
-OPTIONAL_SECTIONS = {"validation"}
+OPTIONAL_SECTIONS = {"validation", "benchmark", "live_contention"}
 OPTIONAL_FIELDS = {
     "verification": {"map_memory_budget_bytes"},
     "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
     "limiter": {"entries_per_lru", "max_entries", "validate_senders",
                 "validation_pps", "validation_burst", "validation_lifetime_seconds",
-                "protpen_table_buckets", "protpen_table_ways", "protpen_table_seed"},
-    "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint"},
+                "sketch_rows", "sketch_columns", "sketch_seed",
+                "protpen_table_buckets", "protpen_table_ways", "protpen_table_seed",
+                "program_variant"},
+    "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint", "flow_seed"},
     "validation": {
         "packets", "samples", "pace_ms", "pace_us", "expect_budget_drops",
         "repeat", "rounds",
     },
+    "benchmark": {"threads", "source_mode"},
+    "live_contention": {"maximum_flow_imbalance"},
 }
 
 
@@ -113,6 +131,11 @@ def require_int(value, name, minimum=0, maximum=None):
 def require_string(value, name):
     if not isinstance(value, str) or not value or "\n" in value or "\r" in value:
         fail(f"{name} must be a nonempty single-line string")
+
+
+def require_fraction(value, name):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        fail(f"{name} must be a number in (0, 1]")
 
 
 def require_ipv4(value, name):
@@ -269,6 +292,9 @@ def validate_trial(trial):
     limiter.setdefault("validation_pps", 100)
     limiter.setdefault("validation_burst", 20)
     limiter.setdefault("validation_lifetime_seconds", 10)
+    limiter.setdefault("sketch_rows", 0)
+    limiter.setdefault("sketch_columns", 4096)
+    limiter.setdefault("sketch_seed", None)
     limiter.setdefault("protpen_table_buckets", 0)
     limiter.setdefault("protpen_table_ways", 4)
     limiter.setdefault("protpen_table_seed", None)
@@ -297,6 +323,25 @@ def validate_trial(trial):
         fail(f"limiter.key must be one of {sorted(KEY_MODES)}")
     if limiter["map_mode"] not in MAP_MODES:
         fail(f"limiter.map_mode must be one of {sorted(MAP_MODES)}")
+    require_int(limiter["sketch_rows"], "limiter.sketch_rows", 0, 4)
+    require_int(limiter["sketch_columns"], "limiter.sketch_columns", 16, 65536)
+    if limiter["sketch_columns"] & (limiter["sketch_columns"] - 1):
+        fail("limiter.sketch_columns must be a power of two")
+    if limiter["sketch_seed"] is not None:
+        require_int(limiter["sketch_seed"], "limiter.sketch_seed", 0, 0xffffffffffffffff)
+        if not limiter["sketch_rows"]:
+            fail("limiter.sketch_seed requires a nonzero limiter.sketch_rows")
+    if limiter["sketch_rows"] and (limiter["key"] != "source" or
+                                   limiter["map_mode"] != "shared-local"):
+        fail("penalty sketch requires source keys and shared-local map mode")
+    if limiter["sketch_rows"] and limiter["protpen_table_buckets"]:
+        fail("penalty sketch and protected penalty table are mutually exclusive")
+    limiter.setdefault("program_variant", "sketch" if limiter["sketch_rows"] else "table")
+    if limiter["program_variant"] not in ("table", "sketch"):
+        fail("limiter.program_variant must be table or sketch")
+    if ((limiter["sketch_rows"] and limiter["program_variant"] != "sketch") or
+            (limiter["protpen_table_buckets"] and limiter["program_variant"] != "table")):
+        fail("limiter.program_variant conflicts with the enabled penalty mode")
     if "entries_per_lru" in limiter:
         require_int(limiter["entries_per_lru"], "limiter.entries_per_lru", 1, 0xffffffff)
     if "max_entries" in limiter:
@@ -333,7 +378,9 @@ def validate_trial(trial):
         require_int(traffic[key], f"traffic.{key}", minimum, maximum)
     require_bool(traffic["dry_run_first"], "traffic.dry_run_first")
     traffic.setdefault("echo_endpoint", False)
+    traffic.setdefault("flow_seed", 1)
     require_bool(traffic["echo_endpoint"], "traffic.echo_endpoint")
+    require_int(traffic["flow_seed"], "traffic.flow_seed", 0, 0xffffffff)
 
     if "blackhole_routes" not in network:
         network["blackhole_routes"] = derive_blackhole_routes(traffic)
@@ -410,9 +457,55 @@ def validate_trial(trial):
     if limiter["validate_senders"] and not trial["cleanup"]["detach"]:
         fail("sender-validation trials require cleanup.detach=true")
 
+    benchmark = trial.get("benchmark")
+    if benchmark is not None:
+        if benchmark["kind"] not in ("sketch-hot-path", "sketch-contention"):
+            fail("benchmark.kind must be sketch-hot-path or sketch-contention")
+        require_int(benchmark["repeat"], "benchmark.repeat", 1, 0x7fffffff)
+        require_int(benchmark["rounds"], "benchmark.rounds", 1, 100)
+        if validation is not None or not limiter["sketch_rows"] or limiter[
+                "validate_senders"] or traffic["echo_endpoint"]:
+            fail("sketch hot-path benchmark requires the sketch alone")
+        if limiter["sketch_seed"] != 1:
+            fail("sketch benchmarks use fixed limiter.sketch_seed=1")
+        if benchmark["kind"] == "sketch-contention":
+            require_int(benchmark.get("threads"), "benchmark.threads", 1, 32)
+            if benchmark.get("source_mode") not in ("shared", "separate"):
+                fail("benchmark.source_mode must be shared or separate")
+        elif "threads" in benchmark or "source_mode" in benchmark:
+            fail("threads and source_mode require sketch-contention")
+
+    live = trial.get("live_contention")
+    if live is not None:
+        require_int(live["flows"], "live_contention.flows", 1, 1024)
+        require_int(live["packets"], "live_contention.packets", 1)
+        require_int(live["expected_active_queues"],
+                    "live_contention.expected_active_queues", 1, network["queue_count"])
+        require_fraction(live["minimum_received_fraction"],
+                         "live_contention.minimum_received_fraction")
+        require_fraction(live["minimum_rate_fraction"],
+                         "live_contention.minimum_rate_fraction")
+        require_int(live["maximum_background_packets"],
+                    "live_contention.maximum_background_packets", 0, 1000000)
+        if "maximum_flow_imbalance" in live:
+            require_int(live["maximum_flow_imbalance"],
+                        "live_contention.maximum_flow_imbalance", 0, live["flows"])
+        if live["packets"] % live["flows"]:
+            fail("live_contention.packets must be divisible by live_contention.flows")
+        if traffic["protocol"] != "udp" or traffic["rate_pps"] == 0:
+            fail("live contention requires paced UDP traffic")
+        if traffic["key"] != "source" or limiter["key"] != "source":
+            fail("live contention requires one shared source-address key")
+        if limiter["map_mode"] != "shared-local" or limiter["validate_senders"]:
+            fail("live contention requires unvalidated shared-local state")
+        if validation is not None or benchmark is not None or traffic["echo_endpoint"]:
+            fail("live contention cannot be combined with validation or synthetic benchmarks")
+        if limiter["target_source"] == traffic["source"]:
+            fail("live contention must not enable per-packet target auditing")
+
     if limiter["key"] != "source" or traffic["key"] != "source":
         fail("verified attack trials currently require source keys")
-    if limiter["target_source"] != traffic["source"]:
+    if live is None and limiter["target_source"] != traffic["source"]:
         fail("limiter.target_source must equal traffic.source")
     if traffic["destination"] != network["victim_experiment_ip"]:
         fail("traffic.destination must equal network.victim_experiment_ip")

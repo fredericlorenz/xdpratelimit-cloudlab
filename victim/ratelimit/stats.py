@@ -6,7 +6,7 @@ import struct
 import sys
 
 
-FIELDS = (
+BASE_FIELDS = (
     "rx",
     "bypassed",
     "passed",
@@ -16,6 +16,11 @@ FIELDS = (
     "insert_fail",
     "contention_drop",
 )
+SKETCH_FIELDS = (
+    "sketch_misses", "sketch_inherited", "sketch_rate_drop",
+    "sketch_busy_drop", "sketch_fail_drop",
+)
+FIELDS = BASE_FIELDS + SKETCH_FIELDS
 
 
 def number(value):
@@ -34,11 +39,12 @@ def counters(value):
         return {field: number(value.get(field, 0)) for field in FIELDS}
 
     raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
-    expected = len(FIELDS) * 8
-    if len(raw) < expected:
-        raise ValueError(f"counter value has {len(raw)} bytes, expected {expected}")
-    values = struct.unpack_from("=" + "Q" * len(FIELDS), raw)
-    return dict(zip(FIELDS, values))
+    if len(raw) < len(BASE_FIELDS) * 8:
+        raise ValueError(f"counter value has {len(raw)} bytes, expected at least "
+                         f"{len(BASE_FIELDS) * 8}")
+    names = FIELDS if len(raw) >= len(FIELDS) * 8 else BASE_FIELDS
+    values = dict(zip(names, struct.unpack_from("=" + "Q" * len(names), raw)))
+    return {field: values.get(field, 0) for field in FIELDS}
 
 
 def format_row(slot, cpu, values):

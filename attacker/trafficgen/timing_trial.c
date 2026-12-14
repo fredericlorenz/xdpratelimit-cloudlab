@@ -83,7 +83,7 @@ static int run_probe_after_burst(struct timing_run *run, const struct flow_tuple
 	ssize_t sent;
 
 	sample->burst_started_ns = monotonic_ns();
-	sent = send_sequence(&run->tx, burst, run->burst_tuples, run->opts->pkts_per_key);
+	sent = send_sequence(&run->tx, burst, run->burst_tuples, run->opts->pkts_per_key, 0);
 	sample->burst_finished_ns = monotonic_ns();
 	if (sent < 0 || (size_t)sent != run->burst_packets)
 		return report_incomplete_burst();
@@ -119,7 +119,7 @@ static int run_probe_mid_burst(struct timing_run *run, const struct flow_tuple *
 	}
 
 	sample->burst_started_ns = monotonic_ns();
-	first_sent = send_sequence(&run->tx, burst, first_tuples, first_repetitions);
+	first_sent = send_sequence(&run->tx, burst, first_tuples, first_repetitions, 0);
 	if (first_sent < 0)
 		return -1;
 
@@ -128,7 +128,7 @@ static int run_probe_mid_burst(struct timing_run *run, const struct flow_tuple *
 
 	sample->retry_started_ns = started.monotonic_ns;
 	second_sent = send_sequence(&run->tx, burst + tuples - second_tuples, second_tuples,
-			second_repetitions);
+			second_repetitions, 0);
 	sample->burst_finished_ns = monotonic_ns();
 	if (second_sent < 0 || (size_t)(first_sent + second_sent) != run->burst_packets)
 		return report_incomplete_burst();
@@ -151,7 +151,7 @@ static int run_probes_within_burst(struct timing_run *run, const struct flow_tup
 	for (uint32_t segment = 0; segment <= probes; segment++) {
 		uint32_t begin = (uint32_t)((uint64_t)packets * segment / (probes + 1));
 		uint32_t end = (uint32_t)((uint64_t)packets * (segment + 1) / (probes + 1));
-		ssize_t sent = send_sequence(&run->tx, burst, 1, end - begin);
+		ssize_t sent = send_sequence(&run->tx, burst, 1, end - begin, 0);
 
 		if (sent < 0)
 			return -1;

@@ -24,10 +24,21 @@ validation_burst=${17:-20}
 protpen_table_buckets=${18:-0}
 protpen_table_ways=${19:-4}
 protpen_table_seed=${20:-}
+sketch_rows=${21:-0}
+sketch_columns=${22:-4096}
+sketch_seed=${23:-}
+program_variant=${24:-table}
 
 if [[ $validate_senders != 0 && $validate_senders != 1 ]]; then
     echo "validate_senders must be 0 or 1" >&2
     exit 2
+fi
+sketch_args=()
+if [[ $sketch_rows != 0 ]]; then
+    sketch_args=(--sketch-rows "$sketch_rows" --sketch-columns "$sketch_columns")
+    if [[ -n $sketch_seed ]]; then
+        sketch_args+=(--sketch-seed "$sketch_seed")
+    fi
 fi
 
 protpen_table_args=()
@@ -37,6 +48,18 @@ if [[ $protpen_table_buckets != 0 ]]; then
     if [[ -n $protpen_table_seed ]]; then
         protpen_table_args+=(--protpen-table-seed "$protpen_table_seed")
     fi
+fi
+program_args=()
+if [[ ( $program_variant == sketch && $protpen_table_buckets != 0 ) ||
+      ( $program_variant == table && $sketch_rows != 0 ) ]]; then
+    echo "program_variant conflicts with the enabled penalty mode" >&2
+    exit 2
+fi
+if [[ $program_variant == sketch && $sketch_rows == 0 ]]; then
+    program_args=(--object ratelimit_sketch.bpf.o)
+elif [[ $program_variant != table && $program_variant != sketch ]]; then
+    echo "program_variant must be table or sketch" >&2
+    exit 2
 fi
 admission_pin=
 validation_args=()
@@ -80,8 +103,10 @@ sudo ./ratelimit \
     --map-mode "$map_mode" \
     --target-source "$target_source" \
     --trial-id "$trial_id" \
+    "${program_args[@]}" \
     "${validation_args[@]}" \
-    "${protpen_table_args[@]}"
+    "${protpen_table_args[@]}" \
+    "${sketch_args[@]}"
 attached_here=1
 
 # RSS cannot steer packets while receive hashing is disabled. Check it after
@@ -117,6 +142,7 @@ sudo ethtool -x "$iface" | \
     ethtool -k "$iface" | grep '^receive-hashing:'
     sudo ethtool -n "$iface" rx-flow-hash udp4
     sudo bpftool net show dev "$iface"
+    git -C "$repo" rev-parse HEAD
     test ! -f "$trial_dir/victim-nic-check.txt" || cat "$trial_dir/victim-nic-check.txt"
     test ! -f "$trial_dir/irq-map.txt" || cat "$trial_dir/irq-map.txt"
     for file in /sys/class/net/"$iface"/queues/rx-*/rps_cpus; do

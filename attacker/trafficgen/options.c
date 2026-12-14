@@ -16,7 +16,7 @@ void usage(const char *program) {
 		"  -i, --interface IFACE     Experiment interface (required unless dry-run)\n"
 		"  -d, --dst IP              Victim IPv4 address (default: 10.77.0.1)\n"
 		"  -s, --src IP              Target source address (default: 10.77.0.2)\n"
-		"  -P, --profile NAME        probe, random, steered, attack, timing, collateral\n"
+		"  -P, --profile NAME        probe, random, source-flows, steered, attack, timing, collateral\n"
 		"  -k, --key source|flow     Map key dimension to vary (default: source)\n"
 		"  -p, --proto udp|tcp       Transport protocol (default: udp)\n"
 		"  -q, --target-queue QUEUE  Queue for steered traffic; attack auto-detects\n"
@@ -33,6 +33,8 @@ void usage(const char *program) {
 		"      --summary PATH        Write attack or timing results as JSON\n"
 		"      --trial-id ID         Identity shared with fresh victim attachment\n"
 		"      --chaff PROFILE       Attack chaff: steered or random (default: steered)\n"
+		"      --interleave          Round-robin packets across generated flows\n"
+		"      --flow-seed SEED      Reproducible flow schedule seed\n"
 		"      --dry-run             Print tuples and predicted queues only\n"
 		"  -h, --help                Show this help\n\n"
 		"Timing options (--profile timing):\n"
@@ -184,6 +186,8 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 		{ "loaded-probes", required_argument, NULL, 1022 },
 		{ "passes", required_argument, NULL, 1023 },
 		{ "adjacent-passes", no_argument, NULL, 1024 },
+		{ "interleave", no_argument, NULL, 1025 },
+		{ "flow-seed", required_argument, NULL, 1026 },
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
@@ -282,6 +286,13 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 			break;
 		case 1009:
 			if (parse_u32(optarg, TG_MIN_UDP_PACKET_LEN, MAX_PACKET_LEN, &opts->packet_size) != 0)
+				return -1;
+			break;
+		case 1025:
+			opts->interleave = 1;
+			break;
+		case 1026:
+			if (parse_u32(optarg, 0, UINT32_MAX, &opts->flow_seed) != 0)
 				return -1;
 			break;
 		case 'h':

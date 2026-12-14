@@ -54,7 +54,7 @@ static int validate_timing_options(const struct tg_options *opts, const struct r
 	int several_probes = timing->loaded_probes > 1;
 	uint64_t burst_packets = (uint64_t)opts->num_keys * opts->pkts_per_key;
 	uint64_t positions = (uint64_t)timing->trials * timing->passes;
-	
+
 	const struct timing_check checks[] = {
 		{ opts->proto != TG_PROTO_UDP, "Timing profile requires UDP probes" },
 		{ !blind && target->predicted_queue == TG_QUEUE_UNKNOWN,

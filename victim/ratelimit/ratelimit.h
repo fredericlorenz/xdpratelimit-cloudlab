@@ -10,6 +10,8 @@
 #define MAX_TARGET_EVENTS 256
 #define RL_NSEC_PER_SEC 1000000000ULL
 #define RL_AUTH_PACKET_LEN 40
+#define RL_SKETCH_MAX_ROWS 4
+#define RL_SKETCH_MAX_COLUMNS 65536
 #define RL_PROTPEN_TABLE_MAX_WAYS 8
 #define RL_PROTPEN_TABLE_MAX_BUCKETS 65536
 #define RL_PROTPEN_TABLE_TAT_MARK (1ULL << 63)
@@ -134,6 +136,9 @@ struct rl_config {
 	__be32 target_saddr; // Optional source monitored independently of rl_state
 	__u32 target_enabled;
 	__u64 trial_id; // Explicit identity shared with the sender summary
+	__u32 sketch_rows; // Zero disables the protected timestamp sketch
+	__u32 sketch_columns; // Power-of-two cells per row
+	__u64 sketch_seed; // Stable for the lifetime of the sketch
 };
 
 // Separate from rl_config to preserve the existing experiment-audit ABI.
@@ -182,6 +187,10 @@ enum rl_audit_action {
 	RL_AUDIT_PROTPEN_TABLE_BUSY = 10,
 	RL_AUDIT_PROTPEN_TABLE_ERROR = 11,
 	RL_AUDIT_PROTPEN_TABLE_GUARD_BUSY = 12,
+	RL_AUDIT_SKETCH_DROP = 13,
+	RL_AUDIT_SKETCH_BUSY = 14,
+	RL_AUDIT_SKETCH_FAIL = 15,
+	RL_AUDIT_SKETCH_INITIALIZE = 16,
 };
 
 // Bounded, non-evicting packet evidence. Read only after traffic has stopped.
@@ -205,6 +214,11 @@ struct rl_stats {
 	__u64 map_inserts; // Successful new-key inserts into rl_state
 	__u64 insert_fail; // Failed BPF_NOEXIST inserts (race or full non-LRU map)
 	__u64 contention_drop; // CAS retry limit reached in a shared-value mode
+	__u64 sketch_misses; // rl_state misses after guard admission, including unvalidated sources
+	__u64 sketch_inherited; // Misses with a future sketch timestamp
+	__u64 sketch_rate_drop; // Rate drops on rl_state misses
+	__u64 sketch_busy_drop; // Any overlapping packet in the same guard partition
+	__u64 sketch_fail_drop;
 };
 
 #endif // RATELIMIT_H

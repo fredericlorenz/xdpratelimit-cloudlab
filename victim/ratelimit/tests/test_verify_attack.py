@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from verify_attack import evaluate, main, result_name
+from verify_attack import evaluate, main, result_name, unpack_aggregate_evidence
 
 
 def trial(*, reset=True, retries=1):
@@ -78,6 +78,29 @@ def validated_trial():
         counts["passed"] -= 512
         counts["dropped"] += 512
         counts["map_inserts"] = 1
+    return summary, evidence
+
+
+def sketch_trial(*, outcome="protected", retries=1):
+    summary, evidence = trial(reset=outcome == "reset", retries=retries)
+    maps = evidence["maps"]
+    maps["rl_config"]["entries"][0]["value"].update(
+        map_mode=1, sketch_rows=3, sketch_columns=4096, sketch_seed=17)
+    maps["rl_sketch_tat"] = {"info": {"max_entries": 12288}}
+    maps["rl_sketch_guard"] = {"info": {"max_entries": 4096}}
+    events = [entry["value"] for entry in maps["rl_events"]["entries"]]
+    events[0]["action"] = 16
+    if outcome == "reset":
+        events[-retries]["action"] = 16
+    else:
+        for event in events[-retries:]:
+            event["action"] = 13 if outcome == "protected" else 14
+            event["created_ns"] = 0
+            event["prior_tat_ns"] = (
+                events[10]["prior_tat_ns"] if outcome == "protected" else 0)
+    for name in ("rl_stats", "rl_queue_stats"):
+        maps[name]["entries"][0]["values"][0]["value"]["sketch_rate_drop"] = (
+            retries if outcome == "protected" else 0)
     return summary, evidence
 
 
@@ -189,6 +212,42 @@ class VerifyAttackTests(unittest.TestCase):
                 report = evaluate(*trial(reset=reset))
                 self.assertTrue(report["valid"], report["failures"])
                 self.assertEqual(report["outcome"], "reset" if reset else "retained")
+
+    def test_sketch_protected_busy_and_early_pass_are_distinct(self):
+        for outcome in ("protected", "busy", "reset"):
+            with self.subTest(outcome=outcome):
+                report = evaluate(*sketch_trial(outcome=outcome))
+                self.assertTrue(report["valid"], report["failures"])
+                self.assertEqual(report["outcome"], outcome)
+
+    def test_sketch_protection_can_include_an_overlap_drop(self):
+        summary, evidence = sketch_trial(retries=2)
+        evidence["maps"]["rl_events"]["entries"][-1]["value"].update(
+            action=14, prior_tat_ns=0)
+        report = evaluate(summary, evidence)
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual(report["outcome"], "protected")
+
+    def test_sketch_chaff_drops_exclude_audited_target(self):
+        summary, evidence = sketch_trial()
+        for name in ("rl_stats", "rl_queue_stats"):
+            evidence["maps"][name]["entries"][0]["values"][0]["value"][
+                "sketch_rate_drop"] = 3
+        report = evaluate(summary, evidence)
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual(report["sketch_chaff_rate_drops"], 2)
+
+    def test_extended_raw_configuration_decodes_seed(self):
+        _, evidence = sketch_trial()
+        values = evidence["maps"]["rl_config"]["entries"][0]["value"]
+        fields = ("interval_ns", "tolerance_ns", "rate_pps", "burst", "key_mode",
+                  "map_mode", "target_saddr", "target_enabled", "trial_id",
+                  "sketch_rows", "sketch_columns", "sketch_seed")
+        evidence["maps"]["rl_config"]["entries"][0]["value"] = list(
+            struct.pack("=QQIIIIIIQIIQ", *(values[field] for field in fields)))
+        config, _ = unpack_aggregate_evidence(evidence)
+        self.assertEqual((config["sketch_rows"], config["sketch_columns"],
+                          config["sketch_seed"]), (3, 4096, 17))
 
     def test_eviction_before_first_drop(self):
         for reset in (True, False):

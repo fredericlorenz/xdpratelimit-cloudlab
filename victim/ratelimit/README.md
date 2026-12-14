@@ -15,6 +15,25 @@ This native-XDP limiter runs before the Linux network stack. It tracks sources b
 
 `shared-local` is the primary RSS-steering mode: eviction is CPU-local while rate state is shared. `percpu-local` also splits each source's allowance by CPU. Non-evicting controls reject new keys when full. `--entries` sets total map `max_entries`; for local-LRU trials, the controller multiplies `entries_per_lru` by possible CPUs and records effective capacity on active CPUs.
 
+## Optional penalty sketch
+
+With `--key source --map-mode shared-local`, pass `--sketch-rows 3 --sketch-columns 4096`
+to enable it. Rows: 1..4; columns: a power of two from 16..65536. The loader
+records a random seed unless `--sketch-seed N` fixes it. Raw memory is
+`8 * rows * columns + 4 * columns` bytes, plus map overhead.
+
+An existing LRU entry decides admission by its own GCRA timestamp; accepted packets
+also raise one sketch timestamp per row. On an LRU miss, the sketch decides admission
+and seeds the new entry from the minimum row timestamp. A packet
+overlapping another in its first-row partition drops. Validation control
+packets bypass the sketch; unvalidated misses are rejected before reading
+sketch timestamps.
+
+Collisions across all rows and overlapping packets can drop innocent packets. The
+hash seed is not cryptographic, and bounded memory cannot guarantee exact fairness
+for unlimited identities. The verifier distinguishes sketch-protected drops from
+overlap drops. Run both kernel checks with `sudo make check`. The loader selects the sketch BPF object when sketch rows are enabled; table and sketch cannot run together.
+
 ## Protected penalty table
 
 Enable only with `--key source --map-mode shared-local`, for example `--protpen-table-buckets 16 --protpen-table-ways 4`. Buckets must be a power of two (1–65536); active ways are 1–8. SipHash-2-4 assigns each IP to one bucket using a fresh random 128-bit key. `--protpen-table-seed N` derives a repeatable key from a 64-bit seed; both halves are recorded. Hashing does not prevent bucket collisions or online probing.

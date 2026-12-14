@@ -1,0 +1,50 @@
+# What is the paired existing-source XDP cost as sketch depth changes?
+version: 1
+controller:
+  results_directory: results/raw/cloudlab/mlx5/mitigations/penalty-sketch-hot-path
+  continue_on_failure: true
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    expected_nic: {driver: mlx5_core, model: ConnectX-5, link_speed_mbps: 25000}
+    irq_affinity: {enabled: true, name_pattern: "mlx5_comp{queue}@", cpus: [0, 1, 2, 3]}
+  rss: {input_transform: symmetric-or-xor, apply_equal: true}
+  limiter:
+    rate_pps: 1000000000
+    burst: 10
+    entries_per_lru: 16
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.2
+    validate_senders: false
+    sketch_rows: 1
+    sketch_columns: 4096
+    sketch_seed: 1
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 1
+    packets_per_key: 1
+    rate_pps: 0
+    source_port: 50000
+    destination_port: 1234
+    warmup_packets: 1
+    retry_packets: 1
+    chaff: random
+    dry_run_first: false
+    echo_endpoint: false
+  verification: {expect: either, drain_seconds: 1.0}
+  cleanup: {detach: true}
+  benchmark: {kind: sketch-hot-path, repeat: 100000, rounds: 20}
+experiments:
+  - name: established-source-depth
+    repetitions: 5
+    matrix:
+      limiter.sketch_rows: [1, 2, 3, 4]

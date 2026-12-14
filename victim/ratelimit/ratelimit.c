@@ -57,6 +57,10 @@ struct options {
 	__u32 validation_pps;
 	__u32 validation_burst;
 	int validation_tuning_set;
+	__u32 sketch_rows;
+	__u32 sketch_columns;
+	__u64 sketch_seed;
+	int sketch_seed_set;
 	__u32 protpen_table_buckets;
 	__u32 protpen_table_ways;
 	__u64 protpen_table_seed;
@@ -97,6 +101,9 @@ static void usage(const char *program) {
 		"      --validation-pin PATH  bpffs pin for temporary admission permits\n"
 		"      --validation-pps PPS   Global challenge packet rate (default: 100)\n"
 		"      --validation-burst N   Global challenge burst (default: 20)\n"
+		"      --sketch-rows N      Penalty-sketch rows (1..4; disabled by default)\n"
+		"      --sketch-columns N   Power-of-two cells per row (16..65536)\n"
+		"      --sketch-seed N      Optional reproducible hash seed (random by default)\n"
 		"      --protpen-table-buckets N  Power-of-two protected-table buckets (off by default)\n"
 		"      --protpen-table-ways N     Active slots per bucket (1..8; default: 4)\n"
 		"      --protpen-table-seed N     Optional reproducible bucket hash seed\n"
@@ -150,6 +157,9 @@ static int parse_options(int argc, char **argv, struct options *options) {
 		{ "validation-pin", required_argument, NULL, 1007 },
 		{ "validation-pps", required_argument, NULL, 1008 },
 		{ "validation-burst", required_argument, NULL, 1009 },
+		{ "sketch-rows", required_argument, NULL, 1010 },
+		{ "sketch-columns", required_argument, NULL, 1011 },
+		{ "sketch-seed", required_argument, NULL, 1012 },
 		{ "protpen-table-buckets", required_argument, NULL, 1020 },
 		{ "protpen-table-ways", required_argument, NULL, 1021 },
 		{ "protpen-table-seed", required_argument, NULL, 1022 },
@@ -244,6 +254,16 @@ static int parse_options(int argc, char **argv, struct options *options) {
 				if (parse_u32(optarg, &options->validation_burst)) return -1;
 				options->validation_tuning_set = 1;
 				break;
+			case 1010:
+				if (parse_u32(optarg, &options->sketch_rows)) return -1;
+				break;
+			case 1011:
+				if (parse_u32(optarg, &options->sketch_columns)) return -1;
+				break;
+			case 1012:
+				if (parse_u64(optarg, &options->sketch_seed)) return -1;
+				options->sketch_seed_set = 1;
+				break;
 			case 1020:
 				if (parse_u32(optarg, &options->protpen_table_buckets)) return -1;
 				break;
@@ -283,6 +303,15 @@ static int parse_options(int argc, char **argv, struct options *options) {
 	    (options->validation_daddr || options->validation_port ||
 	     options->validation_pin || options->validation_tuning_set))
 		return -1;
+	if (options->sketch_rows || options->sketch_columns || options->sketch_seed_set) {
+		if (options->key_mode != KEY_SADDR ||
+		    options->map_mode->id != RL_MAP_SHARED_LOCAL ||
+		    options->sketch_rows < 1 || options->sketch_rows > RL_SKETCH_MAX_ROWS ||
+		    options->sketch_columns < 16 ||
+		    options->sketch_columns > RL_SKETCH_MAX_COLUMNS ||
+		    (options->sketch_columns & (options->sketch_columns - 1)))
+			return -1;
+	}
 	if (options->protpen_table_buckets) {
 		if (options->protpen_table_buckets > RL_PROTPEN_TABLE_MAX_BUCKETS ||
 		    (options->protpen_table_buckets & (options->protpen_table_buckets - 1)) ||
@@ -294,6 +323,8 @@ static int parse_options(int argc, char **argv, struct options *options) {
 	} else if (options->protpen_table_ways_set || options->protpen_table_seed_set) {
 		return -1;
 	}
+	if (options->sketch_rows && options->protpen_table_buckets)
+		return -1;
 	return 0;
 }
 
@@ -313,6 +344,8 @@ int main(int argc, char **argv) {
 	struct bpf_program *program;
 	struct bpf_map *state_map;
 	struct bpf_map *auth_map;
+	struct bpf_map *sketch_map;
+	struct bpf_map *sketch_guard_map;
 	struct bpf_map *protpen_table_map;
 	struct rl_config config;
 	struct rl_auth_config auth_config = {};
@@ -336,6 +369,13 @@ int main(int argc, char **argv) {
 		usage(argv[0]);
 		return EXIT_FAILURE;
 	}
+	if ((options.sketch_rows || options.protpen_table_buckets) &&
+	    strcmp(options.object_path, "ratelimit.bpf.o") != 0) {
+		fprintf(stderr, "Protected modes select their own BPF object\n");
+		return EXIT_FAILURE;
+	}
+	if (options.sketch_rows)
+		options.object_path = "ratelimit_sketch.bpf.o";
 
 	ifindex = if_nametoindex(options.ifname);
 	if (!ifindex) {
@@ -359,6 +399,15 @@ int main(int argc, char **argv) {
 	if (interval_ns == 0 || (__u64)(options.burst - 1) > UINT64_MAX / interval_ns) {
 		fprintf(stderr, "Rate/burst combination is out of range\n");
 		return EXIT_FAILURE;
+	}
+	if (options.sketch_rows && !options.sketch_seed_set) {
+		ssize_t received = getrandom(&options.sketch_seed,
+					     sizeof(options.sketch_seed), 0);
+		if (received != (ssize_t)sizeof(options.sketch_seed)) {
+			fprintf(stderr, "Could not generate sketch hash seed: %s\n",
+				received < 0 ? strerror(errno) : "short read");
+			return EXIT_FAILURE;
+		}
 	}
 	if (options.validate_senders) {
 		if (!options.validation_pps || !options.validation_burst) {
@@ -413,6 +462,9 @@ int main(int argc, char **argv) {
 		.target_saddr = options.target_saddr,
 		.target_enabled = options.target_enabled,
 		.trial_id = options.trial_id,
+		.sketch_rows = options.sketch_rows,
+		.sketch_columns = options.sketch_columns,
+		.sketch_seed = options.sketch_seed,
 	};
 
 	object = bpf_object__open_file(options.object_path, NULL);
@@ -454,6 +506,24 @@ int main(int argc, char **argv) {
 		err = bpf_map__set_max_entries(auth_map, options.entries);
 		if (err) {
 			fprintf(stderr, "Could not set admission-cache size: %s\n", strerror(-err));
+			goto out;
+		}
+	}
+	sketch_map = bpf_object__find_map_by_name(object, "rl_sketch_tat");
+	sketch_guard_map = bpf_object__find_map_by_name(object, "rl_sketch_guard");
+	if (!sketch_map || !sketch_guard_map) {
+		fprintf(stderr, "BPF object has no sketch maps\n");
+		err = -ENOENT;
+		goto out;
+	}
+	if (options.sketch_rows) {
+		err = bpf_map__set_max_entries(sketch_map,
+			options.sketch_rows * options.sketch_columns);
+		if (!err)
+			err = bpf_map__set_max_entries(sketch_guard_map,
+				options.sketch_columns);
+		if (err) {
+			fprintf(stderr, "Could not size sketch maps: %s\n", strerror(-err));
 			goto out;
 		}
 	}
@@ -554,6 +624,11 @@ int main(int argc, char **argv) {
 	       options.entries,
 	       options.key_mode == KEY_SADDR ? "source" : "flow");
 	printf("Map mode: %s\n", options.map_mode->name);
+	if (options.sketch_rows)
+		printf("Penalty sketch: rows=%u columns=%u slots=%u seed=%llu; "
+		       "drop overlapping packets\n", options.sketch_rows,
+		       options.sketch_columns, options.sketch_rows * options.sketch_columns,
+		       (unsigned long long)options.sketch_seed);
 	if (options.protpen_table_buckets)
 		printf("Penalty table: buckets=%u ways=%u seed=%llu seed_high=%llu raw_bytes=%zu\n",
 		       options.protpen_table_buckets, options.protpen_table_ways,

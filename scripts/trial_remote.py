@@ -23,6 +23,8 @@ REMOTE_HELPERS = [
     "scripts/remote/echo_endpoint.sh",
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
+    "scripts/remote/run_live_contention.sh",
+    "scripts/remote/capture_live_snapshot.py",
     "scripts/remote/capture_evidence.py",
     "scripts/remote/capture_evidence.sh",
     "scripts/remote/detach_limiter.sh",
@@ -239,6 +241,10 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
         limiter.get("protpen_table_buckets", 0),
         limiter.get("protpen_table_ways", 4),
         "" if limiter.get("protpen_table_seed") is None else limiter["protpen_table_seed"],
+        limiter.get("sketch_rows", 0),
+        limiter.get("sketch_columns", 4096),
+        "" if limiter.get("sketch_seed") is None else limiter["sketch_seed"],
+        limiter.get("program_variant", "sketch" if limiter.get("sketch_rows") else "table"),
     ]
     controller.remote_command("victim", command, "attach limiter and export RSS")
 
@@ -262,6 +268,17 @@ def capture_evidence(controller, settings, remote_dir):
         repo, victim_ip, remote_dir, drain,
     ]
     controller.remote_command("victim", command, "capture victim evidence")
+
+
+def capture_live_snapshot(controller, role, address, output, with_xdp=False):
+    repo = controller.settings["remote_repository"]
+    command = [
+        "sudo", "python3", f"{repo}/scripts/remote/capture_live_snapshot.py",
+        "--address", address, "--output", output,
+    ]
+    if with_xdp:
+        command.extend(("--repository", repo))
+    controller.remote_command(role, command, f"capture {role} live snapshot")
 
 
 def detach(controller, settings, trial_id=None):

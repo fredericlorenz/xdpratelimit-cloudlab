@@ -60,7 +60,8 @@ class AttachTests(unittest.TestCase):
         trial_remote.attach_and_export(controller, settings, 42, "/tmp/trial", 64)
 
         command = controller.remote_command.call_args.args[1]
-        self.assertEqual([1024, 4, 17], command[-3:])
+        self.assertEqual([1024, 4, 17], command[-7:-4])
+        self.assertEqual([0, 4096, "", "table"], command[-4:])
 
 
 if __name__ == "__main__":

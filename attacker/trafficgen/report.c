@@ -2,6 +2,7 @@
 #include <arpa/inet.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "cli_internal.h"
 #include "json_writer.h"
@@ -70,4 +71,47 @@ int write_attack_summary(const struct tg_options *opts, const struct attack_resu
 	}
 
 	return 0;
+}
+
+int write_workload_summary(const struct tg_options *opts,
+			   const struct workload_result *result,
+			   const struct flow_tuple *tuples,
+			   size_t num_tuples) {
+	FILE *output;
+	uint64_t duration_ns;
+
+	if (!opts->summary_file)
+		return 0;
+	output = fopen(opts->summary_file, "wx");
+	if (!output) {
+		perror("fopen workload summary");
+		return -1;
+	}
+	duration_ns = result->end_ns - result->start_ns;
+	if (fprintf(output,
+		    "{\"schema_version\":1,\"kind\":\"workload\","
+		    "\"profile\":\"%s\",\"flows\":%zu,\"packets_per_flow\":%u,"
+		    "\"interleaved\":%s,\"flow_seed\":%u,\"rate_pps\":%u,"
+		    "\"intended\":%zu,"
+		    "\"sent\":%zu,\"start_ns\":%llu,\"end_ns\":%llu,"
+		    "\"duration_ns\":%llu,\"predicted_queues\":[",
+		    opts->profile_name, num_tuples, opts->pkts_per_key,
+		    opts->interleave ? "true" : "false", opts->flow_seed, opts->rate_pps,
+		    result->intended, result->sent,
+		    (unsigned long long)result->start_ns,
+		    (unsigned long long)result->end_ns,
+		    (unsigned long long)duration_ns) < 0)
+		goto fail;
+	for (size_t i = 0; i < num_tuples; i++) {
+		if (fprintf(output, "%s%u", i ? "," : "", tuples[i].predicted_queue) < 0)
+			goto fail;
+	}
+	if (fprintf(output, "]}\n") < 0 || fclose(output) != 0)
+		return -1;
+	return 0;
+
+fail:
+	perror("write workload summary");
+	fclose(output);
+	return -1;
 }

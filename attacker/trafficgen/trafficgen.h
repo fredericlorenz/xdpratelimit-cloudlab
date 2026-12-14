@@ -90,6 +90,15 @@ struct tg_options {
 	int dry_run;             // Print generated tuples & queues without sending
 	uint64_t trial_id;        // Identity of the fresh victim attachment
 	const char *chaff_profile; // attack chaff generator: steered or random
+	int interleave;           // Round-robin packets across generated tuples
+	uint32_t flow_seed;       // Reproducible starting point for generated flows
+};
+
+struct workload_result {
+	size_t intended;
+	size_t sent;
+	uint64_t start_ns;
+	uint64_t end_ns;
 };
 
 struct attack_result {
@@ -197,7 +206,8 @@ void list_profiles(void);
 // net_tx.c
 int net_transmit_workload(const struct tg_options *opts,
 			  const struct flow_tuple *tuples,
-			  size_t num_tuples);
+			  size_t num_tuples,
+			  struct workload_result *result);
 int net_transmit_attack(const struct tg_options *opts,
 			const struct flow_tuple *target,
 			const struct flow_tuple *chaff,

@@ -13,6 +13,7 @@ FILES = [
     "attacker/trafficgen/extract_rss.py",
     "victim/ratelimit/ratelimit",
     "victim/ratelimit/ratelimit.bpf.o",
+    "victim/ratelimit/ratelimit_sketch.bpf.o",
     "victim/ratelimit/ratelimit_bench.c",
     "victim/ratelimit/echo_endpoint.py",
     "victim/ratelimit/sender_validation.py",
@@ -27,6 +28,8 @@ FILES = [
     "scripts/remote/echo_endpoint.sh",
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
+    "scripts/remote/run_live_contention.sh",
+    "scripts/remote/capture_live_snapshot.py",
     "scripts/remote/capture_evidence.py",
     "scripts/remote/capture_evidence.sh",
     "scripts/remote/detach_limiter.sh",
@@ -36,6 +39,7 @@ BINARY_FILES = {
     "attacker/trafficgen/trafficgen",
     "victim/ratelimit/ratelimit",
     "victim/ratelimit/ratelimit.bpf.o",
+    "victim/ratelimit/ratelimit_sketch.bpf.o",
 }
 
 
@@ -96,6 +100,7 @@ def main():
         run("make", "-B", "-C", repo / "attacker/trafficgen")
 
     if args.run_tests:
+        run("make", "check", cwd=repo / "attacker/trafficgen")
         run(sys.executable, "-m", "unittest", "discover", "-s", "tests",
             "-p", "test_*.py", "-q", cwd=repo / "attacker/trafficgen")
         run(sys.executable, "-m", "unittest", "discover", "-s", "tests",

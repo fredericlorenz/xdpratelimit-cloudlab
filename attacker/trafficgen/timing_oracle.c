@@ -66,7 +66,7 @@ static int prefill_limiter_map(struct timing_run *run, const struct flow_tuple *
 		return 0;
 
 	result->prefill_started_ns = monotonic_ns();
-	sent = send_sequence(&run->tx, prefill, keys, 1);
+	sent = send_sequence(&run->tx, prefill, keys, 1, 0);
 	result->prefill_finished_ns = monotonic_ns();
 	if (sent < 0 || (size_t)sent != keys) {
 		fprintf(stderr, "Timing map prefill transmission was incomplete\n");

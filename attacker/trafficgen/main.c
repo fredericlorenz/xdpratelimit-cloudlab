@@ -175,7 +175,12 @@ int main(int argc, char **argv) {
 		if (write_attack_summary(&opts, &attack_result) != 0)
 			result = -1;
 	} else {
-		result = net_transmit_workload(&opts, tuples, opts.num_keys);
+		struct workload_result workload_result;
+
+		result = net_transmit_workload(&opts, tuples, opts.num_keys, &workload_result);
+		if (result == 0 && write_workload_summary(
+				&opts, &workload_result, tuples, opts.num_keys) != 0)
+			result = -1;
 	}
 	free(tuples);
 	return result == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
