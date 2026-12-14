@@ -43,5 +43,26 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(["remove route 10.100.0.0/16 exited with 1"], errors)
 
 
+class AttachTests(unittest.TestCase):
+    def test_protpen_table_configuration_reaches_remote_loader(self):
+        controller = SimpleNamespace(settings={"remote_repository": "/local/repository"},
+                                     remote_command=Mock())
+        settings = {
+            "network": {"victim_experiment_ip": "10.77.0.1", "queue_count": 4},
+            "rss": {"input_transform": "symmetric-or-xor", "apply_equal": True},
+            "limiter": {"rate_pps": 1, "burst": 10, "key": "source",
+                        "map_mode": "shared-local", "target_source": "10.77.0.2",
+                        "protpen_table_buckets": 1024, "protpen_table_ways": 4,
+                        "protpen_table_seed": 17},
+            "traffic": {"destination_port": 1234},
+        }
+
+        trial_remote.attach_and_export(controller, settings, 42, "/tmp/trial", 64)
+
+        command = controller.remote_command.call_args.args[1]
+        self.assertEqual([1024, 4, 17], command[-7:-4])
+        self.assertEqual([0, 4096, "", "table"], command[-4:])
+
+
 if __name__ == "__main__":
     unittest.main()

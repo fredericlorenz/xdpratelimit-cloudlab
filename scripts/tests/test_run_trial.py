@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -61,6 +62,9 @@ def defaults():
 
 
 class CommandTests(unittest.TestCase):
+    def test_reproducible_table_seed_derivation(self):
+        self.assertEqual(run_trial.protpen_table_seed_high(0), 0xe220a8397b1dcdaf)
+
     def test_no_key_configuration_dispatches_to_no_key_controller(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / "no-key.yaml"
@@ -105,6 +109,23 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(1, arguments[-2])
         self.assertEqual("", arguments[-1])
 
+    def test_live_contention_command_uses_interleaved_source_flows(self):
+        settings = defaults()
+        settings["traffic"]["flow_seed"] = 7
+        settings["live_contention"] = {
+            "flows": 16, "packets": 100000,
+        }
+
+        arguments = run_trial.live_traffic_arguments(
+            settings, "/tmp/rss.conf", "/tmp/sender.json", "/local/repository")
+
+        self.assertEqual(
+            ["bash", "/local/repository/scripts/remote/run_live_contention.sh"],
+            arguments[:2],
+        )
+        self.assertEqual([16, 6250, 0, "/tmp/rss.conf"], arguments[6:10])
+        self.assertEqual([7, "/tmp/sender.json"], arguments[-2:])
+
     def test_sender_validation_is_passed_to_loader_and_endpoint(self):
         settings = defaults()
         settings["limiter"].update(
@@ -117,7 +138,9 @@ class CommandTests(unittest.TestCase):
         run_trial.attach_and_export(controller, settings, 123,
                                     "/tmp/trials/123", 512)
         loader = controller.remote_command.call_args.args[1]
-        self.assertEqual([1, 1234, 80, 12], loader[-7:-3])
+        self.assertEqual([1, 1234, 80, 12], loader[-11:-7])
+        self.assertEqual([0, 4, ""], loader[-7:-4])
+        self.assertEqual([0, 4096, "", "table"], loader[-4:])
         run_trial.control_echo_endpoint(
             controller, settings, 123, "/tmp/trials/123", "start")
         endpoint = controller.remote_command.call_args.args[1]
@@ -145,7 +168,7 @@ class CommandTests(unittest.TestCase):
         run_trial.attach_and_export(controller, settings, 123,
                                     "/tmp/trials/123", 512)
         loader = controller.remote_command.call_args.args[1]
-        self.assertEqual([3, 4096, 123456789], loader[-3:])
+        self.assertEqual([3, 4096, 123456789, "sketch"], loader[-4:])
 
     def test_sketch_benchmark_checks_paired_samples_and_dimensions(self):
         settings = defaults()
@@ -248,6 +271,13 @@ class CommandTests(unittest.TestCase):
                 "status"], "passed")
         labels = [call.args[2] for call in controller.remote_command.call_args_list]
         self.assertNotIn("attach limiter and export RSS", labels)
+    def test_protpen_table_evidence_decodes_dict_and_raw_values(self):
+        expected = {"buckets": 1024, "ways": 4, "seed": 17, "seed_high": 23}
+        for value in (expected, list(struct.pack("=IIQQ", 1024, 4, 17, 23))):
+            evidence = {"maps": {"rl_protpen_tcfg": {
+                "entries": [{"key": 0, "value": value}],
+            }}}
+            self.assertEqual(run_trial.protpen_table_settings(evidence), expected)
 
     def test_validation_command_uses_configured_sources_and_mode(self):
         settings = defaults()

@@ -1,3 +1,17 @@
-BasedOnStyle: Linux
+BasedOnStyle: LLVM
 ColumnLimit: 100
-BreakBeforeBraces: Attach
+IndentWidth: 4
+TabWidth: 4
+UseTab: ForContinuationAndIndentation
+ContinuationIndentWidth: 8
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+AlignEscapedNewlines: Left
+AlignTrailingComments:
+  Kind: Leave
+Cpp11BracedListStyle: false
+SortIncludes: Never
+PenaltyBreakOpenParenthesis: 100000
+PenaltyBreakAssignment: 100000
+BreakBeforeTernaryOperators: false
+AllowShortFunctionsOnASingleLine: None

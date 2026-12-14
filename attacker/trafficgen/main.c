@@ -6,7 +6,7 @@
 
 #include "cli_internal.h"
 
-static void print_tuple(uint32_t index, const struct flow_tuple *tuple) {
+void print_tuple(uint32_t index, const struct flow_tuple *tuple) {
 	char source[INET_ADDRSTRLEN];
 	char destination[INET_ADDRSTRLEN];
 
@@ -23,8 +23,7 @@ static void print_tuple(uint32_t index, const struct flow_tuple *tuple) {
 	}
 }
 
-static struct flow_tuple target_tuple(const struct tg_options *opts,
-				      const struct rss_config *rss) {
+struct flow_tuple target_tuple(const struct tg_options *opts, const struct rss_config *rss) {
 	struct flow_tuple target = {
 		.saddr_be = opts->src_ip_be,
 		.daddr_be = opts->dst_ip_be,
@@ -39,6 +38,22 @@ static struct flow_tuple target_tuple(const struct tg_options *opts,
 							  target.sport_be, target.dport_be);
 	}
 	return target;
+}
+
+// The protocol's minimum size is also its default, which keeps the original 16-byte payload.
+static int resolve_packet_size(struct tg_options *opts) {
+	uint32_t minimum;
+
+	minimum = opts->proto == TG_PROTO_TCP ? TG_MIN_TCP_PACKET_LEN : TG_MIN_UDP_PACKET_LEN;
+	if (opts->packet_size == 0)
+		opts->packet_size = minimum;
+
+	if (opts->packet_size < minimum) {
+		fprintf(stderr, "Packet size must be at least %u bytes\n", minimum);
+		return -1;
+	}
+
+	return 0;
 }
 
 int main(int argc, char **argv) {
@@ -57,6 +72,16 @@ int main(int argc, char **argv) {
 		.warmup_pkts = 11,
 		.retry_pkts = 1,
 		.deadline_ms = 900,
+		.timing = {
+			.trials = 200,
+			.timeout_ms = 250,
+			.anchor_timeout_ms = 250,
+			.interval_ms = 5,
+			.burst_dport = 1235,
+			.seed = 1,
+			.loaded_probes = 1,
+			.passes = 1,
+		},
 		.chaff_profile = "steered",
 	};
 	const struct traffic_profile *profile;
@@ -73,6 +98,8 @@ int main(int argc, char **argv) {
 		usage(argv[0]);
 		return EXIT_FAILURE;
 	}
+	if (resolve_packet_size(&opts) != 0)
+		return EXIT_FAILURE;
 	profile = find_profile(opts.profile_name);
 	if (!profile) {
 		fprintf(stderr, "Unknown profile: %s\n", opts.profile_name);
@@ -90,6 +117,8 @@ int main(int argc, char **argv) {
 	}
 	if (opts.rss_file && rss_load_file(opts.rss_file, &rss) < 0)
 		return EXIT_FAILURE;
+	if (strcmp(opts.profile_name, "timing") == 0)
+		return run_timing_profile(&opts, &rss) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 
 	target = target_tuple(&opts, &rss);
 	if (is_attack) {
@@ -146,7 +175,12 @@ int main(int argc, char **argv) {
 		if (write_attack_summary(&opts, &attack_result) != 0)
 			result = -1;
 	} else {
-		result = net_transmit_workload(&opts, tuples, opts.num_keys);
+		struct workload_result workload_result;
+
+		result = net_transmit_workload(&opts, tuples, opts.num_keys, &workload_result);
+		if (result == 0 && write_workload_summary(
+				&opts, &workload_result, tuples, opts.num_keys) != 0)
+			result = -1;
 	}
 	free(tuples);
 	return result == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

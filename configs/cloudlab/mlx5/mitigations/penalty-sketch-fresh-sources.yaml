@@ -45,4 +45,4 @@ experiments:
   - name: sketch-width
     repetitions: 20
     matrix:
-      limiter.sketch_columns: [256, 1024, 4096, 16384]
+      limiter.sketch_columns: [64, 256, 512, 1024, 4096, 16384]

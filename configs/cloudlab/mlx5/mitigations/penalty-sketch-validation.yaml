@@ -22,6 +22,7 @@ defaults:
     target_source: 10.77.0.2
     validate_senders: true
     sketch_rows: 0
+    program_variant: sketch
     sketch_columns: 4096
   traffic:
     destination: 10.77.0.1

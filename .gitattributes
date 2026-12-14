@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+results/** filter=lfs diff=lfs merge=lfs -text
+results/.gitkeep -filter -diff -merge text eol=lf

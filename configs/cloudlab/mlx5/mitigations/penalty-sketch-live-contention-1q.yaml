@@ -1,0 +1,66 @@
+# Live-NIC control: one RX queue cannot create cross-CPU sketch-guard contention.
+version: 1
+controller:
+  results_directory: results/raw/cloudlab/mlx5/mitigations/penalty-sketch-live-contention-1q
+  continue_on_failure: true
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 1
+    stop_irqbalance: true
+    disable_rps: true
+    expected_nic: {driver: mlx5_core, model: ConnectX-5, link_speed_mbps: 25000}
+    irq_affinity: {enabled: true, name_pattern: "mlx5_comp{queue}@", cpus: [0]}
+    blackhole_routes: [10.77.0.2/32]
+  rss: {input_transform: symmetric-or-xor, apply_equal: true}
+  limiter:
+    rate_pps: 5000000
+    burst: 65536
+    entries_per_lru: 16
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.254
+    validate_senders: false
+    sketch_rows: 0
+    program_variant: sketch
+    sketch_columns: 4096
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 1
+    packets_per_key: 1
+    rate_pps: 100000
+    source_port: 50000
+    destination_port: 1234
+    warmup_packets: 1
+    retry_packets: 1
+    chaff: random
+    dry_run_first: false
+    echo_endpoint: false
+    flow_seed: 1
+  live_contention:
+    flows: 1
+    packets: 100000
+    expected_active_queues: 1
+    minimum_received_fraction: 0.99
+    minimum_rate_fraction: 0.90
+    maximum_background_packets: 16
+  verification: {expect: either, drain_seconds: 0.25}
+  cleanup: {detach: true}
+experiments:
+  - name: one-flow
+    matrix:
+      traffic.rate_pps: [100000, 500000, 1000000]
+      traffic.flow_seed: [1, 2, 4]
+      limiter.sketch_rows: [0, 3]
+  - name: sixteen-flows
+    overrides:
+      live_contention: {flows: 16, packets: 100000, expected_active_queues: 1}
+    matrix:
+      traffic.rate_pps: [100000, 500000, 1000000]
+      traffic.flow_seed: [1, 2, 4]
+      limiter.sketch_rows: [0, 3]

@@ -12,9 +12,10 @@ Use it only on an isolated experiment interface. Transmission requires root or `
 | `random` | Send disposable keys without queue steering. |
 | `steered` | Find disposable tuples for a selected RX queue. |
 | `attack` | Run warm-up, steered or random chaff, and retry. |
+| `timing` | Measure echo RTTs behind same-queue and different-queue bursts. |
 | `collateral` | Generate separate sources for collateral-eviction measurements. |
 
-Standalone profiles support source-address or flow keys and UDP or TCP packets. The audited `attack` workflow currently targets a source-address limiter. RSS prediction supports IPv4 four-tuple Toeplitz hashing with either no input transformation or symmetric OR-XOR.
+Standalone profiles support source-address or flow keys and UDP or TCP packets. The audited `attack` workflow currently targets a source-address limiter. RSS prediction supports IPv4 four-tuple Toeplitz hashing with either no input transformation or symmetric OR-XOR. Packets carry a 16-byte zero payload by default. `--packet-size` sets the IPv4 packet size up to 1500 bytes.
 
 ## Build and test
 
@@ -70,3 +71,13 @@ sudo ./trafficgen --profile attack --chaff steered --interface "$IFACE" --rss-fi
 For the matched baseline, attach a fresh victim with a new trial ID and change only `--chaff steered` to `--chaff random`. Transfer summaries through the management network so that the target source does not add packets to the experiment interface. See the [victim README](../../victim/ratelimit/README.md) for evidence capture and verification.
 
 The default source-address chaff range is covered by `10.100.0.0/16`; collateral traffic uses `10.200.0.0/16`. Install blackhole routes for these ranges on the victim to prevent replies from leaving through another interface.
+
+## RTT timing oracle
+
+The `timing` profile tests whether a burst delays a UDP echo probe more when both arrive on the same RX queue. It needs an echo endpoint on the victim at `--dport`. Each trial measures a baseline probe, then a loaded probe sent within a burst to the closed `--burst-dport`. Bursts are steered to the probe's queue or to another queue in random order, which requires `--rss-file`. With `--blind-candidates`, every trial instead measures one fresh unsteered key, and RSS labels are only recorded for evaluation.
+
+`--summary` writes schema 4 JSON. Each sample holds user-space RTTs and kernel RTTs from `SO_TIMESTAMPNS`. The kernel RTTs exclude the time a reply waits while the burst is still being sent. Run `./trafficgen --help` for the remaining timing options. `analyze_timing.py SUMMARY` compares the RTT delays and losses of both classes with permutation and Fisher tests, and `--expect-effect` makes it exit with 1 when no effect is found. Inspect the candidates before transmitting:
+
+```sh
+./trafficgen --profile timing --rss-file rss.conf --blind-candidates --fresh-keys --keys 1 --pkts-per-key 64 --trials 200 --dry-run
+```

@@ -39,11 +39,11 @@ def counters(value):
         return {field: number(value.get(field, 0)) for field in FIELDS}
 
     raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
-    if len(raw) not in (len(BASE_FIELDS) * 8, len(FIELDS) * 8):
-        raise ValueError(f"counter value has {len(raw)} bytes, expected "
-                         f"{len(BASE_FIELDS) * 8} or {len(FIELDS) * 8}")
-    names = BASE_FIELDS if len(raw) == len(BASE_FIELDS) * 8 else FIELDS
-    values = dict(zip(names, struct.unpack("=" + "Q" * len(names), raw)))
+    if len(raw) < len(BASE_FIELDS) * 8:
+        raise ValueError(f"counter value has {len(raw)} bytes, expected at least "
+                         f"{len(BASE_FIELDS) * 8}")
+    names = FIELDS if len(raw) >= len(FIELDS) * 8 else BASE_FIELDS
+    values = dict(zip(names, struct.unpack_from("=" + "Q" * len(names), raw)))
     return {field: values.get(field, 0) for field in FIELDS}
 
 

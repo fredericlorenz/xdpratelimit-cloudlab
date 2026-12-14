@@ -18,6 +18,7 @@ from experiment_config import fail, load_configuration
 from limiter_capacity import resolve_capacity
 from trial_remote import (REPOSITORY_ROOT, RemoteController, TrialError,
                           attach_and_export, capture_evidence,
+                          capture_live_snapshot,
                           check_victim_routes, cleanup_remote_trial,
                           configure_sender_aliases, detach, prepare_nodes,
                           remove_victim_routes, text_sha256,
@@ -86,6 +87,68 @@ def traffic_arguments(settings, trial_id, rss_path, summary_path, repo, dry_run=
     ]
 
 
+def live_traffic_arguments(settings, rss_path, summary_path, repo):
+    network, traffic, study = (settings["network"], settings["traffic"],
+                               settings["live_contention"])
+    packets_per_flow = study["packets"] // study["flows"]
+    return [
+        "bash", f"{repo}/scripts/remote/run_live_contention.sh",
+        repo, network["attacker_experiment_ip"], traffic["destination"],
+        traffic["source"], study["flows"], packets_per_flow,
+        traffic["rate_pps"], rss_path, traffic["source_port"],
+        traffic["destination_port"], traffic["flow_seed"], summary_path,
+    ]
+
+
+def run_live_contention(controller, settings, remote_dir, rss_remote_path, work_dir):
+    repo = controller.settings["remote_repository"]
+    victim_ip = settings["network"]["victim_experiment_ip"]
+    attacker_ip = settings["network"]["attacker_experiment_ip"]
+    before_victim = f"{remote_dir}/live-before-victim.json"
+    before_attacker = f"{remote_dir}/live-before-attacker.json"
+    after_victim = f"{remote_dir}/live-after-victim.json"
+    after_attacker = f"{remote_dir}/live-after-attacker.json"
+    summary = f"{remote_dir}/live-sender.json"
+
+    capture_live_snapshot(controller, "victim", victim_ip, before_victim, True)
+    capture_live_snapshot(controller, "attacker", attacker_ip, before_attacker)
+    result = controller.remote_command(
+        "attacker", live_traffic_arguments(settings, rss_remote_path, summary, repo),
+        "run live-NIC contention traffic")
+    (work_dir / "attacker.stdout.log").write_text(result.stdout, encoding="utf-8")
+    (work_dir / "attacker.stderr.log").write_text(result.stderr, encoding="utf-8")
+    time.sleep(settings["verification"]["drain_seconds"])
+    capture_live_snapshot(controller, "victim", victim_ip, after_victim, True)
+    capture_live_snapshot(controller, "attacker", attacker_ip, after_attacker)
+
+    downloads = {
+        "before-victim.json": ("victim", before_victim),
+        "before-attacker.json": ("attacker", before_attacker),
+        "after-victim.json": ("victim", after_victim),
+        "after-attacker.json": ("attacker", after_attacker),
+        "sender.json": ("attacker", summary),
+    }
+    for filename, (role, remote_path) in downloads.items():
+        controller.download(role, remote_path, work_dir / filename,
+                            f"download {filename}")
+
+    verification = work_dir / "verification.json"
+    result = controller.local([
+        sys.executable, str(REPOSITORY_ROOT / "scripts/verify_live_contention.py"),
+        "--settings", str(work_dir / "settings.json"),
+        "--sender", str(work_dir / "sender.json"),
+        "--before-victim", str(work_dir / "before-victim.json"),
+        "--after-victim", str(work_dir / "after-victim.json"),
+        "--before-attacker", str(work_dir / "before-attacker.json"),
+        "--after-attacker", str(work_dir / "after-attacker.json"),
+        "--output", str(verification),
+    ], "verify live-NIC contention evidence", check=False)
+    report = json.loads(verification.read_text(encoding="utf-8"))
+    if result.returncode:
+        raise TrialError("live-NIC contention evidence is incomplete or invalid")
+    return report
+
+
 def write_prediction_rss(source, destination, transform):
     lines = source.read_text(encoding="utf-8").splitlines()
     transform_lines = [index for index, line in enumerate(lines)
@@ -113,6 +176,28 @@ def auth_enabled(evidence):
         return int(str(value.get("enabled", 0)), 0) == 1
     raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
     return len(raw) == 24 and struct.unpack("=QQIHH", raw)[-1] == 1
+
+
+def protpen_table_settings(evidence):
+    entries = evidence.get("maps", {}).get("rl_protpen_tcfg", {}).get("entries", [])
+    if len(entries) != 1:
+        raise TrialError("evidence lacks protected penalty table configuration")
+    value = entries[0]["value"]
+    if isinstance(value, dict):
+        return {key: int(str(value[key]), 0)
+                for key in ("buckets", "ways", "seed", "seed_high")}
+    raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
+    if len(raw) != 24:
+        raise TrialError("invalid protected penalty table configuration ABI")
+    return dict(zip(("buckets", "ways", "seed", "seed_high"),
+                    struct.unpack("=IIQQ", raw)))
+
+
+def protpen_table_seed_high(seed):
+    value = (seed + 0x9e3779b97f4a7c15) & 0xffffffffffffffff
+    value = ((value ^ (value >> 30)) * 0xbf58476d1ce4e5b9) & 0xffffffffffffffff
+    value = ((value ^ (value >> 27)) * 0x94d049bb133111eb) & 0xffffffffffffffff
+    return value ^ (value >> 31)
 
 
 def control_echo_endpoint(controller, settings, trial_id, remote_dir, action,
@@ -295,14 +380,14 @@ def run_sketch_benchmark(controller, settings, work_dir):
         "build penalty-sketch benchmark")
     if benchmark["kind"] == "sketch-contention":
         command = ["sudo", f"{repo}/victim/ratelimit/ratelimit_contention_bench",
-                   f"{repo}/victim/ratelimit/ratelimit.bpf.o",
+                   f"{repo}/victim/ratelimit/ratelimit_sketch.bpf.o",
                    benchmark["threads"], benchmark["repeat"], benchmark["rounds"],
                    settings["limiter"]["sketch_rows"],
                    settings["limiter"]["sketch_columns"], benchmark["source_mode"]]
     else:
         command = ["sudo", "taskset", "-c", "0",
                    f"{repo}/victim/ratelimit/ratelimit_bench",
-                   f"{repo}/victim/ratelimit/ratelimit.bpf.o",
+                   f"{repo}/victim/ratelimit/ratelimit_sketch.bpf.o",
                    benchmark["repeat"], benchmark["rounds"],
                    settings["limiter"]["sketch_rows"],
                    settings["limiter"]["sketch_columns"]]
@@ -341,6 +426,7 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         "remote_trial_dir": remote_dir,
         "status": "running",
     }
+    write_json(work_dir / "settings.json", settings)
     attached = False
     endpoint_started = False
     aliases_configured = False
@@ -385,6 +471,8 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
                             "download RSS configuration")
         controller.download("victim", f"{remote_dir}/victim-diagnostics.txt",
                             work_dir / "victim-diagnostics.txt", "download diagnostics")
+        controller.download("victim", f"{remote_dir}/network-setup.txt",
+                            work_dir / "network-setup.txt", "download network setup")
         rss_remote_path = f"{remote_dir}/rss.conf"
         prediction_transform = settings["traffic"].get("prediction_transform")
         if prediction_transform is None:
@@ -407,6 +495,13 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             if result.returncode:
                 raise TrialError("sender-validation verification failed")
             manifest["verification"] = json.loads(verification.read_text(encoding="utf-8"))
+            manifest["status"] = "passed"
+            raise ValidationComplete
+
+        if "live_contention" in settings:
+            report = run_live_contention(
+                controller, settings, remote_dir, rss_remote_path, work_dir)
+            manifest["verification"] = report
             manifest["status"] = "passed"
             raise ValidationComplete
 
@@ -441,6 +536,16 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         evidence = json.loads(evidence_local.read_text(encoding="utf-8"))
         if settings["limiter"].get("validate_senders", False) != auth_enabled(evidence):
             raise TrialError("victim sender-validation setting differs from trial configuration")
+        table_settings = protpen_table_settings(evidence)
+        limiter = settings["limiter"]
+        if (table_settings["buckets"] != limiter.get("protpen_table_buckets", 0) or
+                (table_settings["buckets"] and
+                 table_settings["ways"] != limiter.get("protpen_table_ways", 4)) or
+                (limiter.get("protpen_table_seed") is not None and
+                 (table_settings["seed"] != limiter["protpen_table_seed"] or
+                  table_settings["seed_high"] != protpen_table_seed_high(
+                      limiter["protpen_table_seed"])))):
+            raise TrialError("victim protected penalty table differs from trial configuration")
         try:
             actual_max_entries = evidence["maps"]["rl_state"]["info"]["max_entries"]
         except (KeyError, TypeError) as error:
@@ -448,6 +553,15 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         capacity["actual_max_entries"] = actual_max_entries
         if actual_max_entries != capacity["derived_max_entries"]:
             raise TrialError("actual state-map capacity differs from the resolved capacity")
+
+        budget = settings["verification"].get("map_memory_budget_bytes")
+        measured = evidence.get("total_bytes_memlock")
+        capacity["total_bytes_memlock"] = measured
+        if budget is not None:
+            if type(measured) is not int or measured <= 0:
+                raise TrialError("evidence lacks measured map memory")
+            if measured > budget or 105 * measured < 100 * budget:
+                raise TrialError(f"map charge {measured} is outside the 5% band below {budget}")
 
         expect = settings["verification"]["expect"]
         verify_result = controller.local([

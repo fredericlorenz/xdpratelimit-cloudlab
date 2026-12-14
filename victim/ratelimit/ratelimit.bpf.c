@@ -12,6 +12,16 @@
 #define IPV4_FRAGMENT_OFFSET_MASK 0x1fff
 #define GCRA_CAS_RETRIES 8
 
+#ifdef RL_SKETCH_VARIANT
+#define SKETCH_ACTIVE(config) ((config)->sketch_rows)
+#define TABLE_ACTIVE(config) 0
+#define TABLE_VARIANT 0
+#else
+#define SKETCH_ACTIVE(config) 0
+#define TABLE_ACTIVE(config) ((config)->buckets)
+#define TABLE_VARIANT 1
+#endif
+
 // The ELF default is the vulnerable organization studied by the PoC. The
 // userspace loader may override the type and flags before creating the map.
 struct {
@@ -38,6 +48,33 @@ struct {
 	__type(key, __u32);
 	__type(value, __u32);
 } rl_sketch_guard SEC(".maps");
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1); // Loader sets the bucket count when enabled
+	__type(key, __u32);
+	__type(value, struct rl_protpen_table_bucket);
+} rl_protpen_tbl SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct rl_protpen_table_config);
+} rl_protpen_tcfg SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct rl_protpen_table_stats);
+} rl_protpen_tst SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct rl_client_observations);
+} rl_client_obs SEC(".maps");
 
 // A short-lived permission to create a global rl_state key, never an allowance.
 // Eviction here only requires the sender to repeat validation.
@@ -119,6 +156,20 @@ enum limit_result {
 	LIMIT_RATE_DROP,
 	LIMIT_CONTENTION_DROP,
 	LIMIT_SKETCH_FAIL,
+	LIMIT_PROTECTED,
+};
+
+enum protpen_table_result {
+	PROTPEN_TABLE_MISS = 0,
+	PROTPEN_TABLE_PASS,
+	PROTPEN_TABLE_DROP,
+};
+
+enum protpen_table_promotion_result {
+	PROTPEN_TABLE_PROMOTION_OK = 0,
+	PROTPEN_TABLE_PROMOTION_FULL,
+	PROTPEN_TABLE_PROMOTION_RACE,
+	PROTPEN_TABLE_PROMOTION_REUSED,
 };
 
 static __always_inline void stats_rx(struct rl_stats *global, struct rl_stats *queue) {
@@ -371,6 +422,93 @@ static __always_inline int sketch_reserve(const struct rl_config *config,
 	return 1;
 }
 
+static __always_inline struct rl_protpen_table_bucket *protpen_table_bucket(
+		const struct rl_protpen_table_config *protpen_table_config, __be32 saddr) {
+	__u32 index = protpen_table_bucket_index(protpen_table_config, saddr);
+
+	return bpf_map_lookup_elem(&rl_protpen_tbl, &index);
+}
+
+static __always_inline enum protpen_table_result apply_protpen_table(
+		struct rl_protpen_table_bucket *bucket, __u32 ways, __be32 saddr,
+		const struct rl_config *config, __u64 now, __u64 *prior_tat) {
+	enum protpen_table_result result = PROTPEN_TABLE_MISS;
+
+	bpf_spin_lock(&bucket->lock);
+	for (__u32 i = 0; i < RL_PROTPEN_TABLE_MAX_WAYS; i++) {
+		if (i >= ways)
+			break;
+		struct rl_protpen_table_slot *slot = &bucket->slots[i];
+		if (!slot->occupied || slot->saddr != saddr)
+			continue;
+		__u64 tat = slot->tat;
+		__u64 allow_at = tat > config->tolerance_ns ?
+				 tat - config->tolerance_ns : 0;
+		*prior_tat = tat;
+		if (now < allow_at) {
+			result = PROTPEN_TABLE_DROP;
+		} else {
+			slot->tat = (tat > now ? tat : now) + config->interval_ns;
+			result = PROTPEN_TABLE_PASS;
+		}
+		break;
+	}
+	bpf_spin_unlock(&bucket->lock);
+	return result;
+}
+
+static __always_inline enum protpen_table_promotion_result promote_protpen_table(
+		struct rl_protpen_table_bucket *bucket, __u32 ways, __be32 saddr,
+		struct rl_entry *entry, __u64 now) {
+	struct rl_protpen_table_slot *free_slot = NULL;
+	int reused = 0;
+	int marked = 0;
+	__u64 tat = 0;
+
+	bpf_spin_lock(&bucket->lock);
+	for (__u32 i = 0; i < RL_PROTPEN_TABLE_MAX_WAYS; i++) {
+		if (i >= ways)
+			break;
+		struct rl_protpen_table_slot *slot = &bucket->slots[i];
+		if (slot->occupied && slot->saddr == saddr) {
+			free_slot = slot;
+			reused = 0;
+			break;
+		}
+		if (!free_slot && (!slot->occupied || slot->tat <= now)) {
+			free_slot = slot;
+			reused = slot->occupied;
+		}
+	}
+	if (!free_slot) {
+		bpf_spin_unlock(&bucket->lock);
+		return PROTPEN_TABLE_PROMOTION_FULL;
+	}
+#pragma unroll
+	for (int attempt = 0; attempt < GCRA_CAS_RETRIES; attempt++) {
+		tat = entry->tat;
+		if (TABLE_VARIANT && (tat & RL_PROTPEN_TABLE_TAT_MARK))
+			break;
+		if (__sync_val_compare_and_swap(&entry->tat, tat,
+						 tat | RL_PROTPEN_TABLE_TAT_MARK) == tat) {
+			marked = 1;
+			break;
+		}
+	}
+	if (!marked) {
+		bpf_spin_unlock(&bucket->lock);
+		return PROTPEN_TABLE_PROMOTION_RACE;
+	}
+	if (free_slot->occupied && free_slot->saddr == saddr &&
+	    tat < free_slot->tat)
+		tat = free_slot->tat;
+	free_slot->saddr = saddr;
+	free_slot->tat = tat;
+	free_slot->occupied = 1;
+	bpf_spin_unlock(&bucket->lock);
+	return reused ? PROTPEN_TABLE_PROMOTION_REUSED : PROTPEN_TABLE_PROMOTION_OK;
+}
+
 static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 						   const struct rl_key *key,
 						   const struct rl_config *config,
@@ -378,6 +516,8 @@ static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 #pragma unroll
 	for (int attempt = 0; attempt < GCRA_CAS_RETRIES; attempt++) {
 		__u64 tat = entry->tat;
+		if (tat & RL_PROTPEN_TABLE_TAT_MARK)
+			return LIMIT_PROTECTED;
 		__u64 allow_at = tat > config->tolerance_ns ? tat - config->tolerance_ns : 0;
 		__u64 next_tat;
 		*prior_tat = tat;
@@ -388,7 +528,7 @@ static __always_inline enum limit_result apply_gcra(struct rl_entry *entry,
 		}
 
 		next_tat = (tat > now ? tat : now) + config->interval_ns;
-		if (config->sketch_rows && !sketch_reserve(config, key, next_tat))
+		if (SKETCH_ACTIVE(config) && !sketch_reserve(config, key, next_tat))
 			return LIMIT_SKETCH_FAIL;
 		if (__sync_val_compare_and_swap(&entry->tat, tat, next_tat) == tat) {
 			__sync_fetch_and_add(&entry->passed, 1);
@@ -431,6 +571,9 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	struct rl_auth_config *auth = bpf_map_lookup_elem(&rl_auth_cfg, &zero);
 	struct rl_auth_stats *auth_stats = NULL;
 	struct rl_config *config;
+	struct rl_protpen_table_config *protpen_table_config;
+	struct rl_protpen_table_stats *protpen_table_stats = NULL;
+	struct rl_protpen_table_bucket *bucket = NULL;
 	struct rl_entry *entry;
 	struct rl_target_stats *target;
 	struct rl_key key = {};
@@ -438,9 +581,13 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	__u64 now;
 	__u64 prior_tat = 0;
 	__u64 initial_tat;
+	__u64 created_ns;
+	__u32 action;
 	int inserted = 0;
+	int guard_held = 0;
 	int verdict = XDP_DROP;
 	int result;
+	enum protpen_table_result protpen_table_hit;
 
 	if (!auth)
 		return XDP_DROP;
@@ -474,7 +621,20 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 
 	target = target_stats(config, &key);
 	now = bpf_ktime_get_ns();
-	if (config->sketch_rows) {
+	protpen_table_config = bpf_map_lookup_elem(&rl_protpen_tcfg, &zero);
+	if (!protpen_table_config)
+		goto protpen_table_error;
+	if (config->sketch_rows && protpen_table_config->buckets)
+		goto protpen_table_error;
+	if (TABLE_ACTIVE(protpen_table_config)) {
+		if (protpen_table_config->ways < 1 || protpen_table_config->ways > RL_PROTPEN_TABLE_MAX_WAYS ||
+		    protpen_table_config->buckets > RL_PROTPEN_TABLE_MAX_BUCKETS ||
+		    (protpen_table_config->buckets & (protpen_table_config->buckets - 1)) ||
+		    config->key_mode != KEY_SADDR ||
+		    config->map_mode != RL_MAP_SHARED_LOCAL)
+			goto protpen_table_error;
+	}
+	if (SKETCH_ACTIVE(config)) {
 		__u32 column = sketch_column(config, &key, 0);
 		inflight = bpf_map_lookup_elem(&rl_sketch_guard, &column);
 		if (!inflight) {
@@ -483,7 +643,7 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 					    RL_AUDIT_SKETCH_FAIL, 0);
 			record_target_result(target, LIMIT_SKETCH_FAIL);
 			STATS_INC(global, queue, dropped);
-			return XDP_DROP;
+			goto out;
 		}
 		if (__sync_val_compare_and_swap(inflight, 0, 1) != 0) {
 			STATS_INC(global, queue, sketch_busy_drop);
@@ -491,13 +651,30 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 					    RL_AUDIT_SKETCH_BUSY, 0);
 			record_target_result(target, LIMIT_SKETCH_FAIL);
 			STATS_INC(global, queue, dropped);
-			return XDP_DROP;
+			goto out;
 		}
 	}
 	entry = bpf_map_lookup_elem(&rl_state, &key);
-	if (!entry && config->sketch_rows)
+	if (!entry && SKETCH_ACTIVE(config))
 		STATS_INC(global, queue, sketch_misses);
-	if (!entry && auth && auth->enabled) {
+	if (TABLE_ACTIVE(protpen_table_config) &&
+	    (!entry || (entry->tat & RL_PROTPEN_TABLE_TAT_MARK))) {
+		bucket = protpen_table_bucket(protpen_table_config, key.saddr);
+		if (!bucket)
+			goto protpen_table_error;
+		protpen_table_stats = bpf_map_lookup_elem(&rl_protpen_tst, &zero);
+		protpen_table_hit = apply_protpen_table(bucket, protpen_table_config->ways, key.saddr,
+					    config, now, &prior_tat);
+		if (protpen_table_hit != PROTPEN_TABLE_MISS)
+			goto protected_result;
+		if (entry) {
+			if ((entry->tat & ~RL_PROTPEN_TABLE_TAT_MARK) > now ||
+			    bpf_map_delete_elem(&rl_state, &key))
+				goto protpen_table_error;
+			entry = NULL;
+		}
+	}
+	if (!entry && auth->enabled) {
 		__u64 *expires = bpf_map_lookup_elem(&rl_auth, &key.saddr);
 		if (!expires || *expires <= now) {
 			if (auth_stats)
@@ -510,7 +687,7 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 		}
 	}
 	initial_tat = now + config->interval_ns;
-	if (!entry && config->sketch_rows) {
+	if (!entry && SKETCH_ACTIVE(config)) {
 		__u64 allow_at;
 		if (!sketch_estimate(config, &key, &prior_tat)) {
 			STATS_INC(global, queue, sketch_fail_drop);
@@ -542,6 +719,35 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 			goto out;
 		}
 	}
+	if (TABLE_ACTIVE(protpen_table_config) && !entry) {
+		if (!bucket)
+			goto protpen_table_error;
+		if (protpen_table_stats)
+			protpen_table_stats->cold_miss_attempts++;
+		if (__sync_val_compare_and_swap(&bucket->migration_guard, 0, 1)) {
+			// A promotion may have completed while this packet was waiting.
+			protpen_table_hit = apply_protpen_table(bucket, protpen_table_config->ways, key.saddr,
+						    config, now, &prior_tat);
+			if (protpen_table_hit != PROTPEN_TABLE_MISS)
+				goto protected_result;
+			if (protpen_table_stats)
+				protpen_table_stats->guard_busy_drop++;
+			action = RL_AUDIT_PROTPEN_TABLE_GUARD_BUSY;
+			goto protpen_table_failure;
+		}
+		guard_held = 1;
+		protpen_table_hit = apply_protpen_table(bucket, protpen_table_config->ways, key.saddr,
+					    config, now, &prior_tat);
+		if (protpen_table_hit != PROTPEN_TABLE_MISS)
+			goto protected_result;
+		entry = bpf_map_lookup_elem(&rl_state, &key);
+		if (entry && (entry->tat & RL_PROTPEN_TABLE_TAT_MARK)) {
+			if ((entry->tat & ~RL_PROTPEN_TABLE_TAT_MARK) > now ||
+			    bpf_map_delete_elem(&rl_state, &key))
+				goto protpen_table_error;
+			entry = NULL;
+		}
+	}
 	if (!entry || entry->created_ns == 0) {
 		result = initialize_entry(&key, &entry, now, initial_tat,
 					  global, queue, &inserted);
@@ -551,7 +757,7 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 					auth_stats->permission_consumed++;
 			}
 			record_target_event(target, now, prior_tat, now, queue_id,
-					    config->sketch_rows ? RL_AUDIT_SKETCH_INITIALIZE :
+					    SKETCH_ACTIVE(config) ? RL_AUDIT_SKETCH_INITIALIZE :
 					    RL_AUDIT_INITIALIZE, inserted);
 			record_target_initialization(target, now, queue_id, inserted);
 			record_target_result(target, LIMIT_PASS);
@@ -569,8 +775,73 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 	}
 
 	result = apply_gcra(entry, &key, config, now, &prior_tat);
-	record_target_event(target, now, prior_tat, entry->created_ns, queue_id,
-		result == LIMIT_SKETCH_FAIL ? RL_AUDIT_SKETCH_FAIL : result, 0);
+	if (TABLE_VARIANT && result == LIMIT_PROTECTED) {
+		if (!TABLE_ACTIVE(protpen_table_config))
+			goto protpen_table_error;
+		if (!bucket)
+			bucket = protpen_table_bucket(protpen_table_config, key.saddr);
+		if (!bucket)
+			goto protpen_table_error;
+		if (!protpen_table_stats)
+			protpen_table_stats = bpf_map_lookup_elem(&rl_protpen_tst, &zero);
+		protpen_table_hit = apply_protpen_table(bucket, protpen_table_config->ways, key.saddr,
+					    config, now, &prior_tat);
+		if (protpen_table_hit == PROTPEN_TABLE_MISS)
+			goto protpen_table_error;
+		goto protected_result;
+	}
+	created_ns = entry->created_ns;
+	action = result == LIMIT_SKETCH_FAIL ? RL_AUDIT_SKETCH_FAIL : result;
+	if (result == LIMIT_RATE_DROP && TABLE_ACTIVE(protpen_table_config)) {
+		struct rl_entry *current;
+		enum protpen_table_promotion_result promoted;
+
+		if (!bucket)
+			bucket = protpen_table_bucket(protpen_table_config, key.saddr);
+		if (!bucket)
+			goto protpen_table_error;
+		if (!protpen_table_stats)
+			protpen_table_stats = bpf_map_lookup_elem(&rl_protpen_tst, &zero);
+
+		if (!guard_held) {
+			if (__sync_val_compare_and_swap(&bucket->migration_guard, 0, 1)) {
+				if (protpen_table_stats)
+					protpen_table_stats->promotion_busy++;
+				action = RL_AUDIT_PROTPEN_TABLE_BUSY;
+				goto ordinary_result;
+			}
+			guard_held = 1;
+		}
+		current = bpf_map_lookup_elem(&rl_state, &key);
+		if (!current || current != entry) {
+			if (protpen_table_stats)
+				protpen_table_stats->errors++;
+			action = RL_AUDIT_PROTPEN_TABLE_ERROR;
+			goto ordinary_result;
+		}
+		promoted = promote_protpen_table(bucket, protpen_table_config->ways, key.saddr,
+					   current, now);
+		if (promoted == PROTPEN_TABLE_PROMOTION_OK || promoted == PROTPEN_TABLE_PROMOTION_REUSED) {
+			if (bpf_map_delete_elem(&rl_state, &key) && protpen_table_stats)
+				protpen_table_stats->errors++;
+			if (protpen_table_stats) {
+				protpen_table_stats->promotions++;
+				if (promoted == PROTPEN_TABLE_PROMOTION_REUSED)
+					protpen_table_stats->reused_recovered++;
+			}
+			action = RL_AUDIT_PROTPEN_TABLE_PROMOTE;
+		} else if (promoted == PROTPEN_TABLE_PROMOTION_FULL) {
+			if (protpen_table_stats)
+				protpen_table_stats->promotion_full++;
+			action = RL_AUDIT_PROTPEN_TABLE_FULL;
+		} else {
+			if (protpen_table_stats)
+				protpen_table_stats->promotion_busy++;
+			action = RL_AUDIT_PROTPEN_TABLE_BUSY;
+		}
+	}
+ordinary_result:
+	record_target_event(target, now, prior_tat, created_ns, queue_id, action, 0);
 	if (result == LIMIT_PASS) {
 		record_target_result(target, LIMIT_PASS);
 		STATS_INC(global, queue, passed);
@@ -583,9 +854,59 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 		STATS_INC(global, queue, sketch_fail_drop);
 	record_target_result(target, result);
 	STATS_INC(global, queue, dropped);
+	goto out;
+
+protected_result:
+	if (protpen_table_hit == PROTPEN_TABLE_PASS) {
+		if (protpen_table_stats)
+			protpen_table_stats->protected_pass++;
+		verdict = XDP_PASS;
+		STATS_INC(global, queue, passed);
+	} else {
+		if (protpen_table_stats)
+			protpen_table_stats->protected_drop++;
+		STATS_INC(global, queue, dropped);
+	}
+	record_target_event(target, now, prior_tat, 0, queue_id,
+		protpen_table_hit == PROTPEN_TABLE_PASS ? RL_AUDIT_PROTPEN_TABLE_PASS :
+		RL_AUDIT_PROTPEN_TABLE_DROP, 0);
+	record_target_result(target, protpen_table_hit == PROTPEN_TABLE_PASS ?
+			     LIMIT_PASS : LIMIT_RATE_DROP);
+	goto out;
+
+protpen_table_error:
+	if (!protpen_table_stats)
+		protpen_table_stats = bpf_map_lookup_elem(&rl_protpen_tst, &zero);
+	if (protpen_table_stats)
+		protpen_table_stats->errors++;
+	action = RL_AUDIT_PROTPEN_TABLE_ERROR;
+protpen_table_failure:
+	record_target_event(target, now, 0, 0, queue_id, action, 0);
+	record_target_result(target, LIMIT_RATE_DROP);
+	STATS_INC(global, queue, dropped);
 out:
 	if (inflight)
 		__sync_val_compare_and_swap(inflight, 1, 0);
+	if (guard_held)
+		__sync_val_compare_and_swap(&bucket->migration_guard, 1, 0);
+	{
+		struct rl_client_observations *clients = bpf_map_lookup_elem(&rl_client_obs, &zero);
+		if (clients) {
+#pragma unroll
+			for (int i = 0; i < RL_CLIENT_SLOTS; i++) {
+				struct rl_client_observation *client = &clients->slots[i];
+				if (!client->source)
+					break;
+				if (client->source == key.saddr) {
+					if (verdict == XDP_PASS)
+						__sync_fetch_and_add(&client->passed, 1);
+					else
+						__sync_fetch_and_add(&client->dropped, 1);
+					break;
+				}
+			}
+		}
+	}
 	return verdict;
 }
 

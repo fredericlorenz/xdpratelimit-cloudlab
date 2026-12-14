@@ -330,4 +330,14 @@ if [[ $irq_enabled == 1 ]]; then
     done
 fi
 
+{
+    printf 'experiment_interface=%s\n' "$iface"
+    printf 'configured_queue_count=%s\n' "$queue_count"
+    printf 'irqbalance_stopped=%s\n' "$stop_irqbalance"
+    printf 'rps_disabled=%s\n' "$disable_rps"
+    sudo ethtool -l "$iface"
+    sudo ethtool -x "$iface"
+    test ! -f "$trial_dir/irq-map.txt" || cat "$trial_dir/irq-map.txt"
+} > "$trial_dir/network-setup.txt"
+
 printf '%s\n' "$iface"

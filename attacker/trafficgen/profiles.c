@@ -66,6 +66,34 @@ static int gen_random(const struct tg_options *opts,
 	return 0;
 }
 
+// Fixed source identity with distinct UDP flows for live RSS contention trials.
+static int gen_source_flows(const struct tg_options *opts,
+			    const struct rss_config *rss,
+			    struct flow_tuple *out) {
+	const uint32_t first_port = 1024;
+	const uint32_t port_count = 65535 - first_port + 1;
+	const uint32_t stride = 7919;
+	uint32_t start = ((uint32_t)opts->base_sport + port_count - first_port +
+			  opts->flow_seed % port_count) % port_count;
+
+	for (uint32_t i = 0; i < opts->num_keys; i++) {
+		uint16_t sport_be = htons(first_port + (start + i * stride) % port_count);
+		uint16_t dport_be = htons(opts->base_dport);
+
+		out[i] = (struct flow_tuple){
+			.saddr_be = opts->src_ip_be,
+			.daddr_be = opts->dst_ip_be,
+			.sport_be = sport_be,
+			.dport_be = dport_be,
+			.proto = (uint8_t)opts->proto,
+			.predicted_queue = rss->loaded ?
+				rss_predict_queue(rss, opts->src_ip_be, opts->dst_ip_be,
+						  sport_be, dport_be) : TG_QUEUE_UNKNOWN,
+		};
+	}
+	return 0;
+}
+
 // Steered profile: disposable keys filtered via Toeplitz hash to hit target_queue
 static int gen_steered(const struct tg_options *opts,
 		       const struct rss_config *rss,
@@ -192,10 +220,12 @@ static const struct traffic_profile profiles[] = {
 	  gen_probe },
 	{ "random", "Unsteered disposable keys across all RX queues (control baseline)",
 	  gen_random },
+	{ "source-flows", "Distinct flows from one fixed source identity", gen_source_flows },
 	{ "steered", "RSS-steered disposable keys targeting a specific RX queue",
 	  gen_steered },
 	{ "attack", "Timed target warmup, RSS-steered eviction traffic, and retry",
 	  gen_steered },
+	{ "timing", "RTT timing oracle over same-queue and different-queue bursts", gen_probe },
 	{ "collateral", "Background flows (10.200.0.0/16) to measure collateral eviction",
 	  gen_collateral },
 };

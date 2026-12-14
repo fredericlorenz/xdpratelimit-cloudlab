@@ -1,10 +1,8 @@
 # XDP GCRA rate limiter
 
-This component is the victim in the RSS/LRU experiment. It attaches a native XDP program that rate-limits packets with GCRA and stores state by source address or IPv4 five-tuple. The loader selects the eBPF map organization before loading the program.
+This native-XDP limiter runs before the Linux network stack. It tracks sources by IPv4 address or five-tuple and applies GCRA rate/burst limits. Attach only to the isolated experiment NIC; attaching to the management NIC may cut off SSH.
 
-Use it only on an isolated experiment interface. Attaching it to the management interface can disrupt remote access.
-
-## Map modes
+## State maps
 
 | Mode | Values | Capacity policy |
 |---|---|---|
@@ -15,7 +13,7 @@ Use it only on an isolated experiment interface. Attaching it to the management 
 | `hash-shared` | Shared | Non-evicting hash |
 | `hash-percpu` | Per CPU | Non-evicting per-CPU hash |
 
-`shared-local` is the primary RSS-steering target because it isolates CPU-local eviction without also multiplying a client's allowance across CPUs. `percpu-local` is a comparison that combines local eviction with per-CPU values. Non-evicting modes are controls. Once full, they reject new keys instead of evicting existing state.
+`shared-local` is the primary RSS-steering mode: eviction is CPU-local while rate state is shared. `percpu-local` also splits each source's allowance by CPU. Non-evicting controls reject new keys when full. `--entries` sets total map `max_entries`; for local-LRU trials, the controller multiplies `entries_per_lru` by possible CPUs and records effective capacity on active CPUs.
 
 ## Optional penalty sketch
 
@@ -34,91 +32,53 @@ sketch timestamps.
 Collisions across all rows and overlapping packets can drop innocent packets. The
 hash seed is not cryptographic, and bounded memory cannot guarantee exact fairness
 for unlimited identities. The verifier distinguishes sketch-protected drops from
-overlap drops. Run the isolated kernel check with `sudo make check`.
+overlap drops. Run both kernel checks with `sudo make check`. The loader selects the sketch BPF object when sketch rows are enabled; table and sketch cannot run together.
 
-## Optional sender validation
+## Protected penalty table
 
-`--validate-senders` (source keys only) requires a UDP return-path proof before
-creating a new `rl_state` key. A shared GCRA budget limits 40-byte control packets;
-unknown sources without a permit drop before state insertion. The echo endpoint
-issues an HMAC challenge bound to the source, destination and service. Its permit
-expires after 10 seconds by default and is consumed on insertion. Replaying a
-response within that window can grant another permit. Validation neither
-authenticates later packets nor preserves an LRU entry after eviction. Set
-`limiter.validate_senders: true` to let the trial controller manage the endpoint
-and bpffs pin.
+Enable only with `--key source --map-mode shared-local`, for example `--protpen-table-buckets 16 --protpen-table-ways 4`. Buckets must be a power of two (1–65536); active ways are 1–8. SipHash-2-4 assigns each IP to one bucket using a fresh random 128-bit key. `--protpen-table-seed N` derives a repeatable key from a 64-bit seed; both halves are recorded. Hashing does not prevent bucket collisions or online probing.
 
-## Sender-validation processing cost
+Ordinary LRU hits skip the table. On a miss, XDP checks for an exact protected IP before sender validation and creation of new LRU state. A rate drop attempts to copy the source's exact GCRA timestamp into the table and delete its LRU entry. Protected traffic uses that timestamp until it earns full burst credit (`tat <= now`), when the slot may be reused. A full bucket leaves the source in the LRU and increments `promotion_full`.
 
-On a Linux experiment host, run the isolated hot-path benchmark with a fixed CPU assignment and repeat it across several runs:
+A bucket spin lock serializes slot updates. A separate nonwaiting migration guard coordinates LRU misses and promotion; overlapping cold misses may drop and increment `guard_busy_drop`. Ordinary LRU hits do not take that guard. Each bucket physically reserves eight slots even if fewer ways are active: raw table bytes equal bucket count × bucket value size, plus map overhead. A specialized build could shrink the value after selecting a way count.
 
-```sh
-make benchmark
-sudo taskset -c 0 ./ratelimit_bench ./ratelimit.bpf.o 100000 20 > overhead.json
-```
+Repeat `--client-source IP` for up to four sources to count their XDP passes and drops. This observation map is allocated in both table and LRU builds for memory comparison.
 
-The paired JSON measures kernel-reported time for an existing source with validation
-off/on. It excludes the handshake, endpoint work and NIC throughput. The focused
-CloudLab handshake suite measures client-observed exchange latency separately.
+## Sender validation
 
-The loader's `--entries` option always sets the map's total `max_entries`. For local-LRU modes, the experiment controller instead accepts `limiter.entries_per_lru` and derives `max_entries` by multiplying it by the victim's possible CPU count. It records the requested per-LRU capacity, derived and actual map sizes, and the effective capacity of the configured active CPUs. Common-LRU and non-evicting modes use `limiter.max_entries` directly.
+`--validate-senders` requires a UDP return-path proof before inserting a new source-IP key; it is off by default and supports source keys only. Exact 40-byte control packets use a shared GCRA budget (default 100 packets/s, burst 20) and separate counters. An unknown source without a valid permit is dropped before LRU insertion.
 
-## Build and attach
+The echo endpoint returns an HMAC-protected challenge bound to source IP, destination IP, and UDP service. Its 40-byte reply is no larger than the request. The endpoint stores an absolute expiration in pinned `rl_auth`; repeating a response cannot extend it, but a replay within its lifetime can recreate a consumed permit. True one-time use needs receiver replay state. Permits can be evicted independently of limiter state. This is return-path validation, not ongoing source authentication or LRU-state protection.
+
+For a manual trial, attach with `--validate-senders --validation-address 10.77.0.1 --validation-port 1234 --validation-pin /sys/fs/bpf/rl_auth_trial`; run `sudo python3 echo_endpoint.py --bind 10.77.0.1 --port 1234 --admission-pin /sys/fs/bpf/rl_auth_trial` on the victim, and `python3 sender_validation.py --source 10.77.0.2 --destination 10.77.0.1 --port 1234` on the sender before ordinary traffic. Stop the endpoint, detach XDP, and remove the pin afterward. The trial controller handles this lifecycle. The no-key workflow has not been adapted to this toggle.
+
+## Build, inspect, and measure
 
 ```sh
 cd victim/ratelimit
 make
-
-export IFACE=$(ip -o -4 addr show | awk '$4 ~ /^10\.77\.0\.1\// {print $2; exit}')
-
+export IFACE=$(ip -o -4 addr show | awk '$4 ~ /^10[.]77[.]0[.]1[/]/ {print $2; exit}')
 sudo ./ratelimit --interface "$IFACE" --rate 100 --burst 10 --entries 1024 --key source --map-mode shared-local
-```
-
-The loader refuses to overwrite an existing XDP program unless `--replace` is supplied. Changing map mode creates a new state map and resets limiter state. After the final attachment or replacement, apply and export the intended RSS configuration.
-
-The RSS replacement bug documented for the Proxmox virtIO setup was not reproduced on the CloudLab `c6525-25g` Mellanox ConnectX-5 NIC: after replacing XDP without reapplying RSS, the forced queue-0 table still delivered all 256 test packets to queue 0. The follow-up queue-0 reapplication and queue-1 table controls also passed.
-
-Inspect the attached program and counters with:
-
-```sh
 sudo bpftool net show dev "$IFACE"
 sudo bpftool map show name rl_state
 sudo bpftool -j map dump name rl_stats | python3 stats.py
 sudo bpftool -j map dump name rl_queue_stats | python3 stats.py
 ```
 
-`rl_stats` contains aggregate per-CPU counters. `rl_queue_stats` is indexed by RX queue and is used to validate queue-to-CPU placement. `map_inserts` and state creation timestamps distinguish eviction and reinsertion from natural rate recovery.
-`rl_auth_stats` separately records validation-control admissions and drops, unvalidated new-key drops and consumed permits.
+The loader refuses to replace an attached XDP program without `--replace`. Changing map mode recreates state; apply and export RSS after the final attachment. The CloudLab ConnectX-5 did not reproduce the earlier Proxmox virtIO RSS-replacement bug. `rl_stats` and `rl_queue_stats` capture aggregate and per-queue decisions; creation timestamps and insertions identify resets. `rl_auth_stats` covers validation.
+
+For sender-validation processing cost on Linux, run `make benchmark` and `sudo taskset -c 0 ./ratelimit_bench ./ratelimit.bpf.o 100000 20 > overhead.json`. Its 20 paired, alternating `BPF_PROG_TEST_RUN` samples measure kernel duration for an established source on one CPU. The isolated CloudLab handshake trial separately measures client RTT. These do not measure NIC throughput, endpoint CPU, Internet latency, application throughput, or new-sender XDP cost.
 
 ## Audited eviction trial
 
-Attach a fresh limiter with a unique trial ID and persistent auditing for the real attacker address:
+Attach a fresh limiter with a positive trial ID and target audit, then configure/export RSS:
 
 ```sh
 TRIAL_ID=$(date +%s%N)
-printf 'TRIAL_ID=%s\n' "$TRIAL_ID"
-
 sudo ./ratelimit --interface "$IFACE" --rate 1 --burst 10 --entries 64 --key source --map-mode shared-local --target-source 10.77.0.2 --trial-id "$TRIAL_ID"
 sudo ethtool -X "$IFACE" equal 4
 ```
 
-Export the resulting RSS configuration, run the attack once with the same trial ID, and keep unrelated IPv4 traffic off the experiment interface. Transfer the sender summary through the management network, then resolve the attached program and verify the live maps:
+Keep unrelated IPv4 traffic off the experiment link; transfer sender summaries via management SSH. Capture the victim maps before any transfer over the experiment link. Resolve the attached program ID and run `sudo python3 verify_attack.py --summary "attack-${TRIAL_ID}.json" --program-id "$PROGRAM_ID" --expect either` (or use `--evidence` with frozen maps). A valid reset requires a prior rate drop, later reinsertion, unchanged queue/CPU, exact packet accounting, and retry before natural recovery. Validation also requires one consumed permit/insertion and rejection of every chaff packet. Use `--expect retained` for non-evicting controls.
 
-```sh
-PROGRAM_ID=$(sudo ip -details link show dev "$IFACE" | awk '/prog\/xdp/ {for (i=1; i<=NF; i++) if ($i=="id") {print $(i+1); exit}}')
-
-sudo python3 verify_attack.py --summary "attack-${TRIAL_ID}.json" --program-id "$PROGRAM_ID" --expect reset
-```
-
-For a positive integer trial ID, verification automatically creates `results/<trial_id>/` in this private repository and saves `summary.json`, the available `evidence.json`, and `verification.json`. Use `--results-dir` to choose the archive root and `--result-name` to name the folder `<result-name>-<trial_id>`. These files retain the captured configuration, packet counts and outcome, including invalid or unsuccessful trials. Existing run folders are protected against overwrites. A save failure returns a nonzero exit status. Commit the [results](../../results/) to retain them in Git. For CloudLab, transfer the summary and frozen evidence through management and run this private checkout's verifier with `--evidence`.
-
-A valid reset requires a target drop before chaff, a second target initialization and map insertion, unchanged queue/CPU placement, exact packet accounting and retry processing before natural recovery. Use `--expect retained` for non-evicting controls and `--expect either` when measuring reset probability.
-With sender validation enabled, verification also requires one consumed permit, one state-map insertion and an admission rejection for every chaff packet.
-
-If the sender summary cannot be transferred exclusively through management, capture the victim maps before any transfer. Packets from the audited source over the experiment link invalidate exact accounting.
-
-Detach with:
-
-```sh
-sudo ./ratelimit --interface "$IFACE" --detach
-```
+Verification saves summary, evidence, and verdict under `results/<trial_id>/`; `--results-dir` and `--result-name` customize the archive. Existing folders are protected against overwrite and save failure exits nonzero. Retain the results in Git.
