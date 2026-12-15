@@ -15,44 +15,64 @@ __attribute__((format(printf, 2, 3))) static void json_printf(struct json_writer
 	va_end(args);
 }
 
+static void json_break_line(struct json_writer *json, unsigned int depth) {
+	json_printf(json, "\n%*s", (int)(depth * json->indent), "");
+}
+
 static void json_key(struct json_writer *json, const char *key) {
 	json_printf(json, "%s", json->separator);
+	if (json->indent && json->depth)
+		json_break_line(json, json->depth);
 	if (key)
-		json_printf(json, "\"%s\":", key);
+		json_printf(json, "\"%s\":%s", key, json->indent ? " " : "");
+	json->separator = ",";
+}
+
+static void json_open(struct json_writer *json, const char *key, const char *bracket) {
+	json_key(json, key);
+	json_printf(json, "%s", bracket);
+	json->separator = "";
+	json->depth++;
+}
+
+static void json_close(struct json_writer *json, const char *bracket) {
+	json->depth--;
+
+	// Indented output puts the closing bracket of a non-empty object or array on its own line
+	if (json->indent && *json->separator)
+		json_break_line(json, json->depth);
+	json_printf(json, "%s", bracket);
 	json->separator = ",";
 }
 
 void json_init(struct json_writer *json, FILE *output) {
-	json->output = output;
-	json->separator = "";
-	json->failed = 0;
+	*json = (struct json_writer){ .output = output, .separator = "" };
+}
+
+void json_set_indent(struct json_writer *json, unsigned int spaces) {
+	json->indent = spaces;
 }
 
 void json_begin_object(struct json_writer *json, const char *key) {
-	json_key(json, key);
-	json_printf(json, "{");
-	json->separator = "";
+	json_open(json, key, "{");
 }
 
 void json_end_object(struct json_writer *json) {
-	json_printf(json, "}");
-	json->separator = ",";
+	json_close(json, "}");
 }
 
 void json_begin_array(struct json_writer *json, const char *key) {
-	json_key(json, key);
-	json_printf(json, "[");
-	json->separator = "";
+	json_open(json, key, "[");
 }
 
 void json_end_array(struct json_writer *json) {
-	json_printf(json, "]");
-	json->separator = ",";
+	json_close(json, "]");
 }
 
-// Starts the next field or element on a new line
+// Starts the next field or element of compact output on a new line
 void json_newline(struct json_writer *json) {
-	json->separator = *json->separator ? ",\n" : "\n";
+	if (!json->indent)
+		json->separator = *json->separator ? ",\n" : "\n";
 }
 
 void json_bool(struct json_writer *json, const char *key, int value) {
