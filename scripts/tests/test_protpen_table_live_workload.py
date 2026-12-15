@@ -15,6 +15,7 @@ class LiveWorkloadTests(unittest.TestCase):
         for name in (
             "cold-live-paced",
             "cold-live-burst",
+            "client-pressure",
             "penalty-live",
             "hot-live",
             "hot-live-8",

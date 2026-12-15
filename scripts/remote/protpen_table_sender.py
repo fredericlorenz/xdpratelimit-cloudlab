@@ -5,7 +5,6 @@ import argparse
 import json
 import re
 import subprocess
-import sys
 import time
 
 TX = re.compile(
@@ -80,10 +79,12 @@ def run(args):
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=5)
-    elapsed_ns = time.monotonic_ns() - started
+    ended = time.monotonic_ns()
     return {
         "sent": sum(item["sent"] for item in samples),
-        "duration_ms": elapsed_ns / 1e6,
+        "duration_ms": (ended - started) / 1e6,
+        "start_monotonic_ns": started,
+        "end_monotonic_ns": ended,
         "workers": samples,
     }
 

@@ -312,14 +312,20 @@ def difference(before, after, fields=FIELDS):
     return result
 
 
-def run(document, expected=None):
+def run(document, expected=None, ready_file=None):
     before = capture_once(document)
     if expected:
         verify_limiter(before, expected)
     start = time.monotonic_ns()
-    time.sleep(document["duration_seconds"])
-    elapsed_ns = time.monotonic_ns() - start
-    after = capture_once(document)
+    if ready_file:
+        ready_file.write_text(str(before["program_id"]), encoding="utf-8")
+    try:
+        time.sleep(document["duration_seconds"])
+        elapsed_ns = time.monotonic_ns() - start
+        after = capture_once(document)
+    finally:
+        if ready_file:
+            ready_file.unlink(missing_ok=True)
     if (
         after["program_id"] != before["program_id"]
         or after["maps"] != before["maps"]
@@ -386,6 +392,7 @@ def main():
     parser.add_argument("--snapshot", action="store_true")
     parser.add_argument("--limiter-config", type=Path)
     parser.add_argument("--condition")
+    parser.add_argument("--ready-file", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
@@ -397,7 +404,9 @@ def main():
             if args.limiter_config
             else None
         )
-        report = capture_once(document) if args.snapshot else run(document, expected)
+        report = (
+            capture_once(document) if args.snapshot else run(document, expected, args.ready_file)
+        )
         if expected:
             verify_limiter(report, expected)
         output = json.dumps(report, indent=2) + "\n"
