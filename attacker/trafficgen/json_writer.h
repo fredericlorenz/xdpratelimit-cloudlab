@@ -38,6 +38,8 @@ void json_optional_u64(struct json_writer *json, const char *key, int present, u
 
 void json_string(struct json_writer *json, const char *key, const char *value);
 
+void json_optional_string(struct json_writer *json, const char *key, const char *value);
+
 int json_finish(struct json_writer *json);
 
 #endif

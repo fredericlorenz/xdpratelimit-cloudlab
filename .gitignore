@@ -3,6 +3,7 @@ victim/ratelimit/ratelimit
 victim/ratelimit/ratelimit_protpen_table_test
 attacker/trafficgen/trafficgen
 wan/wan_echo_server
+wan/wan_burst_client
 __pycache__/
 .venv/
 

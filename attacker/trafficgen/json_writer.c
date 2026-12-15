@@ -100,6 +100,16 @@ void json_string(struct json_writer *json, const char *key, const char *value) {
 	json_printf(json, "\"%s\"", value);
 }
 
+// Writes null when the value is NULL
+void json_optional_string(struct json_writer *json, const char *key, const char *value) {
+	if (value) {
+		json_string(json, key, value);
+		return;
+	}
+	json_key(json, key);
+	json_printf(json, "null");
+}
+
 // Ends the document with a newline and flushes it. Returns -1 if any write failed.
 int json_finish(struct json_writer *json) {
 	json_printf(json, "\n");
