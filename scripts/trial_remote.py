@@ -173,8 +173,6 @@ def prepare_nodes(controller, settings, remote_dir):
         expected_nic.get("link_speed_mbps", ""),
         *network["blackhole_routes"],
     ]
-    controller.remote_command("victim", victim_command, "prepare victim network")
-
     attacker_command = [
         "bash", f"{repo}/scripts/remote/prepare_attacker.sh",
         remote_dir,
@@ -182,6 +180,7 @@ def prepare_nodes(controller, settings, remote_dir):
         network["victim_experiment_ip"],
     ]
     controller.remote_command("attacker", attacker_command, "prepare attacker network")
+    controller.remote_command("victim", victim_command, "prepare victim network")
 
 
 def check_victim_routes(controller, routes):

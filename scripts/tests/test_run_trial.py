@@ -308,7 +308,8 @@ class CommandTests(unittest.TestCase):
 
         run_trial.prepare_nodes(controller, settings, "/tmp/trial")
 
-        victim_command = controller.remote_command.call_args_list[0].args[1]
+        self.assertEqual("attacker", controller.remote_command.call_args_list[0].args[0])
+        victim_command = controller.remote_command.call_args_list[1].args[1]
         self.assertEqual("name", victim_command[8])
         self.assertEqual(
             ["ice", "E810-XXV", 25000],
