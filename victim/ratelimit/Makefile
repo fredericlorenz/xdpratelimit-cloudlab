@@ -7,6 +7,8 @@ BPF_CFLAGS := -O2 -g -target bpf -mcpu=v3 -D__TARGET_ARCH_x86 -Wall -Wextra
 USER_CFLAGS := -O2 -g -Wall -Wextra
 LIBBPF_CFLAGS := $(shell $(PKG_CONFIG) --cflags libbpf)
 LIBBPF_LIBS := $(shell $(PKG_CONFIG) --libs libbpf)
+BPF_HEADERS := ratelimit_maps.bpf.h ratelimit_mitigation_maps.bpf.h ratelimit_mitigation_helpers.bpf.h \
+		ratelimit_helpers.bpf.h
 
 .PHONY: all benchmark contention-benchmark check clean
 
@@ -20,14 +22,14 @@ check: ratelimit.bpf.o ratelimit_sketch.bpf.o ratelimit_sketch_test ratelimit_pr
 	./ratelimit_sketch_test ./ratelimit_sketch.bpf.o
 	./ratelimit_protpen_table_test ./ratelimit.bpf.o
 
-ratelimit.bpf.o: ratelimit.bpf.c ratelimit.h
+ratelimit.bpf.o: ratelimit.bpf.c ratelimit.h $(BPF_HEADERS)
 	$(CLANG) $(BPF_CPPFLAGS) $(BPF_CFLAGS) -c $< -o $@
 
-ratelimit_sketch.bpf.o: ratelimit.bpf.c ratelimit.h
+ratelimit_sketch.bpf.o: ratelimit.bpf.c ratelimit.h $(BPF_HEADERS)
 	$(CLANG) $(BPF_CPPFLAGS) $(BPF_CFLAGS) -DRL_SKETCH_VARIANT -c $< -o $@
 
-ratelimit: ratelimit.c ratelimit.h
-	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)
+ratelimit: ratelimit.c ratelimit_options.c ratelimit_options.h ratelimit.h
+	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $(filter %.c,$^) -o $@ $(LIBBPF_LIBS)
 
 ratelimit_bench: ratelimit_bench.c ratelimit.h
 	$(CC) $(USER_CFLAGS) $(LIBBPF_CFLAGS) $< -o $@ $(LIBBPF_LIBS)

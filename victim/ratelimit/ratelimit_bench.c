@@ -126,11 +126,13 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "could not open BPF object\n");
 		return 1;
 	}
+
 	state_map = bpf_object__find_map_by_name(object, "rl_state");
 	if (!state_map || bpf_map__set_type(state_map, BPF_MAP_TYPE_LRU_HASH)) {
 		fprintf(stderr, "could not configure shared-value state map\n");
 		goto out;
 	}
+
 	if (sketch_mode) {
 		sketch_map = bpf_object__find_map_by_name(object, "rl_sketch_tat");
 		guard_map = bpf_object__find_map_by_name(object, "rl_sketch_guard");
@@ -146,10 +148,12 @@ int main(int argc, char **argv) {
 		config.sketch_columns = sketch_columns;
 		config.sketch_seed = 1;
 	}
+
 	if (bpf_object__load(object)) {
 		fprintf(stderr, "could not load BPF object\n");
 		goto out;
 	}
+
 	program = bpf_object__find_program_by_name(object, "xdp_ratelimit");
 	program_fd = program ? bpf_program__fd(program) : -1;
 	config_fd = bpf_object__find_map_fd_by_name(object, "rl_config");
@@ -163,9 +167,11 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "could not configure benchmark maps\n");
 		goto out;
 	}
+
 	// The first packet creates a single source entry. All timed packets use it.
 	if (run_packet(program_fd, &packet, 1, &unused))
 		goto out;
+
 	for (int round = 0; round < rounds; round++) {
 		for (int step = 0; step < 2; step++) {
 			int enabled = (round & 1) ^ step;
@@ -179,6 +185,7 @@ int main(int argc, char **argv) {
 				auth.enabled = enabled;
 				update_error = bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY);
 			}
+
 			if (update_error || run_packet(program_fd, &packet, 1000, &unused) ||
 					run_packet(program_fd, &packet, repeat, sample)) {
 				fprintf(stderr, "benchmark round %d failed\n", round + 1);
@@ -199,6 +206,7 @@ int main(int argc, char **argv) {
 	for (int round = 0; round < rounds; round++)
 		printf("%s%u", round ? "," : "", on[round]);
 	printf("]}\n");
+
 	error = 0;
 
 out:

@@ -145,6 +145,7 @@ static int parse_options(int argc, char **argv, struct server_options *opts) {
 		.chaff_port = 41235,
 		.duration_s = 3600,
 	};
+
 	while ((option = getopt_long(argc, argv, "", options, &option_index)) != -1) {
 		if (option == 'h') {
 			usage(argv[0]);
