@@ -62,5 +62,6 @@ experiments:
       live_contention: {flows: 16, packets: 100000, expected_active_queues: 4, maximum_flow_imbalance: 3}
     matrix:
       traffic.rate_pps: [100000, 150000, 200000]
-      traffic.flow_seed: [1, 2, 4]
+      # Preselected from the recorded RSS key: queue counts 5/3/3/5, 3/5/5/3, 4/4/5/3.
+      traffic.flow_seed: [16, 33, 49]
       limiter.sketch_rows: [0, 3]

@@ -236,7 +236,8 @@ def evaluate(settings, sender, before_victim, after_victim,
             "link counters report packet loss or errors")
     victim_driver = relevant_losses(victim_loss["driver"], "rx")
     # A steer miss can be unrelated when every trial packet reached XDP.
-    if sender.get("sent") == study["packets"] == attacker_tx == victim_rx == received:
+    if (sender.get("sent") == study["packets"] == attacker_tx == received and
+            victim_rx == totals.get("passed", 0)):
         victim_driver.pop("rx_steer_missed_packets", None)
     require(not relevant_losses(attacker_loss["driver"], "tx") and
             not victim_driver and

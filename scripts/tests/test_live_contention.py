@@ -96,6 +96,14 @@ class LiveContentionTests(unittest.TestCase):
         self.assertEqual(4, report["nic_loss"]["attacker_driver"]["rx_steer_missed_packets"])
         self.assertEqual(1, report["nic_loss"]["victim_driver"]["rx_steer_missed_packets"])
 
+        busy_rows = [(0, 0, value(rx=250, passed=249, dropped=1,
+                                  sketch_busy_drop=1)), *rows[1:]]
+        busy = verify_live_contention.evaluate(
+            settings, sender, before,
+            snapshot(1099, 50, busy_rows, {"rx_steer_missed_packets": 1}),
+            attacker_before, attacker_after)
+        self.assertTrue(busy["valid"], busy["failures"])
+
         missing_rows = [(0, 0, value(rx=249, passed=249)), *rows[1:]]
         missing = verify_live_contention.evaluate(
             settings, sender, before,
