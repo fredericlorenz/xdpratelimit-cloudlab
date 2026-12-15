@@ -407,5 +407,103 @@ class SenderCleanupTests(unittest.TestCase):
         sleep.assert_not_called()
 
 
+class IncompleteRunTests(unittest.TestCase):
+    def run_failing_trial(self, error):
+        controller = SimpleNamespace(
+            hosts={"victim": "victim", "attacker": "attacker"},
+            settings={"remote_trial_root": "/tmp/xdp-rss-trials"},
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("run_trial.check_victim_routes"),
+            patch("run_trial.require_no_leftover_netem"),
+            patch("run_trial.prepare_nodes", side_effect=error),
+            patch("run_trial.remove_victim_routes", return_value=[]) as remove_routes,
+        ):
+            interrupted = False
+            try:
+                run_trial.run_one_trial(
+                    controller,
+                    {"name": "incomplete", "settings": defaults()},
+                    "commit",
+                    {},
+                    32,
+                    Path(directory),
+                )
+            except KeyboardInterrupt:
+                interrupted = True
+
+            result_dir = next(Path(directory).iterdir())
+            manifest = json.loads((result_dir / "manifest.json").read_text())
+        remove_routes.assert_called_once()
+        return interrupted, manifest
+
+    def test_interrupted_trial_is_cleaned_up_and_archived_before_stopping(self):
+        interrupted, manifest = self.run_failing_trial(KeyboardInterrupt)
+
+        self.assertTrue(interrupted)
+        self.assertEqual("interrupted", manifest["status"])
+
+    def test_unexpected_error_is_archived_as_failure(self):
+        interrupted, manifest = self.run_failing_trial(KeyError("dst"))
+
+        self.assertFalse(interrupted)
+        self.assertEqual("failed", manifest["status"])
+        self.assertIn("KeyError", manifest["error"])
+
+    def run_session(self, outcomes):
+        experiments = [{"name": f"trial-{index}", "settings": {}} for index in range(len(outcomes))]
+        calls = iter(outcomes)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "config.yaml"
+            config.write_text("version: 1\n", encoding="utf-8")
+            controller_settings = {
+                "results_directory": str(root / "results"),
+                "continue_on_failure": True,
+            }
+
+            def run_one(_controller, experiment, *_arguments):
+                outcome = next(calls)
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                result_dir = root / "results" / experiment["name"]
+                result_dir.mkdir(parents=True)
+                (result_dir / "manifest.json").write_text(json.dumps(outcome[1]))
+                return outcome[0], result_dir
+
+            loaded = (controller_settings, experiments)
+            with (
+                patch("run_trial.load_configuration", return_value=loaded),
+                patch("run_trial.RemoteController"),
+                patch("run_trial.verify_remote_sync", return_value=("commit", {}, 4)),
+                patch("run_trial.run_one_trial", side_effect=run_one),
+                patch("sys.stdout"),
+                self.assertRaises(SystemExit),
+            ):
+                run_trial.main(["--victim", "v", "--attacker", "a", "--config", str(config)])
+            session = next((root / "results").glob("session-*.json"))
+            return json.loads(session.read_text())
+
+    def test_cleanup_failure_stops_the_session_despite_continue_on_failure(self):
+        session = self.run_session(
+            [
+                (False, {"status": "failed", "cleanup_errors": ["restore victim qdisc"]}),
+                (True, {"status": "passed"}),
+            ]
+        )
+
+        self.assertEqual("stopped-after-cleanup-failure", session["status"])
+        self.assertEqual(["restore victim qdisc"], session["experiments"][0]["cleanup_errors"])
+        self.assertEqual(1, len(session["experiments"]))
+
+    def test_interrupted_session_still_records_completed_trials(self):
+        session = self.run_session([(True, {"status": "passed"}), KeyboardInterrupt()])
+
+        self.assertEqual("interrupted", session["status"])
+        self.assertEqual(["trial-0"], [record["name"] for record in session["experiments"]])
+
+
 if __name__ == "__main__":
     unittest.main()

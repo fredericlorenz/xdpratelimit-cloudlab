@@ -439,6 +439,9 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
 
     except (ValidationComplete, BenchmarkComplete):
         pass
+    except KeyboardInterrupt:
+        manifest["status"] = "interrupted"
+        manifest["error"] = "interrupted by user"
     except (
         OSError,
         ValueError,
@@ -448,13 +451,17 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
     ) as error:
         manifest["status"] = "failed"
         manifest["error"] = str(error)
+    except Exception as error:  # noqa: BLE001 - archive malformed results as failures
+        manifest["status"] = "failed"
+        manifest["error"] = f"{type(error).__name__}: {error}"
 
     finally:
         try:
             cleanup_errors = cleanup_trial(controller, settings, trial_id, remote_dir, acquired)
             if cleanup_errors:
-                manifest["status"] = "failed"
                 manifest["cleanup_errors"] = cleanup_errors
+                if manifest["status"] != "interrupted":
+                    manifest["status"] = "failed"
             manifest["finished_utc"] = datetime.now(UTC).isoformat()
             archive_trial_extras(work_dir, result_dir, manifest)
             if manifest["status"] == "passed":
@@ -462,7 +469,45 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
 
+    # The trial is cleaned up and archived, so the interruption can now stop the session
+    if manifest["status"] == "interrupted":
+        raise KeyboardInterrupt
     return manifest["status"] == "passed", result_dir
+
+
+def session_record(name, passed, result_dir):
+    """Summarize one trial from the reports archived in its result directory."""
+    record = {"name": name, "passed": passed, "result_directory": str(result_dir)}
+    for filename, key in (
+        ("manifest.json", None),
+        ("placement-verification.json", "placement_verification"),
+        ("timing-analysis.json", "timing_analysis"),
+        ("verification.json", "attack_verification"),
+    ):
+        path = result_dir / filename
+        if not path.is_file():
+            continue
+
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            record.setdefault("unreadable_reports", []).append(f"{filename}: {error}")
+            continue
+        if key is None:
+            if isinstance(document, dict) and document.get("cleanup_errors"):
+                record["cleanup_errors"] = document["cleanup_errors"]
+        else:
+            record[key] = document
+    return record
+
+
+def timing_detail(record):
+    analysis = record.get("timing_analysis")
+    if not isinstance(analysis, dict):
+        return ""
+    auc = analysis.get("auc_same_greater")
+    auc_text = "n/a" if auc is None else f"{auc:.3f}"
+    return f" (effect={'yes' if analysis.get('effect_detected') else 'no'}, AUC={auc_text})"
 
 
 def main(argv=None):
@@ -501,21 +546,55 @@ def main(argv=None):
         commit, hashes, possible_cpus = verify_remote_sync(controller)
 
         failures = []
-        for number, experiment in enumerate(experiments, 1):
-            print(f"[{number}/{len(experiments)}] {experiment['name']}", flush=True)
-            passed, result_dir = run_one_trial(
-                controller, experiment, commit, hashes, possible_cpus, results_root
-            )
-            print(f"  {'PASS' if passed else 'FAIL'}: {result_dir}", flush=True)
-            if not passed:
+        records = []
+        status = "running"
+        try:
+            for number, experiment in enumerate(experiments, 1):
+                print(f"[{number}/{len(experiments)}] {experiment['name']}", flush=True)
+                passed, result_dir = run_one_trial(
+                    controller, experiment, commit, hashes, possible_cpus, results_root
+                )
+                record = session_record(experiment["name"], passed, result_dir)
+                records.append(record)
+                print(
+                    f"  {'PASS' if passed else 'FAIL'}{timing_detail(record)}: {result_dir}",
+                    flush=True,
+                )
+                if passed:
+                    continue
+
                 failures.append(experiment["name"])
-                if not controller_settings["continue_on_failure"]:
+                # Leftover routes, qdiscs or senders would contaminate later trials
+                if record.get("cleanup_errors"):
+                    status = "stopped-after-cleanup-failure"
+                    print("  stopping: cleanup failed, inspect both nodes", flush=True)
                     break
+                if not controller_settings["continue_on_failure"]:
+                    status = "stopped-after-failure"
+                    break
+            if status == "running":
+                status = "completed"
+        except KeyboardInterrupt:
+            status = "interrupted"
+            raise
+        finally:
+            write_json(
+                results_root / f"session-{session}.json",
+                {
+                    "created_utc": datetime.now(UTC).isoformat(),
+                    "status": status,
+                    "planned_experiments": len(experiments),
+                    "experiments": records,
+                    "failures": failures,
+                },
+            )
 
         if failures:
             raise TrialError("failed experiments: " + ", ".join(failures))
         return 0
 
+    except KeyboardInterrupt:
+        parser.exit(130, "Interrupted\n")
     except (
         OSError,
         ValueError,
