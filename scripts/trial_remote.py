@@ -152,7 +152,7 @@ def verify_remote_sync(controller):
     return victim["commit"], victim["sha256"], victim["possible_cpus"]
 
 
-def prepare_nodes(controller, settings, remote_dir):
+def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
     repo = controller.settings["remote_repository"]
     network = settings["network"]
     affinity = network["irq_affinity"]
@@ -180,9 +180,10 @@ def prepare_nodes(controller, settings, remote_dir):
     ]
     controller.remote_command("victim", victim_command, "prepare victim network")
     controller.remote_command("attacker", attacker_command, "prepare attacker network")
-    for route in network["blackhole_routes"]:
-        controller.remote_command("victim", ["sudo", "ip", "route", "replace",
-                                             "blackhole", route], "blackhole reply route")
+    if install_blackholes:
+        for route in network["blackhole_routes"]:
+            controller.remote_command("victim", ["sudo", "ip", "route", "replace",
+                                                 "blackhole", route], "blackhole reply route")
 
 
 def check_victim_routes(controller, routes):

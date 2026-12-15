@@ -455,13 +455,24 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
 
         check_victim_routes(controller, settings["network"]["blackhole_routes"])
         routes_owned = True
-        prepare_nodes(controller, settings, remote_dir)
+        live_contention = "live_contention" in settings
+        prepare_nodes(controller, settings, remote_dir,
+                      install_blackholes=not live_contention)
         if "validation" in settings:
             configure_sender_aliases(controller, settings["network"], "add")
             aliases_configured = True
         attach_and_export(controller, settings, trial_id, remote_dir,
                           capacity["derived_max_entries"])
         attached = True
+        if live_contention:
+            controller.remote_command(
+                "attacker", ["sudo", "arping", "-f", "-q", "-c", "1", "-w", "2",
+                             settings["network"]["victim_experiment_ip"]],
+                "confirm sender neighbor")
+            for route in settings["network"]["blackhole_routes"]:
+                controller.remote_command(
+                    "victim", ["sudo", "ip", "route", "replace", "blackhole", route],
+                    "blackhole reply route")
         if (settings["traffic"].get("echo_endpoint", False) or
                 settings["limiter"].get("validate_senders", False)):
             control_echo_endpoint(controller, settings, trial_id, remote_dir, "start")
