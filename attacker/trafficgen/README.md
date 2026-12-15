@@ -22,6 +22,7 @@ Standalone profiles support source-address or flow keys and UDP or TCP packets. 
 ```sh
 cd attacker/trafficgen
 make
+make test       # Python unit tests
 ```
 
 Run `./trafficgen --help` for all options.

@@ -57,6 +57,7 @@ For a manual trial, attach with `--validate-senders --validation-address 10.77.0
 ```sh
 cd victim/ratelimit
 make
+make test       # Python unit tests
 export IFACE=$(ip -o -4 addr show | awk '$4 ~ /^10[.]77[.]0[.]1[/]/ {print $2; exit}')
 sudo ./ratelimit --interface "$IFACE" --rate 100 --burst 10 --entries 1024 --key source --map-mode shared-local
 sudo bpftool net show dev "$IFACE"

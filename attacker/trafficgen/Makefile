@@ -21,4 +21,7 @@ test_schedule: tests/test_schedule.c net_tx.c
 check: test_schedule
 	./test_schedule
 
-.PHONY: all check clean
+test:
+	python3 -m unittest discover -s tests
+
+.PHONY: all check clean test
