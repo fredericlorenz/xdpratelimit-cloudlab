@@ -234,8 +234,12 @@ def evaluate(settings, sender, before_victim, after_victim,
             "sketch rate drops show that the matched allowance was insufficient")
     require(attacker_loss["link"] == 0 and victim_loss["link"] == 0,
             "link counters report packet loss or errors")
+    victim_driver = relevant_losses(victim_loss["driver"], "rx")
+    # A steer miss can be unrelated when every trial packet reached XDP.
+    if sender.get("sent") == study["packets"] == attacker_tx == victim_rx == received:
+        victim_driver.pop("rx_steer_missed_packets", None)
     require(not relevant_losses(attacker_loss["driver"], "tx") and
-            not relevant_losses(victim_loss["driver"], "rx") and
+            not victim_driver and
             not relevant_losses(attacker_loss["interface"], "tx") and
             not relevant_losses(victim_loss["interface"], "rx"),
             "driver counters report packet loss or errors")

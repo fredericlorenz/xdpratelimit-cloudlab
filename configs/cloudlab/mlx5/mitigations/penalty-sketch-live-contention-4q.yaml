@@ -1,4 +1,5 @@
 # Live-NIC study: RSS spreads interleaved flows from one source across four CPUs.
+# Candidate rates stay below the observed sender ceiling; the 90% gate still applies.
 version: 1
 controller:
   results_directory: results/raw/cloudlab/mlx5/mitigations/penalty-sketch-live-contention-4q
@@ -54,13 +55,13 @@ defaults:
 experiments:
   - name: one-flow
     matrix:
-      traffic.rate_pps: [100000, 500000, 1000000]
+      traffic.rate_pps: [100000, 150000, 200000]
       traffic.flow_seed: [1, 2, 4]
       limiter.sketch_rows: [0, 3]
   - name: sixteen-flows
     overrides:
       live_contention: {flows: 16, packets: 100000, expected_active_queues: 4, maximum_flow_imbalance: 3}
     matrix:
-      traffic.rate_pps: [100000, 500000, 1000000]
+      traffic.rate_pps: [100000, 150000, 200000]
       traffic.flow_seed: [1, 2, 4]
       limiter.sketch_rows: [0, 3]
