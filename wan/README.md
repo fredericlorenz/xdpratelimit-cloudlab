@@ -6,6 +6,7 @@ We cannot run the attack across the Internet. Instead we measure how a real path
 | --- | --- | --- |
 | `wan_echo_server.c` | your server (Linux) | Echoes probes with its kernel receive and send times and logs the arrival time of every probe and chaff packet |
 | `wan_burst_client.c` | wired Mac or Linux client | Sends attack-shaped trials and records RTTs with kernel receive timestamps |
+| `analyze_wan_bursts.py` | anywhere | Summarizes a trace: oracle delta noise for both baseline layouts, loss, server turnaround and burst arrival pattern |
 
 Every packet starts with a 32-byte header (`wan_common.h`) that carries a run ID, the trial, the packet kind and its index within the burst. Probes go to the echo port (default 41234). Chaff goes to a second port (41235) that only logs arrivals and never replies. The server writes its kernel receive time and its send time into each echoed probe, so the client can subtract the server's own scheduling from the RTT.
 
@@ -71,3 +72,22 @@ Use a wired connection. `--interface NAME` binds the sockets to it and needs roo
 
 - With `--no-waited-baseline` the client sends about 3,600 packets/s (around 2 Mbit/s).
 - Each run writes `PREFIX.csv` (one row per trial, empty fields for lost replies) and `PREFIX.json` (settings and counters).
+
+## Analysis
+
+```sh
+python3 analyze_wan_bursts.py home-pipelined-1.csv --server-log run1.log --output home-pipelined-1-report.json
+```
+
+The report contains for each baseline layout:
+
+- The distribution of the oracle delta (median, SD, robust SD, percentiles) with kernel timestamps and the server's turnaround removed.
+- The same delta uncorrected and with user-space timestamps, for comparison.
+- The delta's autocorrelation at lags of 1, 10 and 100 trials.
+
+With `--server-log` it also describes how the burst arrived at the server:
+
+- The chaff span.
+- Whether the loaded probe kept its position in the middle of the chaff.
+- How often the chaff was reordered.
+- The gap between baseline and loaded probe, compared with the send gap.
