@@ -249,7 +249,10 @@ def run(condition, output_dir):
             cleanup("cl-victim", "sudo", "ip", "route", "del", "blackhole",
                     "10.100.0.0/16")
         if cleanup_errors:
-            print("cleanup warning: " + "; ".join(cleanup_errors), file=sys.stderr)
+            message = "cleanup failed: " + "; ".join(cleanup_errors)
+            if sys.exc_info()[0] is None:
+                raise RuntimeError(message)
+            print(message, file=sys.stderr)
 
 
 def main():
