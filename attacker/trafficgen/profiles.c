@@ -16,9 +16,8 @@ static uint32_t candidate_saddr_be(uint32_t index) {
 }
 
 // Probe profile: single deterministic flow (used for blocked client warmup & bypass check)
-static int gen_probe(const struct tg_options *opts,
-		     const struct rss_config *rss,
-		     struct flow_tuple *out) {
+static int gen_probe(const struct tg_options *opts, const struct rss_config *rss,
+		struct flow_tuple *out) {
 	for (uint32_t i = 0; i < opts->num_keys; i++) {
 		uint16_t sport_be = htons(opts->base_sport + i);
 		uint16_t dport_be = htons(opts->base_dport);
@@ -27,19 +26,17 @@ static int gen_probe(const struct tg_options *opts,
 			.daddr_be = opts->dst_ip_be,
 			.sport_be = sport_be,
 			.dport_be = dport_be,
-			.proto    = (uint8_t)opts->proto,
-			.predicted_queue = rss->loaded ?
-				rss_predict_queue(rss, opts->src_ip_be, opts->dst_ip_be,
-						  sport_be, dport_be) : TG_QUEUE_UNKNOWN,
+			.proto = (uint8_t)opts->proto,
+			.predicted_queue = rss_predict_queue(rss, opts->src_ip_be, opts->dst_ip_be, sport_be,
+					dport_be),
 		};
 	}
 	return 0;
 }
 
 // Random profile: unsteered disposable keys distributed across all queues
-static int gen_random(const struct tg_options *opts,
-		      const struct rss_config *rss,
-		      struct flow_tuple *out) {
+static int gen_random(const struct tg_options *opts, const struct rss_config *rss,
+		struct flow_tuple *out) {
 	uint32_t source_cursor = 0;
 
 	for (uint32_t i = 0; i < opts->num_keys; i++) {
@@ -57,24 +54,22 @@ static int gen_random(const struct tg_options *opts,
 			.daddr_be = opts->dst_ip_be,
 			.sport_be = sport_be,
 			.dport_be = dport_be,
-			.proto    = (uint8_t)opts->proto,
-			.predicted_queue = rss->loaded ?
-				rss_predict_queue(rss, saddr_be, opts->dst_ip_be,
-						  sport_be, dport_be) : TG_QUEUE_UNKNOWN,
+			.proto = (uint8_t)opts->proto,
+			.predicted_queue = rss_predict_queue(rss, saddr_be, opts->dst_ip_be, sport_be,
+					dport_be),
 		};
 	}
 	return 0;
 }
 
 // Fixed source identity with distinct UDP flows for live RSS contention trials.
-static int gen_source_flows(const struct tg_options *opts,
-			    const struct rss_config *rss,
-			    struct flow_tuple *out) {
+static int gen_source_flows(const struct tg_options *opts, const struct rss_config *rss,
+		struct flow_tuple *out) {
 	const uint32_t first_port = 1024;
 	const uint32_t port_count = 65535 - first_port + 1;
 	const uint32_t stride = 7919;
-	uint32_t start = ((uint32_t)opts->base_sport + port_count - first_port +
-			  opts->flow_seed % port_count) % port_count;
+	uint32_t offset = (uint32_t)opts->base_sport + port_count - first_port;
+	uint32_t start = (offset + opts->flow_seed % port_count) % port_count;
 
 	for (uint32_t i = 0; i < opts->num_keys; i++) {
 		uint16_t sport_be = htons(first_port + (start + i * stride) % port_count);
@@ -86,25 +81,23 @@ static int gen_source_flows(const struct tg_options *opts,
 			.sport_be = sport_be,
 			.dport_be = dport_be,
 			.proto = (uint8_t)opts->proto,
-			.predicted_queue = rss->loaded ?
-				rss_predict_queue(rss, opts->src_ip_be, opts->dst_ip_be,
-						  sport_be, dport_be) : TG_QUEUE_UNKNOWN,
+			.predicted_queue = rss_predict_queue(rss, opts->src_ip_be, opts->dst_ip_be, sport_be,
+					dport_be),
 		};
 	}
 	return 0;
 }
 
 // Steered profile: disposable keys filtered via Toeplitz hash to hit target_queue
-static int gen_steered(const struct tg_options *opts,
-		       const struct rss_config *rss,
-		       struct flow_tuple *out) {
+static int gen_steered(const struct tg_options *opts, const struct rss_config *rss,
+		struct flow_tuple *out) {
 	if (!rss->loaded || opts->target_queue < 0) {
 		fprintf(stderr, "'steered' profile requires --rss-file and --target-queue\n");
 		return -1;
 	}
 	if (!rss_has_queue(rss, (uint32_t)opts->target_queue)) {
 		fprintf(stderr, "Target queue %d is absent from the RSS indirection table\n",
-			opts->target_queue);
+				opts->target_queue);
 		return -1;
 	}
 
@@ -115,8 +108,8 @@ static int gen_steered(const struct tg_options *opts,
 
 	while (found < opts->num_keys) {
 		if (attempts >= MAX_STEERING_ATTEMPTS) {
-			fprintf(stderr, "Could not find %u tuples for queue %d after %llu attempts\n",
-				found, opts->target_queue, (unsigned long long)attempts);
+			fprintf(stderr, "Could not find %u tuples for queue %d after %llu attempts\n", found,
+					opts->target_queue, (unsigned long long)attempts);
 			return -1;
 		}
 		if (opts->key_mode == TG_KEY_SOURCE) {
@@ -129,15 +122,14 @@ static int gen_steered(const struct tg_options *opts,
 			for (uint32_t p = 1024; p < 65535; p++) {
 				attempts++;
 				uint16_t sport_be = htons((uint16_t)p);
-				uint32_t q = rss_predict_queue(rss, saddr_be, opts->dst_ip_be,
-							       sport_be, dport_be);
+				uint32_t q = rss_predict_queue(rss, saddr_be, opts->dst_ip_be, sport_be, dport_be);
 				if ((int)q == opts->target_queue) {
 					out[found++] = (struct flow_tuple){
 						.saddr_be = saddr_be,
 						.daddr_be = opts->dst_ip_be,
 						.sport_be = sport_be,
 						.dport_be = dport_be,
-						.proto    = (uint8_t)opts->proto,
+						.proto = (uint8_t)opts->proto,
 						.predicted_queue = q,
 					};
 					break;
@@ -149,15 +141,15 @@ static int gen_steered(const struct tg_options *opts,
 			uint16_t cur_dport_be = htons(opts->base_dport + (cursor / 60000));
 			cursor++;
 			attempts++;
-			uint32_t q = rss_predict_queue(rss, opts->src_ip_be, opts->dst_ip_be,
-						       sport_be, cur_dport_be);
+			uint32_t q = rss_predict_queue(rss, opts->src_ip_be, opts->dst_ip_be, sport_be,
+					cur_dport_be);
 			if ((int)q == opts->target_queue) {
 				out[found++] = (struct flow_tuple){
 					.saddr_be = opts->src_ip_be,
 					.daddr_be = opts->dst_ip_be,
 					.sport_be = sport_be,
 					.dport_be = cur_dport_be,
-					.proto    = (uint8_t)opts->proto,
+					.proto = (uint8_t)opts->proto,
 					.predicted_queue = q,
 				};
 			}
@@ -167,9 +159,8 @@ static int gen_steered(const struct tg_options *opts,
 }
 
 // Collateral profile: generates background keys in 10.200.x.y to measure collateral eviction
-static int gen_collateral(const struct tg_options *opts,
-			  const struct rss_config *rss,
-			  struct flow_tuple *out) {
+static int gen_collateral(const struct tg_options *opts, const struct rss_config *rss,
+		struct flow_tuple *out) {
 	uint32_t found = 0;
 	uint32_t cursor = 1;
 	uint16_t dport_be = htons(opts->base_dport);
@@ -182,7 +173,7 @@ static int gen_collateral(const struct tg_options *opts,
 		}
 		if (!rss_has_queue(rss, (uint32_t)opts->target_queue)) {
 			fprintf(stderr, "Target queue %d is absent from the RSS indirection table\n",
-				opts->target_queue);
+					opts->target_queue);
 			return -1;
 		}
 	}
@@ -196,9 +187,7 @@ static int gen_collateral(const struct tg_options *opts,
 		uint16_t sport_be = htons(20000 + (cursor % 40000));
 		cursor++;
 
-		uint32_t q = rss->loaded ?
-			rss_predict_queue(rss, saddr_be, opts->dst_ip_be,
-					  sport_be, dport_be) : TG_QUEUE_UNKNOWN;
+		uint32_t q = rss_predict_queue(rss, saddr_be, opts->dst_ip_be, sport_be, dport_be);
 
 		if (opts->target_queue >= 0 && (int)q != opts->target_queue)
 			continue;
@@ -208,7 +197,7 @@ static int gen_collateral(const struct tg_options *opts,
 			.daddr_be = opts->dst_ip_be,
 			.sport_be = sport_be,
 			.dport_be = dport_be,
-			.proto    = (uint8_t)opts->proto,
+			.proto = (uint8_t)opts->proto,
 			.predicted_queue = q,
 		};
 	}
@@ -216,18 +205,14 @@ static int gen_collateral(const struct tg_options *opts,
 }
 
 static const struct traffic_profile profiles[] = {
-	{ "probe", "Deterministic client flow(s) for warmup and allowance-reset checks",
-	  gen_probe },
-	{ "random", "Unsteered disposable keys across all RX queues (control baseline)",
-	  gen_random },
+	{ "probe", "Deterministic client flow(s) for warmup and allowance-reset checks", gen_probe },
+	{ "random", "Unsteered disposable keys across all RX queues (control baseline)", gen_random },
 	{ "source-flows", "Distinct flows from one fixed source identity", gen_source_flows },
-	{ "steered", "RSS-steered disposable keys targeting a specific RX queue",
-	  gen_steered },
-	{ "attack", "Timed target warmup, RSS-steered eviction traffic, and retry",
-	  gen_steered },
+	{ "steered", "RSS-steered disposable keys targeting a specific RX queue", gen_steered },
+	{ "attack", "Timed target warmup, RSS-steered eviction traffic, and retry", gen_steered },
 	{ "timing", "RTT timing oracle over same-queue and different-queue bursts", gen_probe },
 	{ "collateral", "Background flows (10.200.0.0/16) to measure collateral eviction",
-	  gen_collateral },
+			gen_collateral },
 };
 
 const struct traffic_profile *find_profile(const char *name) {

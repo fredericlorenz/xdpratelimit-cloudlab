@@ -37,12 +37,27 @@ static int positive_int(const char *text, int *value) {
 	return 0;
 }
 
-static int run_packet(int program_fd, const struct frame *packet, int repeat,
-		      __u32 *duration) {
-	LIBBPF_OPTS(bpf_test_run_opts, opts,
-		.data_in = packet,
-		.data_size_in = sizeof(*packet),
-		.repeat = repeat);
+// Accepts up to RL_SKETCH_MAX_ROWS rows and a power-of-two column count from 16 up to
+// RL_SKETCH_MAX_COLUMNS
+static int parse_sketch_dimensions(const char *rows_text, const char *columns_text, int *rows,
+		int *columns) {
+	if (positive_int(rows_text, rows) || *rows > RL_SKETCH_MAX_ROWS)
+		return -1;
+	if (positive_int(columns_text, columns))
+		return -1;
+	if (*columns < 16 || *columns > RL_SKETCH_MAX_COLUMNS)
+		return -1;
+
+	// The BPF program masks the hash with columns - 1
+	if (*columns & (*columns - 1))
+		return -1;
+
+	return 0;
+}
+
+static int run_packet(int program_fd, const struct frame *packet, int repeat, __u32 *duration) {
+	LIBBPF_OPTS(bpf_test_run_opts, opts, .data_in = packet, .data_size_in = sizeof(*packet),
+			.repeat = repeat);
 	int error = bpf_prog_test_run_opts(program_fd, &opts);
 
 	if (error) {
@@ -83,17 +98,12 @@ int main(int argc, char **argv) {
 
 	sketch_mode = argc == 6;
 	if ((argc != 4 && argc != 6) || positive_int(argv[2], &repeat) ||
-	    positive_int(argv[3], &rounds) || rounds > MAX_ROUNDS) {
-		fprintf(stderr, "usage: %s BPF_OBJECT REPEAT ROUNDS (1..%d) "
-			"[SKETCH_ROWS SKETCH_COLUMNS]\n",
-			argv[0], MAX_ROUNDS);
+			positive_int(argv[3], &rounds) || rounds > MAX_ROUNDS) {
+		fprintf(stderr, "usage: %s BPF_OBJECT REPEAT ROUNDS (1..%d) [SKETCH_ROWS SKETCH_COLUMNS]\n",
+				argv[0], MAX_ROUNDS);
 		return 2;
 	}
-	if (sketch_mode && (positive_int(argv[4], &sketch_rows) ||
-	    positive_int(argv[5], &sketch_columns) ||
-	    sketch_rows > RL_SKETCH_MAX_ROWS || sketch_columns < 16 ||
-	    sketch_columns > RL_SKETCH_MAX_COLUMNS ||
-	    (sketch_columns & (sketch_columns - 1)))) {
+	if (sketch_mode && parse_sketch_dimensions(argv[4], argv[5], &sketch_rows, &sketch_columns)) {
 		fprintf(stderr, "invalid penalty-sketch dimensions\n");
 		return 2;
 	}
@@ -124,9 +134,12 @@ int main(int argc, char **argv) {
 	if (sketch_mode) {
 		sketch_map = bpf_object__find_map_by_name(object, "rl_sketch_tat");
 		guard_map = bpf_object__find_map_by_name(object, "rl_sketch_guard");
-		if (!sketch_map || !guard_map ||
-		    bpf_map__set_max_entries(sketch_map, sketch_rows * sketch_columns) ||
-		    bpf_map__set_max_entries(guard_map, sketch_columns)) {
+		if (!sketch_map || !guard_map) {
+			fprintf(stderr, "could not find penalty-sketch maps\n");
+			goto out;
+		}
+		if (bpf_map__set_max_entries(sketch_map, sketch_rows * sketch_columns) ||
+				bpf_map__set_max_entries(guard_map, sketch_columns)) {
 			fprintf(stderr, "could not configure penalty-sketch maps\n");
 			goto out;
 		}
@@ -141,9 +154,12 @@ int main(int argc, char **argv) {
 	program_fd = program ? bpf_program__fd(program) : -1;
 	config_fd = bpf_object__find_map_fd_by_name(object, "rl_config");
 	auth_fd = bpf_object__find_map_fd_by_name(object, "rl_auth_cfg");
-	if (program_fd < 0 || config_fd < 0 || auth_fd < 0 ||
-	    bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY) ||
-	    bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY)) {
+	if (program_fd < 0 || config_fd < 0 || auth_fd < 0) {
+		fprintf(stderr, "could not find benchmark program or maps\n");
+		goto out;
+	}
+	if (bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY) ||
+			bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY)) {
 		fprintf(stderr, "could not configure benchmark maps\n");
 		goto out;
 	}
@@ -154,29 +170,29 @@ int main(int argc, char **argv) {
 		for (int step = 0; step < 2; step++) {
 			int enabled = (round & 1) ^ step;
 			__u32 *sample = enabled ? &on[round] : &off[round];
+			int update_error;
 
-			if (sketch_mode)
+			if (sketch_mode) {
 				config.sketch_rows = enabled ? sketch_rows : 0;
-			else
+				update_error = bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY);
+			} else {
 				auth.enabled = enabled;
-			if ((sketch_mode ? bpf_map_update_elem(config_fd, &zero,
-						&config, BPF_ANY) :
-				    bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY)) ||
-			    run_packet(program_fd, &packet, 1000, &unused) ||
-			    run_packet(program_fd, &packet, repeat, sample)) {
+				update_error = bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY);
+			}
+			if (update_error || run_packet(program_fd, &packet, 1000, &unused) ||
+					run_packet(program_fd, &packet, repeat, sample)) {
 				fprintf(stderr, "benchmark round %d failed\n", round + 1);
 				goto out;
 			}
 		}
 	}
 
-	printf("{\"method\":\"BPF_PROG_TEST_RUN\",\"path\":\"existing-source\","
-	       "\"feature\":\"%s\",\"map_mode\":\"shared-local\","
-	       "\"repeat\":%d,\"rounds\":%d,\"sketch_rows\":%d,"
-	       "\"sketch_columns\":%d,\"sketch_seed\":%llu,\"off_ns\":[",
-	       sketch_mode ? "penalty-sketch" : "sender-validation",
-	       repeat, rounds, sketch_rows, sketch_columns,
-	       (unsigned long long)config.sketch_seed);
+	fprintf(stdout,
+			"{\"method\":\"BPF_PROG_TEST_RUN\",\"path\":\"existing-source\",\"feature\":\"%s\","
+			"\"map_mode\":\"shared-local\",\"repeat\":%d,\"rounds\":%d,\"sketch_rows\":%d,"
+			"\"sketch_columns\":%d,\"sketch_seed\":%llu,\"off_ns\":[",
+			sketch_mode ? "penalty-sketch" : "sender-validation", repeat, rounds, sketch_rows,
+			sketch_columns, (unsigned long long)config.sketch_seed);
 	for (int round = 0; round < rounds; round++)
 		printf("%s%u", round ? "," : "", off[round]);
 	printf("],\"on_ns\":[");

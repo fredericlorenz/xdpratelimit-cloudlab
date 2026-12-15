@@ -92,20 +92,20 @@ uint64_t monotonic_ns(void) {
 	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
-int checked_packet_count(size_t tuples, uint32_t packets_per_tuple,
-			 size_t *total) {
+int checked_packet_count(size_t tuples, uint32_t packets_per_tuple, size_t *total) {
 	if (packets_per_tuple != 0 && tuples > SIZE_MAX / packets_per_tuple)
 		return -1;
 	*total = tuples * packets_per_tuple;
 	return 0;
 }
 
-size_t scheduled_tuple_index(size_t logical_index, size_t num_tuples,
-			     uint32_t packets_per_tuple, int interleave) {
+size_t scheduled_tuple_index(size_t logical_index, size_t num_tuples, uint32_t packets_per_tuple,
+		int interleave) {
 	return interleave ? logical_index % num_tuples : logical_index / packets_per_tuple;
 }
 
 int open_tx_context(const struct tg_options *opts, struct tx_context *tx) {
+	socklen_t name_len = (socklen_t)(strlen(opts->ifname) + 1);
 	int one = 1;
 
 	memset(tx, 0, sizeof(*tx));
@@ -120,8 +120,7 @@ int open_tx_context(const struct tg_options *opts, struct tx_context *tx) {
 		close(tx->sock);
 		return -1;
 	}
-	if (setsockopt(tx->sock, SOL_SOCKET, SO_BINDTODEVICE,
-		       opts->ifname, strlen(opts->ifname) + 1) < 0) {
+	if (setsockopt(tx->sock, SOL_SOCKET, SO_BINDTODEVICE, opts->ifname, name_len) < 0) {
 		perror("setsockopt(SO_BINDTODEVICE)");
 		close(tx->sock);
 		return -1;
@@ -161,26 +160,25 @@ static void wait_for_packet_slot(struct tx_context *tx) {
 	tx->next_send_ns += interval_ns;
 }
 
-static ssize_t send_paced(struct tx_context *tx, const struct flow_tuple *tuples,
-			   size_t num_tuples, uint32_t packets_per_tuple, int interleave) {
+static ssize_t send_paced(struct tx_context *tx, const struct flow_tuple *tuples, size_t num_tuples,
+		uint32_t packets_per_tuple, int interleave) {
 	uint8_t packet[MAX_PACKET_LEN];
 	ssize_t sent = 0;
 
 	for (size_t logical = 0; logical < num_tuples * packets_per_tuple; logical++) {
-		size_t tuple_index = scheduled_tuple_index(
-			logical, num_tuples, packets_per_tuple, interleave);
+		size_t tuple_index = scheduled_tuple_index(logical, num_tuples, packets_per_tuple,
+				interleave);
 		size_t packet_len = build_packet(packet, &tuples[tuple_index], tx->packet_size);
 		ssize_t result;
 
 		wait_for_packet_slot(tx);
-		result = sendto(tx->sock, packet, packet_len, 0,
-				(struct sockaddr *)&tx->dst, sizeof(tx->dst));
+		result = sendto(tx->sock, packet, packet_len, 0, (struct sockaddr *)&tx->dst,
+				sizeof(tx->dst));
 		if (result != (ssize_t)packet_len) {
 			if (result < 0)
 				perror("sendto");
 			else
-				fprintf(stderr, "sendto sent %zd of %zu bytes\n", result,
-					packet_len);
+				fprintf(stderr, "sendto sent %zd of %zu bytes\n", result, packet_len);
 			return -1;
 		}
 		tx->packet_index++;
@@ -190,7 +188,7 @@ static ssize_t send_paced(struct tx_context *tx, const struct flow_tuple *tuples
 }
 
 static ssize_t send_batched(struct tx_context *tx, const struct flow_tuple *tuples,
-			    size_t num_tuples, uint32_t packets_per_tuple, int interleave) {
+		size_t num_tuples, uint32_t packets_per_tuple, int interleave) {
 	uint8_t packet_buffers[BATCH_SIZE][MAX_PACKET_LEN];
 	struct mmsghdr messages[BATCH_SIZE];
 	struct iovec iovecs[BATCH_SIZE];
@@ -211,8 +209,8 @@ static ssize_t send_batched(struct tx_context *tx, const struct flow_tuple *tupl
 			batch = BATCH_SIZE;
 		memset(messages, 0, sizeof(messages));
 		for (size_t i = 0; i < batch; i++) {
-			size_t tuple_index = scheduled_tuple_index(
-				logical_index + i, num_tuples, packets_per_tuple, interleave);
+			size_t tuple_index = scheduled_tuple_index(logical_index + i, num_tuples,
+					packets_per_tuple, interleave);
 
 			iovecs[i].iov_base = packet_buffers[i];
 			iovecs[i].iov_len = build_packet(packet_buffers[i], &tuples[tuple_index],
@@ -226,7 +224,7 @@ static ssize_t send_batched(struct tx_context *tx, const struct flow_tuple *tupl
 		while (sent_in_batch < batch) {
 			size_t first = sent_in_batch;
 			int result = sendmmsg(tx->sock, &messages[sent_in_batch],
-					     (unsigned int)(batch - sent_in_batch), 0);
+					(unsigned int)(batch - sent_in_batch), 0);
 
 			if (result < 0 && errno == EINTR)
 				continue;
@@ -239,8 +237,8 @@ static ssize_t send_batched(struct tx_context *tx, const struct flow_tuple *tupl
 			}
 			for (size_t i = first; i < first + (size_t)result; i++) {
 				if (messages[i].msg_len != iovecs[i].iov_len) {
-					fprintf(stderr, "sendmmsg sent %u of %zu bytes\n",
-						messages[i].msg_len, iovecs[i].iov_len);
+					fprintf(stderr, "sendmmsg sent %u of %zu bytes\n", messages[i].msg_len,
+							iovecs[i].iov_len);
 					return -1;
 				}
 			}
@@ -253,15 +251,15 @@ static ssize_t send_batched(struct tx_context *tx, const struct flow_tuple *tupl
 	return sent_total;
 }
 
-ssize_t send_sequence(struct tx_context *tx, const struct flow_tuple *tuples,
-		      size_t num_tuples, uint32_t packets_per_tuple, int interleave) {
+ssize_t send_sequence(struct tx_context *tx, const struct flow_tuple *tuples, size_t num_tuples,
+		uint32_t packets_per_tuple, int interleave) {
 	if (tx->rate_pps > 0)
 		return send_paced(tx, tuples, num_tuples, packets_per_tuple, interleave);
 	return send_batched(tx, tuples, num_tuples, packets_per_tuple, interleave);
 }
 
 int net_transmit_workload(const struct tg_options *opts, const struct flow_tuple *tuples,
-			  size_t num_tuples, struct workload_result *result) {
+		size_t num_tuples, struct workload_result *result) {
 	struct tx_context tx;
 	size_t intended;
 	ssize_t sent;
@@ -290,15 +288,13 @@ int net_transmit_workload(const struct tg_options *opts, const struct flow_tuple
 
 	elapsed_ms = (double)elapsed_ns / 1e6;
 	achieved_pps = elapsed_ns > 0 ? (double)sent * 1e9 / (double)elapsed_ns : 0.0;
-	printf("tx_complete: keys=%zu pkts_per_key=%u sent=%zd/%zu "
-	       "duration_ms=%.2f rate_pps=%.0f\n",
-	       num_tuples, opts->pkts_per_key, sent, intended, elapsed_ms, achieved_pps);
+	printf("tx_complete: keys=%zu pkts_per_key=%u sent=%zd/%zu duration_ms=%.2f rate_pps=%.0f\n",
+			num_tuples, opts->pkts_per_key, sent, intended, elapsed_ms, achieved_pps);
 	return 0;
 }
 
 int net_transmit_attack(const struct tg_options *opts, const struct flow_tuple *target,
-			const struct flow_tuple *chaff, size_t num_chaff,
-			struct attack_result *result) {
+		const struct flow_tuple *chaff, size_t num_chaff, struct attack_result *result) {
 	struct tx_context tx;
 	ssize_t sent;
 
@@ -307,8 +303,7 @@ int net_transmit_attack(const struct tg_options *opts, const struct flow_tuple *
 	result->warmup_intended = opts->warmup_pkts;
 	result->retry_intended = opts->retry_pkts;
 	result->deadline_ns = (uint64_t)opts->deadline_ms * 1000000ULL;
-	if (checked_packet_count(num_chaff, opts->pkts_per_key,
-				 &result->chaff_intended) != 0) {
+	if (checked_packet_count(num_chaff, opts->pkts_per_key, &result->chaff_intended) != 0) {
 		fprintf(stderr, "Chaff packet count overflow\n");
 		return -1;
 	}
@@ -335,11 +330,10 @@ int net_transmit_attack(const struct tg_options *opts, const struct flow_tuple *
 	result->retry_end_ns = monotonic_ns();
 	close_tx_context(&tx);
 
-	result->within_deadline =
-		result->retry_end_ns - result->warmup_end_ns <= result->deadline_ns;
+	result->within_deadline = result->retry_end_ns - result->warmup_end_ns <= result->deadline_ns;
 	if (result->warmup_sent != result->warmup_intended ||
-	    result->chaff_sent != result->chaff_intended ||
-	    result->retry_sent != result->retry_intended) {
+			result->chaff_sent != result->chaff_intended ||
+			result->retry_sent != result->retry_intended) {
 		fprintf(stderr, "Attack phase transmission was incomplete\n");
 		return -1;
 	}

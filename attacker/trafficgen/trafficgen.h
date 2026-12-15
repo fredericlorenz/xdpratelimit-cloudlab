@@ -18,7 +18,7 @@
 
 enum tg_key_mode {
 	TG_KEY_SOURCE = 0, // Vary saddr, steer with sport
-	TG_KEY_FLOW   = 1, // Fixed saddr, vary (sport, dport)
+	TG_KEY_FLOW = 1, // Fixed saddr, vary (sport, dport)
 };
 
 enum tg_proto {
@@ -44,7 +44,7 @@ struct flow_tuple {
 	uint32_t daddr_be;
 	uint16_t sport_be;
 	uint16_t dport_be;
-	uint8_t  proto;
+	uint8_t proto;
 	uint32_t predicted_queue;
 };
 
@@ -184,35 +184,32 @@ struct timing_bursts {
 struct traffic_profile {
 	const char *name;
 	const char *description;
-	int (*generate_tuples)(const struct tg_options *opts,
-			       const struct rss_config *rss,
-			       struct flow_tuple *out_tuples);
+	int (*generate_tuples)(const struct tg_options *opts, const struct rss_config *rss,
+			struct flow_tuple *out_tuples);
 };
 
 // rss.c
 int rss_load_file(const char *path, struct rss_config *rss);
-uint32_t rss_toeplitz_hash(uint32_t saddr_be, uint32_t daddr_be,
-			   uint16_t sport_be, uint16_t dport_be,
-			   const uint8_t *key);
-uint32_t rss_predict_queue(const struct rss_config *rss,
-			   uint32_t saddr_be, uint32_t daddr_be,
-			   uint16_t sport_be, uint16_t dport_be);
+
+uint32_t rss_toeplitz_hash(uint32_t saddr_be, uint32_t daddr_be, uint16_t sport_be,
+		uint16_t dport_be, const uint8_t *key);
+
+uint32_t rss_predict_queue(const struct rss_config *rss, uint32_t saddr_be, uint32_t daddr_be,
+		uint16_t sport_be, uint16_t dport_be);
+
 int rss_has_queue(const struct rss_config *rss, uint32_t queue);
 
 // profiles.c
 const struct traffic_profile *find_profile(const char *name);
+
 void list_profiles(void);
 
 // net_tx.c
-int net_transmit_workload(const struct tg_options *opts,
-			  const struct flow_tuple *tuples,
-			  size_t num_tuples,
-			  struct workload_result *result);
-int net_transmit_attack(const struct tg_options *opts,
-			const struct flow_tuple *target,
-			const struct flow_tuple *chaff,
-			size_t num_chaff,
-			struct attack_result *result);
+int net_transmit_workload(const struct tg_options *opts, const struct flow_tuple *tuples,
+		size_t num_tuples, struct workload_result *result);
+
+int net_transmit_attack(const struct tg_options *opts, const struct flow_tuple *target,
+		const struct flow_tuple *chaff, size_t num_chaff, struct attack_result *result);
 
 // timing_oracle.c
 int net_run_timing_oracle(const struct tg_options *opts, const struct flow_tuple *probe,

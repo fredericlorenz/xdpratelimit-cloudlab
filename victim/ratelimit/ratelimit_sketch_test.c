@@ -21,13 +21,10 @@ struct frame {
 } __attribute__((packed));
 
 static int expect_packet(int program_fd, const struct frame *packet, __u32 expected) {
-	LIBBPF_OPTS(bpf_test_run_opts, opts,
-		.data_in = packet,
-		.data_size_in = sizeof(*packet));
+	LIBBPF_OPTS(bpf_test_run_opts, opts, .data_in = packet, .data_size_in = sizeof(*packet));
 
 	if (bpf_prog_test_run_opts(program_fd, &opts) || opts.retval != expected) {
-		fprintf(stderr, "test run: expected verdict %u, got %u\n",
-			expected, opts.retval);
+		fprintf(stderr, "test run: expected verdict %u, got %u\n", expected, opts.retval);
 		return -1;
 	}
 	return 0;
@@ -80,10 +77,17 @@ int main(int argc, char **argv) {
 	state_map = bpf_object__find_map_by_name(object, "rl_state");
 	sketch_map = bpf_object__find_map_by_name(object, "rl_sketch_tat");
 	guard_map = bpf_object__find_map_by_name(object, "rl_sketch_guard");
-	if (!state_map || !sketch_map || !guard_map ||
-	    bpf_map__set_type(state_map, BPF_MAP_TYPE_LRU_HASH) ||
-	    bpf_map__set_max_entries(sketch_map, 3 * 16) ||
-	    bpf_map__set_max_entries(guard_map, 16) || bpf_object__load(object)) {
+	if (!state_map || !sketch_map || !guard_map) {
+		fprintf(stderr, "could not find test maps\n");
+		goto out;
+	}
+	if (bpf_map__set_type(state_map, BPF_MAP_TYPE_LRU_HASH) ||
+			bpf_map__set_max_entries(sketch_map, 3 * 16) ||
+			bpf_map__set_max_entries(guard_map, 16)) {
+		fprintf(stderr, "could not configure test maps\n");
+		goto out;
+	}
+	if (bpf_object__load(object)) {
 		fprintf(stderr, "could not load test program\n");
 		goto out;
 	}
@@ -93,15 +97,15 @@ int main(int argc, char **argv) {
 	sketch_fd = bpf_map__fd(sketch_map);
 	guard_fd = bpf_map__fd(guard_map);
 	config_fd = bpf_object__find_map_fd_by_name(object, "rl_config");
-	if (program_fd < 0 || state_fd < 0 || sketch_fd < 0 || guard_fd < 0 ||
-	    config_fd < 0 ||
-	    bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY) ||
-	    expect_packet(program_fd, &packet, XDP_PASS))
+	if (program_fd < 0 || state_fd < 0 || sketch_fd < 0 || guard_fd < 0 || config_fd < 0)
+		goto out;
+	if (bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY))
+		goto out;
+	if (expect_packet(program_fd, &packet, XDP_PASS))
 		goto out;
 
 	for (__u32 row = 0; row < 3; row++) {
-		for (column[row] = row * 16; column[row] < (row + 1) * 16;
-		     column[row]++) {
+		for (column[row] = row * 16; column[row] < (row + 1) * 16; column[row]++) {
 			if (bpf_map_lookup_elem(sketch_fd, &column[row], &value))
 				goto out;
 			if (value)
@@ -111,28 +115,34 @@ int main(int argc, char **argv) {
 			goto out;
 	}
 	// An overlapping packet drops even when its main entry already exists.
-	if (bpf_map_update_elem(guard_fd, &column[0], &one, BPF_ANY) ||
-	    expect_packet(program_fd, &packet, XDP_DROP) ||
-	    bpf_map_update_elem(guard_fd, &column[0], &zero, BPF_ANY))
+	if (bpf_map_update_elem(guard_fd, &column[0], &one, BPF_ANY))
+		goto out;
+	if (expect_packet(program_fd, &packet, XDP_DROP))
+		goto out;
+	if (bpf_map_update_elem(guard_fd, &column[0], &zero, BPF_ANY))
 		goto out;
 	if (clock_gettime(CLOCK_MONOTONIC, &clock))
 		goto out;
-	inflated = (__u64)clock.tv_sec * RL_NSEC_PER_SEC + clock.tv_nsec +
-		   20 * RL_NSEC_PER_SEC;
+	inflated = (__u64)clock.tv_sec * RL_NSEC_PER_SEC + clock.tv_nsec + 20 * RL_NSEC_PER_SEC;
 	// An LRU miss uses the lower rows even when one cell contains unrelated debt.
-	if (bpf_map_update_elem(sketch_fd, &column[0], &inflated, BPF_ANY) ||
-	    bpf_map_delete_elem(state_fd, &key) ||
-	    expect_packet(program_fd, &packet, XDP_PASS) ||
-	    bpf_map_lookup_elem(sketch_fd, &column[1], &value) ||
-	    bpf_map_update_elem(sketch_fd, &column[0], &value, BPF_ANY))
+	if (bpf_map_update_elem(sketch_fd, &column[0], &inflated, BPF_ANY))
+		goto out;
+	if (bpf_map_delete_elem(state_fd, &key))
+		goto out;
+	if (expect_packet(program_fd, &packet, XDP_PASS))
+		goto out;
+
+	// Replace the inflated first-row cell with the second row's value
+	if (bpf_map_lookup_elem(sketch_fd, &column[1], &value))
+		goto out;
+	if (bpf_map_update_elem(sketch_fd, &column[0], &value, BPF_ANY))
 		goto out;
 	// An existing entry uses its exact debt even when every sketch row is high.
 	for (__u32 row = 0; row < 3; row++) {
 		if (bpf_map_update_elem(sketch_fd, &column[row], &inflated, BPF_ANY))
 			goto out;
 	}
-	if (expect_packet(program_fd, &packet, XDP_PASS) ||
-	    bpf_map_lookup_elem(state_fd, &key, &entry))
+	if (expect_packet(program_fd, &packet, XDP_PASS) || bpf_map_lookup_elem(state_fd, &key, &entry))
 		goto out;
 	for (__u32 row = 0; row < 3; row++)
 		if (bpf_map_update_elem(sketch_fd, &column[row], &entry.tat, BPF_ANY))
@@ -142,9 +152,8 @@ int main(int argc, char **argv) {
 	for (int i = 3; i < 10; i++)
 		if (expect_packet(program_fd, &packet, XDP_PASS))
 			goto out;
-	if (expect_packet(program_fd, &packet, XDP_DROP) ||
-	    bpf_map_delete_elem(state_fd, &key) ||
-	    expect_packet(program_fd, &packet, XDP_DROP))
+	if (expect_packet(program_fd, &packet, XDP_DROP) || bpf_map_delete_elem(state_fd, &key) ||
+			expect_packet(program_fd, &packet, XDP_DROP))
 		goto out;
 	puts("penalty sketch: overlap, row isolation, exact hit, lost-state debt passed");
 	error = 0;

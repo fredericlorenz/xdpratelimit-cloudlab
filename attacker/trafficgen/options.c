@@ -11,50 +11,50 @@
 
 void usage(const char *program) {
 	fprintf(stderr,
-		"Usage: %s --interface IFACE --profile PROFILE [OPTIONS]\n\n"
-		"Options:\n"
-		"  -i, --interface IFACE     Experiment interface (required unless dry-run)\n"
-		"  -d, --dst IP              Victim IPv4 address (default: 10.77.0.1)\n"
-		"  -s, --src IP              Target source address (default: 10.77.0.2)\n"
-		"  -P, --profile NAME        probe, random, source-flows, steered, attack, timing, collateral\n"
-		"  -k, --key source|flow     Map key dimension to vary (default: source)\n"
-		"  -p, --proto udp|tcp       Transport protocol (default: udp)\n"
-		"  -q, --target-queue QUEUE  Queue for steered traffic; attack auto-detects\n"
-		"  -n, --keys COUNT          Number of disposable keys (default: 256)\n"
-		"  -c, --pkts-per-key COUNT  Chaff packets per key (default: 1)\n"
-		"      --packet-size BYTES   IPv4 size, up to 1500 (default: 44 UDP, 56 TCP)\n"
-		"  -r, --rate PPS            0 for unthrottled, otherwise 1..1e9 pps\n"
-		"  -x, --rss-file PATH       rss.conf generated from the victim\n"
-		"      --sport PORT          Target source port (default: 50000)\n"
-		"      --dport PORT          Destination port (default: 1234)\n"
-		"      --warmup-pkts COUNT   Target packets before chaff (default: 11)\n"
-		"      --retry-pkts COUNT    Target packets after chaff (default: 1)\n"
-		"      --deadline-ms MS      Attack recovery deadline (default: 900)\n"
-		"      --summary PATH        Write attack or timing results as JSON\n"
-		"      --trial-id ID         Identity shared with fresh victim attachment\n"
-		"      --chaff PROFILE       Attack chaff: steered or random (default: steered)\n"
-		"      --interleave          Round-robin packets across generated flows\n"
-		"      --flow-seed SEED      Reproducible flow schedule seed\n"
-		"      --dry-run             Print tuples and predicted queues only\n"
-		"  -h, --help                Show this help\n\n"
-		"Timing options (--profile timing):\n"
-		"      --trials COUNT        Trials or blind candidates per pass (default: 200)\n"
-		"      --timeout-ms MS       Loaded probe timeout (default: 250)\n"
-		"      --anchor-timeout-ms MS\n"
-		"                            Warm-up and baseline probe timeout (default: 250)\n"
-		"      --interval-ms MS      Pause between trials (default: 5)\n"
-		"      --burst-dport PORT    Closed port for the bursts (default: 1235)\n"
-		"      --seed VALUE          Seed for trial classes and blind candidates (default: 1)\n"
-		"      --paired-trials       Pair same and different trials to limit drift\n"
-		"      --fresh-keys          Use disjoint burst keys in every trial\n"
-		"      --blind-candidates    Measure unsteered candidates without RSS selection\n"
-		"      --order-seed SEED     Shuffle fresh-key candidate order (0: index order)\n"
-		"      --prefill-keys N      Blind keys sent once to fill the map before trials\n"
-		"      --probe-placement P   Loaded probe placement: middle (default) or end\n"
-		"      --loaded-probes K     Probes spread through each single-key burst\n"
-		"      --passes N            Measure the blind candidate pool N times per run\n"
-		"      --adjacent-passes     Repeat each candidate back to back across passes\n\n",
-		program);
+			"Usage: %s --interface IFACE --profile PROFILE [OPTIONS]\n\n"
+			"Options:\n"
+			"  -i, --interface IFACE     Experiment interface (required unless dry-run)\n"
+			"  -d, --dst IP              Victim IPv4 address (default: 10.77.0.1)\n"
+			"  -s, --src IP              Target source address (default: 10.77.0.2)\n"
+			"  -P, --profile NAME        Traffic profile, listed below\n"
+			"  -k, --key source|flow     Map key dimension to vary (default: source)\n"
+			"  -p, --proto udp|tcp       Transport protocol (default: udp)\n"
+			"  -q, --target-queue QUEUE  Queue for steered traffic; attack auto-detects\n"
+			"  -n, --keys COUNT          Number of disposable keys (default: 256)\n"
+			"  -c, --pkts-per-key COUNT  Chaff packets per key (default: 1)\n"
+			"      --packet-size BYTES   IPv4 size, up to 1500 (default: 44 UDP, 56 TCP)\n"
+			"  -r, --rate PPS            0 for unthrottled, otherwise 1..1e9 pps\n"
+			"  -x, --rss-file PATH       rss.conf generated from the victim\n"
+			"      --sport PORT          Target source port (default: 50000)\n"
+			"      --dport PORT          Destination port (default: 1234)\n"
+			"      --warmup-pkts COUNT   Target packets before chaff (default: 11)\n"
+			"      --retry-pkts COUNT    Target packets after chaff (default: 1)\n"
+			"      --deadline-ms MS      Attack recovery deadline (default: 900)\n"
+			"      --summary PATH        Write attack or timing results as JSON\n"
+			"      --trial-id ID         Identity shared with fresh victim attachment\n"
+			"      --chaff PROFILE       Attack chaff: steered or random (default: steered)\n"
+			"      --interleave          Round-robin packets across generated flows\n"
+			"      --flow-seed SEED      Reproducible flow schedule seed\n"
+			"      --dry-run             Print tuples and predicted queues only\n"
+			"  -h, --help                Show this help\n\n"
+			"Timing options (--profile timing):\n"
+			"      --trials COUNT        Trials or blind candidates per pass (default: 200)\n"
+			"      --timeout-ms MS       Loaded probe timeout (default: 250)\n"
+			"      --anchor-timeout-ms MS\n"
+			"                            Warm-up and baseline probe timeout (default: 250)\n"
+			"      --interval-ms MS      Pause between trials (default: 5)\n"
+			"      --burst-dport PORT    Closed port for the bursts (default: 1235)\n"
+			"      --seed VALUE          Seed for trial classes and blind candidates (default: 1)\n"
+			"      --paired-trials       Pair same and different trials to limit drift\n"
+			"      --fresh-keys          Use disjoint burst keys in every trial\n"
+			"      --blind-candidates    Measure unsteered candidates without RSS selection\n"
+			"      --order-seed SEED     Shuffle fresh-key candidate order (0: index order)\n"
+			"      --prefill-keys N      Blind keys sent once to fill the map before trials\n"
+			"      --probe-placement P   Loaded probe placement: middle (default) or end\n"
+			"      --loaded-probes K     Probes spread through each single-key burst\n"
+			"      --passes N            Measure the blind candidate pool N times per run\n"
+			"      --adjacent-passes     Repeat each candidate back to back across passes\n\n",
+			program);
 	list_profiles();
 }
 
@@ -191,10 +191,10 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
+	static const char short_options[] = "i:d:s:P:k:p:q:n:c:r:x:h";
 	int option;
 
-	while ((option = getopt_long(argc, argv, "i:d:s:P:k:p:q:n:c:r:x:h",
-				     long_options, NULL)) != -1) {
+	while ((option = getopt_long(argc, argv, short_options, long_options, NULL)) != -1) {
 		switch (option) {
 		case 'i':
 			opts->ifname = optarg;

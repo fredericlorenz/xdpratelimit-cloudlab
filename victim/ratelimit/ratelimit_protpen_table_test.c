@@ -30,14 +30,12 @@ struct worker {
 
 static int expect_packet(int program_fd, const struct frame *packet, __u32 expected) {
 	static int run_index;
-	LIBBPF_OPTS(bpf_test_run_opts, opts,
-		.data_in = packet,
-		.data_size_in = sizeof(*packet));
+	LIBBPF_OPTS(bpf_test_run_opts, opts, .data_in = packet, .data_size_in = sizeof(*packet));
 
 	int index = __sync_add_and_fetch(&run_index, 1);
 	if (bpf_prog_test_run_opts(program_fd, &opts) || opts.retval != expected) {
-		fprintf(stderr, "packet %d (source %u): expected XDP verdict %u, got %u\n",
-			index, ntohl(packet->ip.saddr), expected, opts.retval);
+		fprintf(stderr, "packet %d (source %u): expected XDP verdict %u, got %u\n", index,
+				ntohl(packet->ip.saddr), expected, opts.retval);
 		return -1;
 	}
 	return 0;
@@ -76,7 +74,7 @@ int main(int argc, char **argv) {
 	struct rl_key key = {};
 	struct rl_entry state;
 	struct rl_protpen_table_bucket bucket = {};
-	struct rl_protpen_table_config protpen_table_config = {.buckets = 1, .ways = 2, .seed = 1};
+	struct rl_protpen_table_config protpen_table_config = { .buckets = 1, .ways = 2, .seed = 1 };
 	struct rl_config config = {
 		.interval_ns = RL_NSEC_PER_SEC,
 		.tolerance_ns = 2 * RL_NSEC_PER_SEC,
@@ -123,9 +121,12 @@ int main(int argc, char **argv) {
 		return 1;
 	state_map = bpf_object__find_map_by_name(object, "rl_state");
 	table_map = bpf_object__find_map_by_name(object, "rl_protpen_tbl");
-	if (!state_map || !table_map ||
-	    bpf_map__set_type(state_map, BPF_MAP_TYPE_LRU_HASH) ||
-	    bpf_map__set_max_entries(state_map, cpus * 16) || bpf_object__load(object)) {
+	if (!state_map || !table_map || bpf_map__set_type(state_map, BPF_MAP_TYPE_LRU_HASH) ||
+			bpf_map__set_max_entries(state_map, cpus * 16)) {
+		fprintf(stderr, "could not configure test maps\n");
+		goto out;
+	}
+	if (bpf_object__load(object)) {
 		fprintf(stderr, "could not load test program\n");
 		goto out;
 	}
@@ -138,21 +139,26 @@ int main(int argc, char **argv) {
 	auth_fd = bpf_object__find_map_fd_by_name(object, "rl_auth_cfg");
 	stats_fd = bpf_object__find_map_fd_by_name(object, "rl_protpen_tst");
 	client_fd = bpf_object__find_map_fd_by_name(object, "rl_client_obs");
-	if (program_fd < 0 || state_fd < 0 || table_fd < 0 || config_fd < 0 ||
-	    protpen_table_config_fd < 0 || auth_fd < 0 || stats_fd < 0 || client_fd < 0 ||
-	    bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY) ||
-	    bpf_map_update_elem(protpen_table_config_fd, &zero,
-				&protpen_table_config, BPF_ANY))
+	if (program_fd < 0 || state_fd < 0 || table_fd < 0 || config_fd < 0)
+		goto out;
+	if (protpen_table_config_fd < 0 || auth_fd < 0 || stats_fd < 0 || client_fd < 0)
+		goto out;
+	if (bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY))
+		goto out;
+	if (bpf_map_update_elem(protpen_table_config_fd, &zero, &protpen_table_config, BPF_ANY))
 		goto out;
 	clients.slots[0].source = key.saddr;
 	if (bpf_map_update_elem(client_fd, &zero, &clients, BPF_ANY))
 		goto out;
 
 	// An existing LRU hit does not need the bucket's migration guard.
-	if (expect_packet(program_fd, &packet, XDP_PASS) ||
-	    bpf_map_lookup_elem(table_fd, &zero, &bucket) ||
-	    bpf_map_lookup_elem(client_fd, &zero, &clients) ||
-	    clients.slots[0].passed != 1 || clients.slots[0].dropped)
+	if (expect_packet(program_fd, &packet, XDP_PASS))
+		goto out;
+	if (bpf_map_lookup_elem(table_fd, &zero, &bucket))
+		goto out;
+	if (bpf_map_lookup_elem(client_fd, &zero, &clients))
+		goto out;
+	if (clients.slots[0].passed != 1 || clients.slots[0].dropped)
 		goto out;
 	bucket.migration_guard = 1;
 	if (bpf_map_update_elem(table_fd, &zero, &bucket, BPF_ANY))
@@ -164,19 +170,30 @@ int main(int argc, char **argv) {
 	if (expect_packet(program_fd, &packet, XDP_PASS))
 		goto out;
 	bucket.migration_guard = 0;
-	if (bpf_map_update_elem(table_fd, &zero, &bucket, BPF_ANY) ||
-	    expect_packet(program_fd, &packet, XDP_PASS) ||
-	    bpf_map_lookup_elem(table_fd, &zero, &bucket) ||
-	    bucket.slots[0].occupied || bucket.slots[1].occupied)
+	if (bpf_map_update_elem(table_fd, &zero, &bucket, BPF_ANY))
 		goto out;
+	if (expect_packet(program_fd, &packet, XDP_PASS))
+		goto out;
+	if (bpf_map_lookup_elem(table_fd, &zero, &bucket))
+		goto out;
+	if (bucket.slots[0].occupied || bucket.slots[1].occupied)
+		goto out;
+
 	// The first rate drop, not an earlier allowed packet, starts protection.
-	if (expect_packet(program_fd, &packet, XDP_DROP) ||
-	    !bpf_map_lookup_elem(state_fd, &key, &state) ||
-	    bpf_map_lookup_elem(table_fd, &zero, &bucket) ||
-	    !bucket.slots[0].occupied || bucket.slots[0].saddr != key.saddr ||
-	    expect_packet(program_fd, &packet, XDP_DROP) ||
-	    bpf_map_lookup_elem(client_fd, &zero, &clients) ||
-	    clients.slots[0].dropped != 2)
+	if (expect_packet(program_fd, &packet, XDP_DROP))
+		goto out;
+
+	// Promotion moves the source from the LRU map into the table
+	if (!bpf_map_lookup_elem(state_fd, &key, &state))
+		goto out;
+	if (bpf_map_lookup_elem(table_fd, &zero, &bucket))
+		goto out;
+	if (!bucket.slots[0].occupied || bucket.slots[0].saddr != key.saddr)
+		goto out;
+
+	if (expect_packet(program_fd, &packet, XDP_DROP))
+		goto out;
+	if (bpf_map_lookup_elem(client_fd, &zero, &clients) || clients.slots[0].dropped != 2)
 		goto out;
 
 	// A protected source does not need a new validation permit after promotion.
@@ -185,9 +202,11 @@ int main(int argc, char **argv) {
 	auth.port = packet.udp.dest;
 	auth.interval_ns = RL_NSEC_PER_SEC;
 	bucket.migration_guard = 1;
-	if (bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY) ||
-	    bpf_map_update_elem(table_fd, &zero, &bucket, BPF_ANY) ||
-	    expect_packet(program_fd, &packet, XDP_DROP))
+	if (bpf_map_update_elem(auth_fd, &zero, &auth, BPF_ANY))
+		goto out;
+	if (bpf_map_update_elem(table_fd, &zero, &bucket, BPF_ANY))
+		goto out;
+	if (expect_packet(program_fd, &packet, XDP_DROP))
 		goto out;
 	// An unvalidated cold source is rejected before competing for the guard.
 	set_source(&packet, &key, "192.0.2.7");
@@ -224,8 +243,7 @@ int main(int argc, char **argv) {
 		goto out;
 	set_source(&packet, &key, "192.0.2.4");
 	if (expect_packet(program_fd, &packet, XDP_DROP) ||
-	    bpf_map_lookup_elem(table_fd, &zero, &bucket) ||
-	    bucket.slots[0].saddr != key.saddr)
+			bpf_map_lookup_elem(table_fd, &zero, &bucket) || bucket.slots[0].saddr != key.saddr)
 		goto out;
 
 	// Concurrent protected passes must each advance the same exact timestamp.
@@ -238,12 +256,14 @@ int main(int argc, char **argv) {
 	if (!initial_tat)
 		goto out;
 	initial_tat += 5 * RL_NSEC_PER_SEC;
-	bucket = (struct rl_protpen_table_bucket) {};
-	bucket.slots[0] = (struct rl_protpen_table_slot) {
-		.saddr = key.saddr, .occupied = 1, .tat = initial_tat,
+	bucket = (struct rl_protpen_table_bucket){};
+	bucket.slots[0] = (struct rl_protpen_table_slot){
+		.saddr = key.saddr,
+		.occupied = 1,
+		.tat = initial_tat,
 	};
 	if (bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY) ||
-	    bpf_map_update_elem(table_fd, &zero, &bucket, BPF_ANY))
+			bpf_map_update_elem(table_fd, &zero, &bucket, BPF_ANY))
 		goto out;
 	int started = 0;
 	for (int i = 0; i < 4; i++) {
@@ -258,19 +278,19 @@ join:
 		pthread_join(threads[i], NULL);
 	if (started != 4)
 		goto out;
-	if (bpf_map_lookup_elem(table_fd, &zero, &bucket) ||
-	    bucket.slots[0].tat != initial_tat + 40000)
+	if (bpf_map_lookup_elem(table_fd, &zero, &bucket) || bucket.slots[0].tat != initial_tat + 40000)
 		goto out;
 	for (int i = 0; i < 4; i++)
 		if (workers[i].failed)
 			goto out;
 	// An orphaned migration marker is harmless after its penalty recovered.
 	set_source(&packet, &key, "192.0.2.8");
-	state = (struct rl_entry) {.tat = RL_PROTPEN_TABLE_TAT_MARK | 1, .created_ns = 1};
-	if (bpf_map_update_elem(state_fd, &key, &state, BPF_ANY) ||
-	    expect_packet(program_fd, &packet, XDP_PASS) ||
-	    bpf_map_lookup_elem(state_fd, &key, &state) ||
-	    (state.tat & RL_PROTPEN_TABLE_TAT_MARK))
+	state = (struct rl_entry){ .tat = RL_PROTPEN_TABLE_TAT_MARK | 1, .created_ns = 1 };
+	if (bpf_map_update_elem(state_fd, &key, &state, BPF_ANY))
+		goto out;
+	if (expect_packet(program_fd, &packet, XDP_PASS))
+		goto out;
+	if (bpf_map_lookup_elem(state_fd, &key, &state) || (state.tat & RL_PROTPEN_TABLE_TAT_MARK))
 		goto out;
 
 	stats = calloc(cpus, sizeof(*stats));
@@ -285,7 +305,9 @@ join:
 	}
 	if (promotions != 3 || full != 1 || reused != 1 || guard_busy != 1)
 		goto out;
-	puts("protected penalty table: exact lookup, full bucket, recovery, validation, concurrency passed");
+	fprintf(stdout,
+			"protected penalty table: exact lookup, full bucket, recovery, validation, "
+			"concurrency passed\n");
 	error = 0;
 out:
 	free(stats);

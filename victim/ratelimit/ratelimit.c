@@ -28,11 +28,9 @@ struct map_mode_spec {
 
 static const struct map_mode_spec map_modes[] = {
 	{ RL_MAP_SHARED_GLOBAL, "shared-global", BPF_MAP_TYPE_LRU_HASH, 0 },
-	{ RL_MAP_SHARED_LOCAL, "shared-local", BPF_MAP_TYPE_LRU_HASH,
-	  BPF_F_NO_COMMON_LRU },
+	{ RL_MAP_SHARED_LOCAL, "shared-local", BPF_MAP_TYPE_LRU_HASH, BPF_F_NO_COMMON_LRU },
 	{ RL_MAP_PERCPU_GLOBAL, "percpu-global", BPF_MAP_TYPE_LRU_PERCPU_HASH, 0 },
-	{ RL_MAP_PERCPU_LOCAL, "percpu-local", BPF_MAP_TYPE_LRU_PERCPU_HASH,
-	  BPF_F_NO_COMMON_LRU },
+	{ RL_MAP_PERCPU_LOCAL, "percpu-local", BPF_MAP_TYPE_LRU_PERCPU_HASH, BPF_F_NO_COMMON_LRU },
 	{ RL_MAP_HASH_SHARED, "hash-shared", BPF_MAP_TYPE_HASH, 0 },
 	{ RL_MAP_HASH_PERCPU, "hash-percpu", BPF_MAP_TYPE_PERCPU_HASH, 0 },
 };
@@ -81,37 +79,38 @@ static const struct map_mode_spec *find_map_mode(const char *name) {
 
 static void usage(const char *program) {
 	fprintf(stderr,
-		"Usage: %s --interface IFACE [OPTIONS]\n"
-		"       %s --interface IFACE --detach\n\n"
-		"Options:\n"
-		"  -i, --interface IFACE   XDP interface (required)\n"
-		"  -r, --rate PPS          Sustained packets/s per key (default: 100)\n"
-		"  -b, --burst PACKETS     Immediate packet allowance (default: 10)\n"
-		"  -n, --entries COUNT     Maximum map keys (default: 1024)\n"
-		"  -k, --key source|flow   Source-IP or IPv4 5-tuple key (default: source)\n"
-		"  -m, --map-mode MODE     Map organization (default: percpu-local)\n"
-		"      Modes: shared-global, shared-local, percpu-global, percpu-local,\n"
-		"             hash-shared, hash-percpu\n"
-		"  -o, --object PATH       BPF object (default: ratelimit.bpf.o)\n"
-		"      --target-source IP  Audit this source across rl_state evictions\n"
-		"      --trial-id ID       Positive integer identity (required with target audit)\n"
-		"      --validate-senders  Validate source reachability before new state\n"
-		"      --validation-address IP  Protected IPv4 destination\n"
-		"      --validation-port PORT  UDP challenge port\n"
-		"      --validation-pin PATH  bpffs pin for temporary admission permits\n"
-		"      --validation-pps PPS   Global challenge packet rate (default: 100)\n"
-		"      --validation-burst N   Global challenge burst (default: 20)\n"
-		"      --sketch-rows N      Penalty-sketch rows (1..4; disabled by default)\n"
-		"      --sketch-columns N   Power-of-two cells per row (16..65536)\n"
-		"      --sketch-seed N      Optional reproducible hash seed (random by default)\n"
-		"      --protpen-table-buckets N  Power-of-two protected-table buckets (off by default)\n"
-		"      --protpen-table-ways N     Active slots per bucket (1..8; default: 4)\n"
-		"      --protpen-table-seed N     Optional reproducible bucket hash seed\n"
-		"      --client-source IP          Count XDP decisions for this source (up to 4)\n"
-		"      --replace           Replace an existing native-XDP program\n"
-		"      --detach            Detach the native-XDP program\n"
-		"  -h, --help              Show this help\n",
-		program, program);
+			"Usage: %s --interface IFACE [OPTIONS]\n"
+			"       %s --interface IFACE --detach\n\n"
+			"Options:\n"
+			"  -i, --interface IFACE   XDP interface (required)\n"
+			"  -r, --rate PPS          Sustained packets/s per key (default: 100)\n"
+			"  -b, --burst PACKETS     Immediate packet allowance (default: 10)\n"
+			"  -n, --entries COUNT     Maximum map keys (default: 1024)\n"
+			"  -k, --key source|flow   Source-IP or IPv4 5-tuple key (default: source)\n"
+			"  -m, --map-mode MODE     Map organization (default: percpu-local)\n"
+			"      Modes: shared-global, shared-local, percpu-global, percpu-local,\n"
+			"             hash-shared, hash-percpu\n"
+			"  -o, --object PATH       BPF object (default: ratelimit.bpf.o)\n"
+			"      --target-source IP  Audit this source across rl_state evictions\n"
+			"      --trial-id ID       Positive integer identity (required with target audit)\n"
+			"      --validate-senders  Validate source reachability before new state\n"
+			"      --validation-address IP  Protected IPv4 destination\n"
+			"      --validation-port PORT  UDP challenge port\n"
+			"      --validation-pin PATH  bpffs pin for temporary admission permits\n"
+			"      --validation-pps PPS   Global challenge packet rate (default: 100)\n"
+			"      --validation-burst N   Global challenge burst (default: 20)\n"
+			"      --sketch-rows N      Penalty-sketch rows (1..4; disabled by default)\n"
+			"      --sketch-columns N   Power-of-two cells per row (16..65536)\n"
+			"      --sketch-seed N      Optional reproducible hash seed (random by default)\n"
+			"      --protpen-table-buckets N  Power-of-two protected-table buckets (off by "
+			"default)\n"
+			"      --protpen-table-ways N     Active slots per bucket (1..8; default: 4)\n"
+			"      --protpen-table-seed N     Optional reproducible bucket hash seed\n"
+			"      --client-source IP          Count XDP decisions for this source (up to 4)\n"
+			"      --replace           Replace an existing native-XDP program\n"
+			"      --detach            Detach the native-XDP program\n"
+			"  -h, --help              Show this help\n",
+			program, program);
 }
 
 static int parse_u32(const char *text, __u32 *value) {
@@ -171,154 +170,173 @@ static int parse_options(int argc, char **argv, struct options *options) {
 
 	while ((opt = getopt_long(argc, argv, "i:r:b:n:k:m:o:h", long_options, NULL)) != -1) {
 		switch (opt) {
-			case 'i': 
-				options->ifname = optarg;
-				break;
-			case 'r':
-				if (parse_u32(optarg, &options->rate_pps)) return -1;
-				break;
-			case 'b':
-				if (parse_u32(optarg, &options->burst)) return -1;
-				break;
-			case 'n':
-				if (parse_u32(optarg, &options->entries)) return -1;
-				break;
-			case 'k':
-				if (strcmp(optarg, "source") == 0)
-					options->key_mode = KEY_SADDR;
-				else if (strcmp(optarg, "flow") == 0)
-					options->key_mode = KEY_FLOW;
-				else
-					return -1;
-				break;
-			case 'm':
-				options->map_mode = find_map_mode(optarg);
-				if (!options->map_mode)
-					return -1;
-				break;
-			case 'o': 
-				options->object_path = optarg;
-				break;
-			case 1000:
-				options->replace = 1; 
-				break;
-			case 1001:
-				options->detach = 1; 
-				break;
-			case 1002: {
-				struct in_addr address;
-
-				if (inet_pton(AF_INET, optarg, &address) != 1)
-					return -1;
-				options->target_saddr = address.s_addr;
-				options->target_enabled = 1;
-				break;
-			}
-			case 'h': 
-				usage(argv[0]); 
-				exit(EXIT_SUCCESS);
-			case 1003: {
-				char *end;
-				errno = 0;
-				options->trial_id = strtoull(optarg, &end, 10);
-				if (errno || !*optarg || *end || *optarg == '-' ||
-				    !options->trial_id)
-					return -1;
-				break;
-			}
-			case 1004:
-				options->validate_senders = 1;
-				break;
-			case 1005: {
-				struct in_addr address;
-				if (inet_pton(AF_INET, optarg, &address) != 1)
-					return -1;
-				options->validation_daddr = address.s_addr;
-				break;
-			}
-			case 1006: {
-				__u32 port;
-				if (parse_u32(optarg, &port) || port > UINT16_MAX)
-					return -1;
-				options->validation_port = htons((__u16)port);
-				break;
-			}
-			case 1007:
-				options->validation_pin = optarg;
-				break;
-			case 1008:
-				if (parse_u32(optarg, &options->validation_pps)) return -1;
-				options->validation_tuning_set = 1;
-				break;
-			case 1009:
-				if (parse_u32(optarg, &options->validation_burst)) return -1;
-				options->validation_tuning_set = 1;
-				break;
-			case 1010:
-				if (parse_u32(optarg, &options->sketch_rows)) return -1;
-				break;
-			case 1011:
-				if (parse_u32(optarg, &options->sketch_columns)) return -1;
-				break;
-			case 1012:
-				if (parse_u64(optarg, &options->sketch_seed)) return -1;
-				options->sketch_seed_set = 1;
-				break;
-			case 1020:
-				if (parse_u32(optarg, &options->protpen_table_buckets)) return -1;
-				break;
-			case 1021:
-				if (parse_u32(optarg, &options->protpen_table_ways)) return -1;
-				options->protpen_table_ways_set = 1;
-				break;
-			case 1022:
-				if (parse_u64(optarg, &options->protpen_table_seed)) return -1;
-				options->protpen_table_seed_set = 1;
-				break;
-			case 1023: {
-				struct in_addr address;
-				if (options->client_count == RL_CLIENT_SLOTS ||
-				    inet_pton(AF_INET, optarg, &address) != 1 || !address.s_addr)
-					return -1;
-				for (__u32 i = 0; i < options->client_count; i++)
-					if (options->client_sources[i] == address.s_addr)
-						return -1;
-				options->client_sources[options->client_count++] = address.s_addr;
-				break;
-			}
-			default: 
+		case 'i':
+			options->ifname = optarg;
+			break;
+		case 'r':
+			if (parse_u32(optarg, &options->rate_pps))
 				return -1;
+			break;
+		case 'b':
+			if (parse_u32(optarg, &options->burst))
+				return -1;
+			break;
+		case 'n':
+			if (parse_u32(optarg, &options->entries))
+				return -1;
+			break;
+		case 'k':
+			if (strcmp(optarg, "source") == 0)
+				options->key_mode = KEY_SADDR;
+			else if (strcmp(optarg, "flow") == 0)
+				options->key_mode = KEY_FLOW;
+			else
+				return -1;
+			break;
+		case 'm':
+			options->map_mode = find_map_mode(optarg);
+			if (!options->map_mode)
+				return -1;
+			break;
+		case 'o':
+			options->object_path = optarg;
+			break;
+		case 1000:
+			options->replace = 1;
+			break;
+		case 1001:
+			options->detach = 1;
+			break;
+		case 1002: {
+			struct in_addr address;
+
+			if (inet_pton(AF_INET, optarg, &address) != 1)
+				return -1;
+			options->target_saddr = address.s_addr;
+			options->target_enabled = 1;
+			break;
+		}
+		case 'h':
+			usage(argv[0]);
+			exit(EXIT_SUCCESS);
+		case 1003: {
+			char *end;
+			errno = 0;
+			options->trial_id = strtoull(optarg, &end, 10);
+			if (errno || !*optarg || *end || *optarg == '-' || !options->trial_id)
+				return -1;
+			break;
+		}
+		case 1004:
+			options->validate_senders = 1;
+			break;
+		case 1005: {
+			struct in_addr address;
+			if (inet_pton(AF_INET, optarg, &address) != 1)
+				return -1;
+			options->validation_daddr = address.s_addr;
+			break;
+		}
+		case 1006: {
+			__u32 port;
+			if (parse_u32(optarg, &port) || port > UINT16_MAX)
+				return -1;
+			options->validation_port = htons((__u16)port);
+			break;
+		}
+		case 1007:
+			options->validation_pin = optarg;
+			break;
+		case 1008:
+			if (parse_u32(optarg, &options->validation_pps))
+				return -1;
+			options->validation_tuning_set = 1;
+			break;
+		case 1009:
+			if (parse_u32(optarg, &options->validation_burst))
+				return -1;
+			options->validation_tuning_set = 1;
+			break;
+		case 1010:
+			if (parse_u32(optarg, &options->sketch_rows))
+				return -1;
+			break;
+		case 1011:
+			if (parse_u32(optarg, &options->sketch_columns))
+				return -1;
+			break;
+		case 1012:
+			if (parse_u64(optarg, &options->sketch_seed))
+				return -1;
+			options->sketch_seed_set = 1;
+			break;
+		case 1020:
+			if (parse_u32(optarg, &options->protpen_table_buckets))
+				return -1;
+			break;
+		case 1021:
+			if (parse_u32(optarg, &options->protpen_table_ways))
+				return -1;
+			options->protpen_table_ways_set = 1;
+			break;
+		case 1022:
+			if (parse_u64(optarg, &options->protpen_table_seed))
+				return -1;
+			options->protpen_table_seed_set = 1;
+			break;
+		case 1023: {
+			struct in_addr address;
+			if (options->client_count == RL_CLIENT_SLOTS ||
+					inet_pton(AF_INET, optarg, &address) != 1 || !address.s_addr)
+				return -1;
+			for (__u32 i = 0; i < options->client_count; i++)
+				if (options->client_sources[i] == address.s_addr)
+					return -1;
+			options->client_sources[options->client_count++] = address.s_addr;
+			break;
+		}
+		default:
+			return -1;
 		}
 	}
 
-	if (!options->ifname || optind != argc ||
-	    (options->target_enabled && !options->trial_id))
+	if (!options->ifname || optind != argc || (options->target_enabled && !options->trial_id))
 		return -1;
-	if (options->validate_senders &&
-	    (options->key_mode != KEY_SADDR || !options->validation_daddr ||
-	     !options->validation_port || !options->validation_pin ||
-	     options->validation_pin[0] != '/'))
-		return -1;
-	if (!options->validate_senders &&
-	    (options->validation_daddr || options->validation_port ||
-	     options->validation_pin || options->validation_tuning_set))
-		return -1;
-	if (options->sketch_rows || options->sketch_columns || options->sketch_seed_set) {
-		if (options->key_mode != KEY_SADDR ||
-		    options->map_mode->id != RL_MAP_SHARED_LOCAL ||
-		    options->sketch_rows < 1 || options->sketch_rows > RL_SKETCH_MAX_ROWS ||
-		    options->sketch_columns < 16 ||
-		    options->sketch_columns > RL_SKETCH_MAX_COLUMNS ||
-		    (options->sketch_columns & (options->sketch_columns - 1)))
+
+	if (options->validate_senders) {
+		if (options->key_mode != KEY_SADDR)
+			return -1;
+		if (!options->validation_daddr || !options->validation_port)
+			return -1;
+		if (!options->validation_pin || options->validation_pin[0] != '/')
+			return -1;
+	} else {
+		if (options->validation_daddr || options->validation_port)
+			return -1;
+		if (options->validation_pin || options->validation_tuning_set)
 			return -1;
 	}
+
+	if (options->sketch_rows || options->sketch_columns || options->sketch_seed_set) {
+		__u32 columns = options->sketch_columns;
+
+		if (options->key_mode != KEY_SADDR || options->map_mode->id != RL_MAP_SHARED_LOCAL)
+			return -1;
+		if (options->sketch_rows < 1 || options->sketch_rows > RL_SKETCH_MAX_ROWS)
+			return -1;
+		if (columns < 16 || columns > RL_SKETCH_MAX_COLUMNS || (columns & (columns - 1)))
+			return -1;
+	}
+
 	if (options->protpen_table_buckets) {
-		if (options->protpen_table_buckets > RL_PROTPEN_TABLE_MAX_BUCKETS ||
-		    (options->protpen_table_buckets & (options->protpen_table_buckets - 1)) ||
-		    options->protpen_table_ways < 1 ||
-		    options->protpen_table_ways > RL_PROTPEN_TABLE_MAX_WAYS ||
-		    options->key_mode != KEY_SADDR ||
-		    options->map_mode->id != RL_MAP_SHARED_LOCAL)
+		__u32 buckets = options->protpen_table_buckets;
+		__u32 ways = options->protpen_table_ways;
+
+		if (options->key_mode != KEY_SADDR || options->map_mode->id != RL_MAP_SHARED_LOCAL)
+			return -1;
+		if (buckets > RL_PROTPEN_TABLE_MAX_BUCKETS || (buckets & (buckets - 1)))
+			return -1;
+		if (ways < 1 || ways > RL_PROTPEN_TABLE_MAX_WAYS)
 			return -1;
 	} else if (options->protpen_table_ways_set || options->protpen_table_seed_set) {
 		return -1;
@@ -370,7 +388,7 @@ int main(int argc, char **argv) {
 		return EXIT_FAILURE;
 	}
 	if ((options.sketch_rows || options.protpen_table_buckets) &&
-	    strcmp(options.object_path, "ratelimit.bpf.o") != 0) {
+			strcmp(options.object_path, "ratelimit.bpf.o") != 0) {
 		fprintf(stderr, "Protected modes select their own BPF object\n");
 		return EXIT_FAILURE;
 	}
@@ -387,8 +405,7 @@ int main(int argc, char **argv) {
 	if (options.detach) {
 		err = bpf_xdp_detach(ifindex, attach_flags, NULL);
 		if (err) {
-			fprintf(stderr, "Could not detach XDP from %s: %s\n",
-				    options.ifname, strerror(-err));
+			fprintf(stderr, "Could not detach XDP from %s: %s\n", options.ifname, strerror(-err));
 			return EXIT_FAILURE;
 		}
 		printf("Detached native XDP from %s\n", options.ifname);
@@ -401,11 +418,10 @@ int main(int argc, char **argv) {
 		return EXIT_FAILURE;
 	}
 	if (options.sketch_rows && !options.sketch_seed_set) {
-		ssize_t received = getrandom(&options.sketch_seed,
-					     sizeof(options.sketch_seed), 0);
+		ssize_t received = getrandom(&options.sketch_seed, sizeof(options.sketch_seed), 0);
 		if (received != (ssize_t)sizeof(options.sketch_seed)) {
 			fprintf(stderr, "Could not generate sketch hash seed: %s\n",
-				received < 0 ? strerror(errno) : "short read");
+					received < 0 ? strerror(errno) : "short read");
 			return EXIT_FAILURE;
 		}
 	}
@@ -416,11 +432,11 @@ int main(int argc, char **argv) {
 		}
 		__u64 auth_interval = RL_NSEC_PER_SEC / options.validation_pps;
 		if (auth_interval == 0 ||
-		    (__u64)(options.validation_burst - 1) > UINT64_MAX / auth_interval) {
+				(__u64)(options.validation_burst - 1) > UINT64_MAX / auth_interval) {
 			fprintf(stderr, "Validation rate/burst combination is out of range\n");
 			return EXIT_FAILURE;
 		}
-		auth_config = (struct rl_auth_config) {
+		auth_config = (struct rl_auth_config){
 			.interval_ns = auth_interval,
 			.tolerance_ns = (__u64)(options.validation_burst - 1) * auth_interval,
 			.daddr = options.validation_daddr,
@@ -434,7 +450,7 @@ int main(int argc, char **argv) {
 			ssize_t received = getrandom(key, sizeof(key), 0);
 			if (received != (ssize_t)sizeof(key)) {
 				fprintf(stderr, "Could not generate penalty-table seed: %s\n",
-					received < 0 ? strerror(errno) : "short read");
+						received < 0 ? strerror(errno) : "short read");
 				return EXIT_FAILURE;
 			}
 			options.protpen_table_seed = key[0];
@@ -445,14 +461,14 @@ int main(int argc, char **argv) {
 			value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
 			options.protpen_table_seed_high = value ^ (value >> 31);
 		}
-		protpen_table_config = (struct rl_protpen_table_config) {
+		protpen_table_config = (struct rl_protpen_table_config){
 			.buckets = options.protpen_table_buckets,
 			.ways = options.protpen_table_ways,
 			.seed = options.protpen_table_seed,
 			.seed_high = options.protpen_table_seed_high,
 		};
 	}
-	config = (struct rl_config) {
+	config = (struct rl_config){
 		.interval_ns = interval_ns,
 		.tolerance_ns = (__u64)(options.burst - 1) * interval_ns,
 		.rate_pps = options.rate_pps,
@@ -517,11 +533,9 @@ int main(int argc, char **argv) {
 		goto out;
 	}
 	if (options.sketch_rows) {
-		err = bpf_map__set_max_entries(sketch_map,
-			options.sketch_rows * options.sketch_columns);
+		err = bpf_map__set_max_entries(sketch_map, options.sketch_rows * options.sketch_columns);
 		if (!err)
-			err = bpf_map__set_max_entries(sketch_guard_map,
-				options.sketch_columns);
+			err = bpf_map__set_max_entries(sketch_guard_map, options.sketch_columns);
 		if (err) {
 			fprintf(stderr, "Could not size sketch maps: %s\n", strerror(-err));
 			goto out;
@@ -569,14 +583,14 @@ int main(int argc, char **argv) {
 		client_observations.slots[i].source = options.client_sources[i];
 	client_observations_fd = bpf_object__find_map_fd_by_name(object, "rl_client_obs");
 	if (client_observations_fd < 0 ||
-	    bpf_map_update_elem(client_observations_fd, &zero, &client_observations, BPF_ANY)) {
+			bpf_map_update_elem(client_observations_fd, &zero, &client_observations, BPF_ANY)) {
 		err = client_observations_fd < 0 ? client_observations_fd : -errno;
 		fprintf(stderr, "Could not configure client observations: %s\n", strerror(-err));
 		goto out;
 	}
 	protpen_table_config_fd = bpf_object__find_map_fd_by_name(object, "rl_protpen_tcfg");
 	if (protpen_table_config_fd < 0 ||
-	    bpf_map_update_elem(protpen_table_config_fd, &zero, &protpen_table_config, BPF_ANY)) {
+			bpf_map_update_elem(protpen_table_config_fd, &zero, &protpen_table_config, BPF_ANY)) {
 		err = protpen_table_config_fd < 0 ? protpen_table_config_fd : -errno;
 		fprintf(stderr, "Could not configure penalty table: %s\n", strerror(-err));
 		goto out;
@@ -613,50 +627,47 @@ int main(int argc, char **argv) {
 		attach_flags |= XDP_FLAGS_UPDATE_IF_NOEXIST;
 	err = bpf_xdp_attach(ifindex, program_fd, attach_flags, NULL);
 	if (err) {
-		fprintf(stderr, "Could not attach native XDP to %s: %s%s\n",
-			    options.ifname, strerror(-err),
-			    options.replace ? "" : " (use --replace only if intentional)");
+		fprintf(stderr, "Could not attach native XDP to %s: %s%s\n", options.ifname, strerror(-err),
+				options.replace ? "" : " (use --replace only if intentional)");
 		goto out;
 	}
 
-	printf("Attached limiter to %s: rate=%u pps, burst=%u, entries=%u, "
-	       "key=%s\n", options.ifname, options.rate_pps, options.burst,
-	       options.entries,
-	       options.key_mode == KEY_SADDR ? "source" : "flow");
+	printf("Attached limiter to %s: rate=%u pps, burst=%u, entries=%u, key=%s\n", options.ifname,
+			options.rate_pps, options.burst, options.entries,
+			options.key_mode == KEY_SADDR ? "source" : "flow");
 	printf("Map mode: %s\n", options.map_mode->name);
 	if (options.sketch_rows)
-		printf("Penalty sketch: rows=%u columns=%u slots=%u seed=%llu; "
-		       "drop overlapping packets\n", options.sketch_rows,
-		       options.sketch_columns, options.sketch_rows * options.sketch_columns,
-		       (unsigned long long)options.sketch_seed);
+		printf("Penalty sketch: rows=%u columns=%u slots=%u seed=%llu; drop overlapping packets\n",
+				options.sketch_rows, options.sketch_columns,
+				options.sketch_rows * options.sketch_columns,
+				(unsigned long long)options.sketch_seed);
 	if (options.protpen_table_buckets)
 		printf("Penalty table: buckets=%u ways=%u seed=%llu seed_high=%llu raw_bytes=%zu\n",
-		       options.protpen_table_buckets, options.protpen_table_ways,
-		       (unsigned long long)options.protpen_table_seed,
-		       (unsigned long long)options.protpen_table_seed_high,
-		       (size_t)options.protpen_table_buckets * sizeof(struct rl_protpen_table_bucket));
+				options.protpen_table_buckets, options.protpen_table_ways,
+				(unsigned long long)options.protpen_table_seed,
+				(unsigned long long)options.protpen_table_seed_high,
+				(size_t)options.protpen_table_buckets * sizeof(struct rl_protpen_table_bucket));
 	if (options.validate_senders)
 		printf("Sender validation: %u control packets/s, burst %u; pin=%s\n",
-		       options.validation_pps, options.validation_burst, options.validation_pin);
+				options.validation_pps, options.validation_burst, options.validation_pin);
 	int possible_cpus = libbpf_num_possible_cpus();
-	printf("State capacity: requested=%u actual=%u keys; possible_cpus=%d\n",
-	       options.entries, state_info.max_entries, possible_cpus);
+	printf("State capacity: requested=%u actual=%u keys; possible_cpus=%d\n", options.entries,
+			state_info.max_entries, possible_cpus);
 	if ((options.map_mode->flags & BPF_F_NO_COMMON_LRU) && possible_cpus > 0)
-		printf("Per-CPU LRU partition: %u keys\n",
-		       state_info.max_entries / (__u32)possible_cpus);
+		printf("Per-CPU LRU partition: %u keys\n", state_info.max_entries / (__u32)possible_cpus);
 	if (options.target_enabled) {
 		char target[INET_ADDRSTRLEN];
 
 		inet_ntop(AF_INET, &options.target_saddr, target, sizeof(target));
 		printf("Target audit source: %s; trial_id=%llu\n", target,
-		       (unsigned long long)options.trial_id);
+				(unsigned long long)options.trial_id);
 	}
 	err = 0;
 
 out:
 	if (err && auth_pinned && unlink(options.validation_pin))
-		fprintf(stderr, "Could not remove admission pin %s: %s\n",
-			options.validation_pin, strerror(errno));
+		fprintf(stderr, "Could not remove admission pin %s: %s\n", options.validation_pin,
+				strerror(errno));
 	bpf_object__close(object);
 	return err ? EXIT_FAILURE : EXIT_SUCCESS;
 }

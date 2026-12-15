@@ -39,9 +39,8 @@ static int parse_rss_key(const char *text, uint8_t *key) {
 	return i >= 16 ? 0 : -1;
 }
 
-uint32_t rss_toeplitz_hash(uint32_t saddr_be, uint32_t daddr_be,
-			   uint16_t sport_be, uint16_t dport_be,
-			   const uint8_t *key) {
+uint32_t rss_toeplitz_hash(uint32_t saddr_be, uint32_t daddr_be, uint16_t sport_be,
+		uint16_t dport_be, const uint8_t *key) {
 	uint8_t input[12];
 	memcpy(input + 0, &saddr_be, 4);
 	memcpy(input + 4, &daddr_be, 4);
@@ -49,10 +48,8 @@ uint32_t rss_toeplitz_hash(uint32_t saddr_be, uint32_t daddr_be,
 	memcpy(input + 10, &dport_be, 2);
 
 	uint32_t hash = 0;
-	uint32_t v = ((uint32_t)key[0] << 24) |
-		     ((uint32_t)key[1] << 16) |
-		     ((uint32_t)key[2] << 8)  |
-		     ((uint32_t)key[3]);
+	uint32_t v = ((uint32_t)key[0] << 24) | ((uint32_t)key[1] << 16) | ((uint32_t)key[2] << 8) |
+			((uint32_t)key[3]);
 
 	for (int i = 0; i < 12; i++) {
 		for (int b = 7; b >= 0; b--) {
@@ -69,9 +66,8 @@ uint32_t rss_toeplitz_hash(uint32_t saddr_be, uint32_t daddr_be,
 	return hash;
 }
 
-uint32_t rss_predict_queue(const struct rss_config *rss,
-			   uint32_t saddr_be, uint32_t daddr_be,
-			   uint16_t sport_be, uint16_t dport_be) {
+uint32_t rss_predict_queue(const struct rss_config *rss, uint32_t saddr_be, uint32_t daddr_be,
+		uint16_t sport_be, uint16_t dport_be) {
 	if (!rss->loaded || rss->indir_len == 0)
 		return TG_QUEUE_UNKNOWN;
 	if (rss->input_transform == RSS_XFRM_SYMMETRIC_OR_XOR) {
@@ -139,8 +135,7 @@ int rss_load_file(const char *path, struct rss_config *rss) {
 				unsigned long queue;
 
 				if (rss->indir_len == RSS_INDIR_MAX) {
-					fprintf(stderr, "RSS indirection table exceeds %u entries\n",
-						RSS_INDIR_MAX);
+					fprintf(stderr, "RSS indirection table exceeds %u entries\n", RSS_INDIR_MAX);
 					free(line);
 					fclose(f);
 					return -1;

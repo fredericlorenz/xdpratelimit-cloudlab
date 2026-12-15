@@ -13,13 +13,12 @@ void print_tuple(uint32_t index, const struct flow_tuple *tuple) {
 	inet_ntop(AF_INET, &tuple->saddr_be, source, sizeof(source));
 	inet_ntop(AF_INET, &tuple->daddr_be, destination, sizeof(destination));
 	if (tuple->predicted_queue == TG_QUEUE_UNKNOWN) {
-		printf("[%u] %s:%u -> %s:%u proto=%u predicted_queue=unknown\n",
-		       index, source, ntohs(tuple->sport_be), destination,
-		       ntohs(tuple->dport_be), tuple->proto);
+		printf("[%u] %s:%u -> %s:%u proto=%u predicted_queue=unknown\n", index, source,
+				ntohs(tuple->sport_be), destination, ntohs(tuple->dport_be), tuple->proto);
 	} else {
-		printf("[%u] %s:%u -> %s:%u proto=%u predicted_queue=%u\n",
-		       index, source, ntohs(tuple->sport_be), destination,
-		       ntohs(tuple->dport_be), tuple->proto, tuple->predicted_queue);
+		printf("[%u] %s:%u -> %s:%u proto=%u predicted_queue=%u\n", index, source,
+				ntohs(tuple->sport_be), destination, ntohs(tuple->dport_be), tuple->proto,
+				tuple->predicted_queue);
 	}
 }
 
@@ -35,7 +34,7 @@ struct flow_tuple target_tuple(const struct tg_options *opts, const struct rss_c
 
 	if (rss->loaded) {
 		target.predicted_queue = rss_predict_queue(rss, target.saddr_be, target.daddr_be,
-							  target.sport_be, target.dport_be);
+				target.sport_be, target.dport_be);
 	}
 	return target;
 }
@@ -127,19 +126,16 @@ int main(int argc, char **argv) {
 			return EXIT_FAILURE;
 		}
 		if (opts.key_mode != TG_KEY_SOURCE) {
-			fprintf(stderr,
-				"Attack profile currently requires --key source for target auditing\n");
+			fprintf(stderr, "Attack profile currently requires --key source for target auditing\n");
 			return EXIT_FAILURE;
 		}
 		if (!rss.loaded || target.predicted_queue == TG_QUEUE_UNKNOWN) {
 			fprintf(stderr, "Attack profile requires a valid --rss-file\n");
 			return EXIT_FAILURE;
 		}
-		if (opts.target_queue >= 0 &&
-		    (uint32_t)opts.target_queue != target.predicted_queue) {
-			fprintf(stderr,
-				"Target tuple maps to queue %u, not requested queue %d\n",
-				target.predicted_queue, opts.target_queue);
+		if (opts.target_queue >= 0 && (uint32_t)opts.target_queue != target.predicted_queue) {
+			fprintf(stderr, "Target tuple maps to queue %u, not requested queue %d\n",
+					target.predicted_queue, opts.target_queue);
 			return EXIT_FAILURE;
 		}
 		opts.target_queue = (int)target.predicted_queue;
@@ -170,16 +166,14 @@ int main(int argc, char **argv) {
 	if (is_attack) {
 		struct attack_result attack_result;
 
-		result = net_transmit_attack(&opts, &target, tuples, opts.num_keys,
-					     &attack_result);
+		result = net_transmit_attack(&opts, &target, tuples, opts.num_keys, &attack_result);
 		if (write_attack_summary(&opts, &attack_result) != 0)
 			result = -1;
 	} else {
 		struct workload_result workload_result;
 
 		result = net_transmit_workload(&opts, tuples, opts.num_keys, &workload_result);
-		if (result == 0 && write_workload_summary(
-				&opts, &workload_result, tuples, opts.num_keys) != 0)
+		if (result == 0 && write_workload_summary(&opts, &workload_result, tuples, opts.num_keys))
 			result = -1;
 	}
 	free(tuples);

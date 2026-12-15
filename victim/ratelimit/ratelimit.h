@@ -19,7 +19,7 @@
 
 enum key_mode {
 	KEY_SADDR = 0, // One bucket per IPv4 source address
-	KEY_FLOW  = 1, // One bucket per (saddr, daddr, proto, sport, dport)
+	KEY_FLOW = 1, // One bucket per (saddr, daddr, proto, sport, dport)
 };
 
 enum rl_map_mode {
@@ -37,8 +37,8 @@ struct rl_key {
 	__be32 daddr;
 	__be16 sport;
 	__be16 dport;
-	__u8   proto;
-	__u8   pad[3];
+	__u8 proto;
+	__u8 pad[3];
 };
 
 // Per-key state stored in the configured state map
@@ -56,17 +56,26 @@ struct rl_protpen_table_config {
 	__u64 seed_high; // Together, the two halves key the bucket hash
 };
 
-#define PROTPEN_TABLE_ROTL(value, shift) \
-	(((value) << (shift)) | ((value) >> (64 - (shift))))
-#define PROTPEN_TABLE_SIPROUND() do { \
-	v0 += v1; v1 = PROTPEN_TABLE_ROTL(v1, 13); v1 ^= v0; v0 = PROTPEN_TABLE_ROTL(v0, 32); \
-	v2 += v3; v3 = PROTPEN_TABLE_ROTL(v3, 16); v3 ^= v2; \
-	v0 += v3; v3 = PROTPEN_TABLE_ROTL(v3, 21); v3 ^= v0; \
-	v2 += v1; v1 = PROTPEN_TABLE_ROTL(v1, 17); v1 ^= v2; v2 = PROTPEN_TABLE_ROTL(v2, 32); \
-} while (0)
+#define PROTPEN_TABLE_ROTL(value, shift) (((value) << (shift)) | ((value) >> (64 - (shift))))
+#define PROTPEN_TABLE_SIPROUND()         \
+	do {                                 \
+		v0 += v1;                        \
+		v1 = PROTPEN_TABLE_ROTL(v1, 13); \
+		v1 ^= v0;                        \
+		v0 = PROTPEN_TABLE_ROTL(v0, 32); \
+		v2 += v3;                        \
+		v3 = PROTPEN_TABLE_ROTL(v3, 16); \
+		v3 ^= v2;                        \
+		v0 += v3;                        \
+		v3 = PROTPEN_TABLE_ROTL(v3, 21); \
+		v3 ^= v0;                        \
+		v2 += v1;                        \
+		v1 = PROTPEN_TABLE_ROTL(v1, 17); \
+		v1 ^= v2;                        \
+		v2 = PROTPEN_TABLE_ROTL(v2, 32); \
+	} while (0)
 
-static inline __u64 protpen_table_hash(const struct rl_protpen_table_config *config,
-					      __be32 saddr) {
+static inline __u64 protpen_table_hash(const struct rl_protpen_table_config *config, __be32 saddr) {
 	__u64 v0 = config->seed ^ 0x736f6d6570736575ULL;
 	__u64 v1 = config->seed_high ^ 0x646f72616e646f6dULL;
 	__u64 v2 = config->seed ^ 0x6c7967656e657261ULL;
@@ -86,7 +95,7 @@ static inline __u64 protpen_table_hash(const struct rl_protpen_table_config *con
 }
 
 static inline __u32 protpen_table_bucket_index(const struct rl_protpen_table_config *config,
-						      __be32 saddr) {
+		__be32 saddr) {
 	return protpen_table_hash(config, saddr) & (config->buckets - 1);
 }
 

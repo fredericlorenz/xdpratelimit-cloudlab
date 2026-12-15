@@ -17,12 +17,17 @@ struct tx_context {
 };
 
 uint64_t monotonic_ns(void);
+
 int checked_packet_count(size_t tuples, uint32_t packets_per_tuple, size_t *total);
-size_t scheduled_tuple_index(size_t logical_index, size_t num_tuples,
-			     uint32_t packets_per_tuple, int interleave);
+
+size_t scheduled_tuple_index(size_t logical_index, size_t num_tuples, uint32_t packets_per_tuple,
+		int interleave);
+
 int open_tx_context(const struct tg_options *opts, struct tx_context *tx);
+
 void close_tx_context(struct tx_context *tx);
-ssize_t send_sequence(struct tx_context *tx, const struct flow_tuple *tuples,
-		      size_t num_tuples, uint32_t packets_per_tuple, int interleave);
+
+ssize_t send_sequence(struct tx_context *tx, const struct flow_tuple *tuples, size_t num_tuples,
+		uint32_t packets_per_tuple, int interleave);
 
 #endif
