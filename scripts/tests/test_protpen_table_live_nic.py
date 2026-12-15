@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -70,10 +71,14 @@ class LiveNicTests(unittest.TestCase):
                     "minimum_rx_packets": 100}
         shared = {"program_id": 7, "interface": "eth1", "maps": {},
                   "settings": {}, "memory": {}}
-        with patch.object(live, "capture_once", side_effect=[
-                    {**shared, "counters": before}, {**shared, "counters": after}]), \
-                patch.object(live.time, "sleep"), \
-                patch.object(live.time, "monotonic_ns", side_effect=[0, 1000000000]):
-            result = live.run(document)
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "ready"
+            with patch.object(live, "capture_once", side_effect=[
+                        {**shared, "counters": before}, {**shared, "counters": after}]), \
+                    patch.object(live.time, "sleep", side_effect=lambda _: self.assertTrue(
+                        marker.exists())), \
+                    patch.object(live.time, "monotonic_ns", side_effect=[0, 1000000000]):
+                result = live.run(document, ready_file=marker)
+            self.assertFalse(marker.exists())
         self.assertEqual(result["sample_window_rx_packets_per_second"], 100)
         self.assertEqual(result["totals"]["passed"], 100)

@@ -4,10 +4,57 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from protpen_table_clients import compare, load_config
+from protpen_table_clients import PACKET, MAGIC, compare, load_config
 
 
 class ClientWorkloadTests(unittest.TestCase):
+    def test_packet_carries_sender_second(self):
+        self.assertEqual(PACKET.unpack(PACKET.pack(MAGIC, 7, 42, 11)),
+                         (MAGIC, 7, 42, 11))
+
+    def test_pressure_window_and_per_second_service(self):
+        root = Path(__file__).resolve().parents[2]
+        config, digest = load_config(root / "configs/cloudlab/mlx5/mitigations/"
+                                     "protpen-table-clients.yaml")
+        sources = [item["source"] for item in config["clients"]]
+        sent_bins = {source: [1] * 30 for source in sources}
+        received_bins = {source: [1] * 30 for source in sources}
+        for second in (10, 11, 12):
+            received_bins[sources[0]][second] = 0
+        sent = {"version": 2, "kind": "protpen-table-client-sent", "trial_id": 7,
+                "config_sha256": digest, "start_monotonic_ns": 100_000_000_000,
+                "elapsed_ns": 30_000_000_000,
+                "counts": dict.fromkeys(sources, 30), "by_second": sent_bins}
+        received = {"version": 2, "kind": "protpen-table-client-received",
+                    "trial_id": 7, "config_sha256": digest, "unexpected": 0,
+                    "counts": {source: sum(received_bins[source]) for source in sources},
+                    "by_second": received_bins}
+        xdp = {"kind": "protpen-table-live-nic",
+               "totals": {"rx": 20120, "bypassed": 0, "passed": 117,
+                          "dropped": 20003},
+               "clients": {source: {"passed": received["counts"][source],
+                                    "dropped": 30 - received["counts"][source]}
+                           for source in sources}}
+        pressure = {"kind": "protpen-table-paced-pressure", "trial_id": 7,
+                    "configuration": {"profile": "random", "victim_ip": "10.77.0.1",
+                                      "sender_ip": "10.77.0.2", "keys": 20000,
+                                      "packets_per_key": 1, "rate_pps": 10000,
+                                      "destination_port": 12346, "workers": 1},
+                    "sent": 20000, "start_monotonic_ns": 110_200_000_000,
+                    "end_monotonic_ns": 112_300_000_000}
+        report = compare(config, digest, sent, received, xdp, pressure=pressure)
+        self.assertEqual(report["pressure"]["overlapping_seconds"], [10, 11, 12])
+        self.assertEqual(report["clients"][0]["received_by_second"][11], 0)
+        self.assertEqual(report["clients"][0]["windows"]["overlap"]["service_fraction"], 0)
+        self.assertEqual(report["pressure"]["xdp_dropped"], 20000)
+        self.assertEqual(report["xdp_packet_accounting"], "matched")
+        bad = {**pressure, "start_monotonic_ns": 101_000_000_000}
+        with self.assertRaisesRegex(ValueError, "outside client window"):
+            compare(config, digest, sent, received, xdp, pressure=bad)
+        received["by_second"][sources[0]][11] = 1
+        with self.assertRaisesRegex(ValueError, "time bins disagree"):
+            compare(config, digest, sent, received, xdp, pressure=pressure)
+
     def test_checked_in_mix_and_per_client_service(self):
         root = Path(__file__).resolve().parents[2]
         path = root / "configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml"
