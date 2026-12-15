@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import run_trial
+from trial_remote import text_sha256
 
 
 def defaults():
@@ -220,7 +221,7 @@ class HashTests(unittest.TestCase):
             crlf = root / "crlf.txt"
             lf.write_bytes(b"first\nsecond\n")
             crlf.write_bytes(b"first\r\nsecond\r\n")
-            self.assertEqual(run_trial.text_sha256(lf), run_trial.text_sha256(crlf))
+            self.assertEqual(text_sha256(lf), text_sha256(crlf))
 
     def test_prediction_rss_config_changes_only_sender_transform(self):
         with tempfile.TemporaryDirectory() as directory:

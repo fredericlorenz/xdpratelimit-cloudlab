@@ -333,14 +333,17 @@ def main(argv=None):
             result["total_packets_sent"] = oracle.sent_packets
             oracle.close()
 
+        saved = False
         try:
             with args.output.open("x", encoding="utf-8") as target:
                 json.dump(result, target, indent=2)
                 target.write("\n")
+            saved = True
         except OSError as error:
             print(f"could not save {args.output}: {error}", file=sys.stderr)
-            return 1
 
+    if not saved:
+        return 1
     if result["status"] != "complete":
         print(f"calibration inconclusive: {result['error']}", file=sys.stderr)
         return 1

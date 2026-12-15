@@ -9,7 +9,12 @@ import random
 import sys
 from pathlib import Path
 
-from no_key_attack.network_oracle import NetworkOracle, addresses, candidates
+from no_key_attack.network_oracle import (
+    NetworkOracle,
+    addresses,
+    candidates,
+    failure_message,
+)
 from no_key_attack.oracle_profile import (
     add_profile_options,
     resolve_oracle_settings,
@@ -133,7 +138,7 @@ def main(argv=None):
         run_sweep(args, settings, oracle, result)
     except Exception as error:
         result["status"] = "failed"
-        result["error"] = str(error)
+        result["error"] = failure_message(error)
     finally:
         if oracle is not None:
             result["packets_sent"] = oracle.sent_packets

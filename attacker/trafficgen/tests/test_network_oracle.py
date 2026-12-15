@@ -11,6 +11,7 @@ from no_key_attack.network_oracle import (
     OracleError,
     candidates,
     checksum,
+    failure_message,
     udp_packet,
 )
 
@@ -37,6 +38,12 @@ class PacketTests(unittest.TestCase):
         ):
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):
                 ChaffTuple(*arguments)
+
+
+class FailureMessageTests(unittest.TestCase):
+    def test_message_names_the_exception_even_without_text(self):
+        self.assertEqual(failure_message(KeyError("rx")), "KeyError: 'rx'")
+        self.assertEqual(failure_message(AssertionError()), "AssertionError")
 
 
 class TargetStateTests(unittest.TestCase):

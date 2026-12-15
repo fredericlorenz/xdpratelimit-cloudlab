@@ -7,7 +7,12 @@ import sys
 import time
 from pathlib import Path
 
-from no_key_attack.network_oracle import ChaffTuple, NetworkOracle, OracleError
+from no_key_attack.network_oracle import (
+    ChaffTuple,
+    NetworkOracle,
+    OracleError,
+    failure_message,
+)
 from no_key_attack.oracle_profile import (
     add_profile_options,
     resolve_oracle_settings,
@@ -144,8 +149,8 @@ def main(argv=None):
         replay_cycles(oracle, sequence, result, args.measure_timing)
     except Exception as error:
         result["status"] = "failed"
-        result["error"] = str(error)
-        print(f"schedule replay failed: {error}", file=sys.stderr)
+        result["error"] = failure_message(error)
+        print(f"schedule replay failed: {result['error']}", file=sys.stderr)
     finally:
         if oracle is not None:
             result["total_packets_sent"] = oracle.sent_packets

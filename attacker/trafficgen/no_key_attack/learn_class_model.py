@@ -10,7 +10,7 @@ from pathlib import Path
 from no_key_attack.candidate_pool import source_pool
 from no_key_attack.class_model_experiment import ModelExperiment, new_result
 from no_key_attack.model_learning import parse_counts, save_checkpoint
-from no_key_attack.network_oracle import NetworkOracle
+from no_key_attack.network_oracle import NetworkOracle, failure_message
 from no_key_attack.oracle_profile import add_profile_options, resolve_oracle_settings
 
 
@@ -146,8 +146,8 @@ def main(argv=None):
         ModelExperiment(args, inputs, result, oracle).run()
     except Exception as error:
         result["status"] = "failed"
-        result["error"] = str(error)
-        print(f"model learner failed: {error}", file=sys.stderr, flush=True)
+        result["error"] = failure_message(error)
+        print(f"model learner failed: {result['error']}", file=sys.stderr, flush=True)
     finally:
         if oracle is not None:
             result["packets_sent"] = oracle.sent_packets

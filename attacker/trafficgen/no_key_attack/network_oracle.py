@@ -17,6 +17,11 @@ class OracleError(RuntimeError):
     """A trial could not give a trustworthy admission decision."""
 
 
+def failure_message(error):
+    message = str(error)
+    return f"{type(error).__name__}: {message}" if message else type(error).__name__
+
+
 class IncompleteTrialError(OracleError):
     """A transient timing condition invalidated one admission trial."""
 

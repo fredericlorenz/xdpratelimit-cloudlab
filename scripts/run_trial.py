@@ -41,7 +41,6 @@ from trial_remote import (
     detach,
     prepare_nodes,
     remove_victim_routes,
-    text_sha256,
     verify_remote_sync,
     write_json,
 )

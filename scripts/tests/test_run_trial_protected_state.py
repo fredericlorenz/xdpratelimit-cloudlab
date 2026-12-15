@@ -178,7 +178,6 @@ class ProtectedStateCommandTests(unittest.TestCase):
             root / "configs/cloudlab/mlx5/mitigations/penalty-sketch-hot-path.yaml"
         )
         experiment = trials[0]
-        settings = experiment["settings"]
 
         transcript = {
             "method": "BPF_PROG_TEST_RUN",
