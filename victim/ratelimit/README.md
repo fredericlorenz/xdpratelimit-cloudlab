@@ -83,3 +83,7 @@ sudo ethtool -X "$IFACE" equal 4
 Keep unrelated IPv4 traffic off the experiment link; transfer sender summaries via management SSH. Capture the victim maps before any transfer over the experiment link. Resolve the attached program ID and run `sudo python3 verify_attack.py --summary "attack-${TRIAL_ID}.json" --program-id "$PROGRAM_ID" --expect either` (or use `--evidence` with frozen maps). A valid reset requires a prior rate drop, later reinsertion, unchanged queue/CPU, exact packet accounting, and retry before natural recovery. Validation also requires one consumed permit/insertion and rejection of every chaff packet. Use `--expect retained` for non-evicting controls.
 
 Verification saves summary, evidence, and verdict under `results/<trial_id>/`; `--results-dir` and `--result-name` customize the archive. Existing folders are protected against overwrite and save failure exits nonzero. Retain the results in Git.
+
+## RTT timing trial
+
+`verify_timing.py` checks the victim side of a trafficgen `timing` run. Every packet the sender reports must reach XDP on the queue its labels predict and each queue must run on a single CPU. After the run, freeze the maps with `sudo python3 ../../scripts/remote/capture_evidence.py ../.. "$PROGRAM_ID" evidence.json`, then run `python3 verify_timing.py --summary timing.json --evidence evidence.json`. It prints the report, saves it with `--output` and exits with 1 when the accounting does not match.
