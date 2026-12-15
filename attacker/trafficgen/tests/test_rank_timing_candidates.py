@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import csv
 import json
 import tempfile
 import unittest
@@ -7,7 +8,9 @@ from pathlib import Path
 
 import rank_timing_candidates
 import timing_candidates
+import wan_noise
 from rank_timing_candidates import RankingSettings
+from wan_noise import WanNoise, add_wan_noise
 
 
 def document(sources, repeat, labels=None):
@@ -268,6 +271,71 @@ class RankTimingCandidatesTests(unittest.TestCase):
 
         sequence = json.loads(schedule.read_text(encoding="utf-8"))["packet_sequence"]
         self.assertEqual(4, len(sequence))
+
+    def write_wan_trace(self, deltas_ns):
+        """A wan_burst_client trace whose waited-baseline deltas are the given values."""
+        rows = []
+        for trial, delta in enumerate(deltas_ns):
+            start = 1_000_000_000 + trial * 5_000_000
+            row = {"trial": trial, "start_offset_ns": trial * 5_000_000}
+            for kind, offset, rtt in (("waited", 0, 25_000), ("loaded", 30_000, 25_000 + delta)):
+                sent = start + offset
+                row[f"{kind}_sent_ns"] = sent
+                row[f"{kind}_kernel_rx_ns"] = sent + rtt
+                row[f"{kind}_server_rx_ns"] = sent + 12_000
+                row[f"{kind}_server_tx_ns"] = sent + 12_010
+            rows.append(row)
+
+        prefix = self.root / "trace"
+        columns = wan_noise.wan_tools().CSV_COLUMNS
+        with open(f"{prefix}.csv", "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(rows)
+
+        metadata = {"kind": "wan-burst-trace", "label": "fake-wan"}
+        Path(f"{prefix}.json").write_text(json.dumps(metadata), encoding="utf-8")
+        return Path(f"{prefix}.csv")
+
+    def test_wan_noise_follows_measurement_order_and_drops_lost_values(self):
+        sources = [f"10.6.0.{i}" for i in range(1, 5)]
+        path = self.passes_run("wan", dict.fromkeys(sources, 0), passes=2)
+        runs = timing_candidates.load_pool([path], "kernel")
+
+        # Trial t receives the noise 1000 * (t + 1) and the value for trial 3 is lost
+        series = [1000 * (trial + 1) for trial in range(8)]
+        series[3] = None
+        trace = {"label": "fake", "sha256": "0" * 64, "series": series}
+        noisy, report = add_wan_noise(runs, WanNoise([trace], "waited"))
+
+        self.assertEqual(0, report["start_trial"])
+        self.assertEqual(1, report["lost_observations"])
+
+        observed = {}
+        for row in noisy[0][1].values():
+            observed.update(row["observations"])
+        self.assertEqual({trial: 1000 * (trial + 1) for trial in range(8) if trial != 3}, observed)
+
+    def test_command_line_adds_wan_noise_from_a_trace(self):
+        sources = [f"10.8.0.{i}" for i in range(1, 9)]
+        deltas = {source: 300_000 if i < 2 else 0 for i, source in enumerate(sources)}
+        run = self.passes_run("cli", deltas, passes=3)
+        trace = self.write_wan_trace([(-1) ** trial * 20_000 for trial in range(40)])
+        output = self.root / "report.json"
+        schedule = self.root / "schedule.json"
+
+        options = "--selected-count 2 --minimum-repeats 3 --rtt-source kernel --wan-seed 1"
+        paths = ["--holdout", str(run), "--wan-trace", str(trace)]
+        paths += ["--output", str(output), "--schedule-output", str(schedule)]
+        status = rank_timing_candidates.main(paths + options.split())
+
+        self.assertEqual(0, status)
+
+        report = json.loads(output.read_text(encoding="utf-8"))
+        noise = report["attacker_visible"]["ranking"]["simulated_wan_noise"]
+        self.assertEqual("fake-wan", noise["trace"])
+        self.assertEqual(24, noise["observations"])
+        self.assertEqual(1.0, report["evaluator_only"]["selected_precision"])
 
 
 if __name__ == "__main__":

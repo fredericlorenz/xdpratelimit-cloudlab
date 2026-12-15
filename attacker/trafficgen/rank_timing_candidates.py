@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Rank an unseen candidate pool using only repeated RTT observations."""
+"""Rank an unseen candidate pool using only repeated RTT observations.
+
+With --wan-trace, noise measured on a WAN path is added to every observation, so a LAN measurement
+is ranked as if it had crossed that path.
+"""
 
 import argparse
 import json
@@ -9,6 +13,7 @@ from pathlib import Path
 
 from timing_candidates import RTT_SOURCES, load_pool
 from timing_stats import auc_greater
+from wan_noise import WAN_BASELINES, WanNoise, add_wan_noise, load_wan_traces
 
 AGGREGATES = ("median", "mean", "trimmed")
 DIRECTIONS = ("slower", "faster", "auto")
@@ -21,6 +26,7 @@ class RankingSettings:
     method: str = "median"  # How a candidate's observations are combined
     direction: str = "slower"
     queue_count: int | None = None  # Needed by auto and by the training threshold
+    noise: WanNoise | None = None  # Measured WAN noise added to every observation
 
 
 def combine(values, method):
@@ -92,6 +98,10 @@ def aggregate(paths, settings):
     if settings.direction not in DIRECTIONS:
         raise ValueError(f"direction must be one of {DIRECTIONS}")
     runs = load_pool(paths, settings.rtt_source)
+    noise_report = None
+    if settings.noise:
+        runs, noise_report = add_wan_noise(runs, settings.noise)
+
     queue, first = runs[0]
 
     combined = []
@@ -130,6 +140,8 @@ def aggregate(paths, settings):
     }
     if auto:
         details["auto_direction"] = auto
+    if noise_report:
+        details["simulated_wan_noise"] = noise_report
 
     return queue, ranked, runs, sign, details
 
@@ -195,8 +207,10 @@ def analyze(training_paths, holdout_paths, selected_count, packets_per_key, sett
         training_paths, settings
     )
 
-    # The holdout pool is ranked in the direction chosen on the training pool
-    holdout_settings = replace(settings, direction="slower" if sign > 0 else "faster")
+    # The holdout pool is ranked in the direction chosen on the training pool, with its own noise
+    direction = "slower" if sign > 0 else "faster"
+    noise = replace(settings.noise, seed=settings.noise.seed + 1) if settings.noise else None
+    holdout_settings = replace(settings, direction=direction, noise=noise)
     holdout_queue, holdout, holdout_runs, _, holdout_details = aggregate(
         holdout_paths, holdout_settings
     )
@@ -325,9 +339,22 @@ def parser():
         default="slower",
         help="auto picks the side the queue-sharing minority lies on",
     )
+    trace_help = "wan_burst_client trace whose noise is added to every observation (repeatable)"
+    cli.add_argument("--wan-trace", type=Path, action="append", help=trace_help)
+    cli.add_argument("--wan-baseline", choices=WAN_BASELINES, default="waited")
+    cli.add_argument("--wan-seed", type=int, default=0)
+    cli.add_argument("--wan-noise-scale", type=float, default=1.0)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--schedule-output", type=Path, required=True)
     return cli
+
+
+def wan_noise(args):
+    if not args.wan_trace:
+        return None
+
+    traces = load_wan_traces(args.wan_trace, args.wan_baseline)
+    return WanNoise(traces, args.wan_baseline, args.wan_seed, args.wan_noise_scale)
 
 
 def main(argv=None):
@@ -345,6 +372,7 @@ def main(argv=None):
         args.minimum_repeats, args.rtt_source, args.aggregate, args.direction, args.queue_count
     )
     try:
+        settings = replace(settings, noise=wan_noise(args))
         report, schedule = analyze(
             args.training or [], args.holdout, args.selected_count, args.packets_per_key, settings
         )
