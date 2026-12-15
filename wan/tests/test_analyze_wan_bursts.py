@@ -52,7 +52,7 @@ class AnalyzeWanBurstsTests(unittest.TestCase):
         _, rows = analysis.load_client(f"{prefix}.csv")
 
         # The turnaround is the same for every probe, so it cancels in the delta
-        self.assertEqual([50_000, None], analysis.oracle_deltas(rows, "baseline"))
+        self.assertEqual([50_000, None], analysis.oracle_deltas(rows, "pipelined"))
         self.assertEqual([150_000, 150_000], analysis.oracle_deltas(rows, "waited"))
 
         corrected = analysis.probe_rtt(rows[0], "baseline")
@@ -71,7 +71,7 @@ class AnalyzeWanBurstsTests(unittest.TestCase):
         report = analysis.analyze(write_trace(self.directory, trials))
 
         waited = report["oracle_delta_us"]["waited"]["kernel_server_corrected"]
-        pipelined = report["oracle_delta_us"]["baseline"]["kernel_server_corrected"]
+        pipelined = report["oracle_delta_us"]["pipelined"]["kernel_server_corrected"]
         self.assertEqual(200, pipelined["n"])
         self.assertAlmostEqual(60, pipelined["median"], delta=3)
         self.assertGreater(waited["sd"], 10 * pipelined["sd"])

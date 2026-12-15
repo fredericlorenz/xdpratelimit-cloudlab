@@ -4,7 +4,9 @@
 The oracle reads loaded-minus-baseline RTT differences. This script reports how much the WAN path
 alone moves that difference for both baseline layouts: the waited baseline, one RTT before the
 loaded probe as the current oracle does, and the pipelined baseline, sent right before the burst.
-The server turnaround is subtracted, so the echo server's own scheduling does not count.
+For the waited baseline the server turnaround is subtracted, so the echo server's own scheduling
+does not count. The pipelined baseline stays uncorrected, because there the correction only adds
+noise.
 """
 
 import argparse
@@ -21,7 +23,14 @@ PROBE_FIELDS = ("sent_ns", "kernel_rx_ns", "user_rx_ns", "server_rx_ns", "server
 PROBE_COLUMNS = [f"{kind}_{field}" for kind in PROBE_KINDS for field in PROBE_FIELDS]
 CHAFF_COLUMNS = ["chaff_sent", "chaff_first_sent_ns", "chaff_last_sent_ns"]
 CSV_COLUMNS = ["trial", "start_offset_ns"] + PROBE_COLUMNS + CHAFF_COLUMNS
-BASELINES = ("waited", "baseline")
+
+# Probe kind of each baseline. The client records the pipelined baseline as "baseline".
+BASELINES = {"waited": "waited", "pipelined": "baseline"}
+
+# The waited baseline is answered in a separate server wake-up, so its turnaround difference is real
+# echo server delay. The pipelined baseline arrives right before the loaded probe and subtracting
+# the turnaround only adds the server's timestamp noise.
+SERVER_CORRECTION = {"waited": True, "pipelined": False}
 
 # Traces recorded before the client was renamed carry the old kind
 TRACE_KINDS = ("wan-burst-trace", "wan-train-trace")
@@ -85,12 +94,13 @@ def server_turnaround(row, kind):
 def oracle_deltas(rows, baseline, source="kernel", server_correction=True):
     """Loaded minus baseline RTT per trial in ns, None where a probe is missing."""
     if baseline not in BASELINES:
-        raise ValueError(f"baseline must be one of {BASELINES}")
+        raise ValueError(f"baseline must be one of {tuple(BASELINES)}")
 
+    kind = BASELINES[baseline]
     deltas = []
     for row in rows:
         loaded = probe_rtt(row, "loaded", source, server_correction)
-        reference = probe_rtt(row, baseline, source, server_correction)
+        reference = probe_rtt(row, kind, source, server_correction)
         deltas.append(None if loaded is None or reference is None else loaded - reference)
     return deltas
 
@@ -134,11 +144,11 @@ def autocorrelation(series, lag):
     return round(statistics.correlation(first, second), 4)
 
 
-def trial_cycle_us(rows):
+def trial_cycle_ns(rows):
     """Median time between trial starts or None for fewer than two trials."""
     starts = [row["start_offset_ns"] for row in rows]
     gaps = [b - a for a, b in zip(starts, starts[1:])]
-    return round(statistics.median(gaps) / 1000, 3) if gaps else None
+    return statistics.median(gaps) if gaps else None
 
 
 def summarize_probes(report, rows):
@@ -157,8 +167,8 @@ def summarize_probes(report, rows):
 
 def summarize_deltas(report, rows):
     """Oracle delta noise of each baseline layout the trace contains."""
-    for baseline in BASELINES:
-        if not any(row[f"{baseline}_sent_ns"] is not None for row in rows):
+    for baseline, kind in BASELINES.items():
+        if not any(row[f"{kind}_sent_ns"] is not None for row in rows):
             continue
 
         deltas = oracle_deltas(rows, baseline)
@@ -176,6 +186,7 @@ def summarize_deltas(report, rows):
 
 
 def analyze_client(metadata, rows):
+    cycle = trial_cycle_ns(rows)
     bursts = [row for row in rows if row["chaff_first_sent_ns"] is not None]
     durations = [row["chaff_last_sent_ns"] - row["chaff_first_sent_ns"] for row in bursts]
     report = {
@@ -183,7 +194,7 @@ def analyze_client(metadata, rows):
         "status": metadata.get("status"),
         "timestamp_source": metadata.get("client", {}).get("timestamp_source"),
         "trials": len(rows),
-        "trial_cycle_us": trial_cycle_us(rows),
+        "trial_cycle_us": None if cycle is None else round(cycle / 1000, 3),
         "loss_rate": {},
         "rtt_us": {},
         "server_turnaround_us": {},
@@ -308,11 +319,12 @@ def analyze(trace, server_log=None):
 
 def print_summary(report):
     for baseline, values in report["oracle_delta_us"].items():
-        delta = values["kernel_server_corrected"]
+        key = "kernel_server_corrected" if SERVER_CORRECTION[baseline] else "kernel_uncorrected"
+        delta = values[key]
         if not delta.get("n"):
             continue
         print(
-            f"{baseline:8s} baseline: delta median {delta['median']} us, "
+            f"{baseline:9s} baseline: delta median {delta['median']} us, "
             f"robust SD {delta['robust_sd']} us, SD {delta['sd']} us (n {delta['n']})",
             file=sys.stderr,
         )

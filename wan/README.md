@@ -7,6 +7,7 @@ We cannot run the attack across the Internet. Instead we measure how a real path
 | `wan_echo_server.c` | your server (Linux) | Echoes probes with its kernel receive and send times and logs the arrival time of every probe and chaff packet |
 | `wan_burst_client.c` | wired Mac or Linux client | Sends attack-shaped trials and records RTTs with kernel receive timestamps |
 | `analyze_wan_bursts.py` | anywhere | Summarizes a trace: oracle delta noise for both baseline layouts, loss, server turnaround and burst arrival pattern |
+| `estimate_wan_attack.py` | anywhere | Adds the measured WAN noise to CloudLab LAN deltas and estimates ranking quality and attack time |
 
 Every packet starts with a 32-byte header (`wan_common.h`) that carries a run ID, the trial, the packet kind and its index within the burst. Probes go to the echo port (default 41234). Chaff goes to a second port (41235) that only logs arrivals and never replies. The server writes its kernel receive time and its send time into each echoed probe, so the client can subtract the server's own scheduling from the RTT.
 
@@ -79,7 +80,7 @@ Use a wired connection. `--interface NAME` binds the sockets to it and needs roo
 python3 analyze_wan_bursts.py home-pipelined-1.csv --server-log run1.log --output home-pipelined-1-report.json
 ```
 
-The report contains for each baseline layout:
+The report contains for each baseline layout (`waited` and `pipelined`):
 
 - The distribution of the oracle delta (median, SD, robust SD, percentiles) with kernel timestamps and the server's turnaround removed.
 - The same delta uncorrected and with user-space timestamps, for comparison.
@@ -91,3 +92,49 @@ With `--server-log` it also describes how the burst arrived at the server:
 - Whether the loaded probe kept its position in the middle of the chaff.
 - How often the chaff was reordered.
 - The gap between baseline and loaded probe, compared with the send gap.
+
+## Estimate
+
+```sh
+python3 estimate_wan_attack.py \
+    --trace 'home-pipelined-*.csv' --baseline pipelined \
+    --lan-timing '../results/raw/cloudlab/connectx4-mlx5/timing-based/experiments/burst-8-16-20261211/*burst-16*/timing.json' \
+    --pool 64 --same-fraction 0.25 --repeats 1,3,6,10,20,30 --aggregate median \
+    --output estimate-home-pipelined.json
+```
+
+How each simulated attack is built:
+
+- It draws all candidates from one CloudLab run, so the variation between runs carries over.
+- Each candidate is measured in sequential passes. Repeat r of candidate j uses trace trial `start + r * pool + j`, so the repeats are spread in time and keep the trace's correlation.
+- The WAN noise is the trace's kernel delta. The server turnaround is subtracted for the waited baseline only. The pipelined baseline and the loaded probe arrive within about 100 µs and the correction would only add the server's timestamp noise.
+
+The output contains:
+
+- The AUC and the precision of the top `pool * same_fraction` candidates.
+- Trials, packets and time per attack, using the trace's own trial interval.
+
+Useful settings:
+
+- `--baseline waited` gives the current oracle layout.
+- `--baseline none` scores the loaded RTT alone, without baseline subtraction. Slow path drift is then not cancelled.
+- `--noise-scale 0` gives the LAN-only reference. Other values give a sensitivity check.
+
+Overview of the recorded runs to a Hetzner server in Germany. The estimate uses eighteen 16-packet CloudLab runs, 64 candidates with 16 on the target queue, the median aggregate and 200 simulated attacks. A top-16 precision of 0.25 is chance. Without WAN noise it reaches 1.00 at 10 repeats.
+
+| Client | Baseline | Trials | Delta robust SD | Top-16 precision, 10 / 30 repeats | Attack time, 30 repeats |
+| --- | --- | --- | --- | --- | --- |
+| Finland data center, Linux (3 runs) | waited | 70,612 | 57 µs | 0.88 / 0.94 | 49 s |
+| Finland data center, Linux | pipelined | 120,000 | 2 µs | 1.00 / 1.00 | 10 s |
+| Home, Linux laptop on Wi-Fi | waited | 17,387 | 255 µs | 0.50 / 0.62 | 64 s |
+| Munich DSL, wired Mac | waited | 36,095 | 927 µs | 0.31 / 0.31 | 32 s |
+| Munich DSL, wired Mac | pipelined | 119,985 | 16 µs | 0.31 / 0.75 | 10 s |
+
+- The robust SD only describes the core of the noise. On the Munich path, 37% of the pipelined trials are more than 500 µs off, which limits the precision.
+- The Munich path spread the 150 µs burst to about 1.5 ms at the server. The estimate does not model this.
+
+## Limitations
+
+- WAN noise and the queue effect are measured separately and added. The path is assumed not to change the victim-side effect, apart from burst spreading, which the server log reports.
+- A home connection includes the access link and the home router. The Finland runs give the view of an attacker sending from a rented server.
+- The realtime clock should not be stepped during a run (NTP slewing is fine). A clock step shows up as outlier RTTs in that run, so discard the run.
