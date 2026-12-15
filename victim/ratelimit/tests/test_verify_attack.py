@@ -417,6 +417,15 @@ class VerifyAttackTests(unittest.TestCase):
         report = evaluate(summary, evidence)
         self.assertTrue(report["valid"], report["failures"])
 
+    def test_archived_raw_events_with_probe_tags(self):
+        summary, evidence = trial()
+        fields = ("observed_ns", "prior_tat_ns", "created_ns", "cpu", "queue", "action", "inserted")
+        for entry in evidence["maps"]["rl_events"]["entries"]:
+            event = [entry["value"][field] for field in fields]
+            entry["value"] = list(struct.pack("=QQQIIIIIIII", *event, 7, 1, 2, 0))
+        report = evaluate(summary, evidence)
+        self.assertTrue(report["valid"], report["failures"])
+
     def test_natural_recovery_rejected(self):
         summary, evidence = trial()
         retry = evidence["maps"]["rl_events"]["entries"][-1]["value"]

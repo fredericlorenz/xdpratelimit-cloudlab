@@ -52,6 +52,10 @@ FIELDS = (
     "event_overflow",
 )
 EVENT_FIELDS = ("observed_ns", "prior_tat_ns", "created_ns", "cpu", "queue", "action", "inserted")
+EVENT_FORMAT = "=QQQIIII"
+
+# Archived evidence from limiters that tagged timing probes has four more fields per event
+TAGGED_EVENT_FORMAT = EVENT_FORMAT + "IIII"
 
 MAP_MODES = (
     "shared-global",
@@ -74,6 +78,14 @@ def result_name(value):
 
 def decode_target_stats(value):
     return decode(value, FIELDS, "=QQQQQQIIIIQQ")
+
+
+def decode_event(value):
+    if not isinstance(value, dict):
+        raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
+        if len(raw) == struct.calcsize(TAGGED_EVENT_FORMAT):
+            return dict(zip(EVENT_FIELDS, struct.unpack_from(EVENT_FORMAT, raw)))
+    return decode(value, EVENT_FIELDS, EVENT_FORMAT)
 
 
 def bpf(*args):
@@ -169,10 +181,7 @@ def unpack_aggregate_evidence(evidence):
 def unpack_evidence(evidence):
     config, stats = unpack_aggregate_evidence(evidence)
     maps = evidence["maps"]
-    event_slots = {
-        number(e["key"]): decode(e["value"], EVENT_FIELDS, "=QQQIIII")
-        for e in maps["rl_events"]["entries"]
-    }
+    event_slots = {number(e["key"]): decode_event(e["value"]) for e in maps["rl_events"]["entries"]}
     if stats["event_overflow"] or stats["event_count"] > 256:
         raise ValueError("target audit overflowed")
     events = [event_slots[i] for i in range(stats["event_count"])]
