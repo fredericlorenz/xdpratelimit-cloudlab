@@ -171,7 +171,6 @@ def prepare_nodes(controller, settings, remote_dir):
         expected_nic.get("driver", ""),
         expected_nic.get("model", ""),
         expected_nic.get("link_speed_mbps", ""),
-        *network["blackhole_routes"],
     ]
     attacker_command = [
         "bash", f"{repo}/scripts/remote/prepare_attacker.sh",
@@ -179,8 +178,11 @@ def prepare_nodes(controller, settings, remote_dir):
         network["attacker_experiment_ip"],
         network["victim_experiment_ip"],
     ]
-    controller.remote_command("attacker", attacker_command, "prepare attacker network")
     controller.remote_command("victim", victim_command, "prepare victim network")
+    controller.remote_command("attacker", attacker_command, "prepare attacker network")
+    for route in network["blackhole_routes"]:
+        controller.remote_command("victim", ["sudo", "ip", "route", "replace",
+                                             "blackhole", route], "blackhole reply route")
 
 
 def check_victim_routes(controller, routes):

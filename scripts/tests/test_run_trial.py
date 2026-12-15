@@ -308,8 +308,13 @@ class CommandTests(unittest.TestCase):
 
         run_trial.prepare_nodes(controller, settings, "/tmp/trial")
 
-        self.assertEqual("attacker", controller.remote_command.call_args_list[0].args[0])
-        victim_command = controller.remote_command.call_args_list[1].args[1]
+        calls = controller.remote_command.call_args_list
+        self.assertEqual("victim", calls[0].args[0])
+        self.assertEqual("attacker", calls[1].args[0])
+        self.assertEqual(["sudo", "ip", "route", "replace", "blackhole",
+                          "10.100.0.0/16"], calls[2].args[1])
+        victim_command = calls[0].args[1]
+        self.assertNotIn("10.100.0.0/16", victim_command)
         self.assertEqual("name", victim_command[8])
         self.assertEqual(
             ["ice", "E810-XXV", 25000],
