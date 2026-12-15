@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -10,16 +11,36 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import trial_remote
 
 
+def route_table(*rows):
+    result = SimpleNamespace(stdout=json.dumps(rows))
+    return SimpleNamespace(remote_command=Mock(return_value=result))
+
+
 class RouteTests(unittest.TestCase):
-    def test_preexisting_route_is_rejected(self):
-        controller = SimpleNamespace(
-            remote_command=Mock(
-                return_value=SimpleNamespace(stdout="blackhole 10.100.0.0/16 proto static\n")
-            ),
+    def test_existing_route_inside_a_planned_blackhole_is_rejected(self):
+        broader = route_table({"dst": "default"}, {"dst": "10.0.0.0/8"})
+        trial_remote.check_victim_routes(broader, ["10.100.0.0/16"])
+
+        for destination in ("10.100.0.0/16", "10.100.8.0/24"):
+            with self.assertRaisesRegex(trial_remote.TrialError, "inside planned blackhole"):
+                trial_remote.check_victim_routes(
+                    route_table({"dst": destination}), ["10.100.0.0/16"]
+                )
+
+    def test_blackholes_must_be_installed_and_not_overridden(self):
+        installed = {"dst": "10.100.0.0/14", "type": "blackhole"}
+        host = {"dst": "10.192.0.7", "type": "blackhole"}
+        trial_remote.require_victim_blackholes(
+            route_table(installed, host), ["10.100.0.0/14", "10.192.0.7/32"]
         )
 
-        with self.assertRaisesRegex(trial_remote.TrialError, "pre-existing victim route"):
-            trial_remote.check_victim_routes(controller, ["10.100.0.0/16"])
+        with self.assertRaisesRegex(trial_remote.TrialError, "missing victim blackhole"):
+            trial_remote.require_victim_blackholes(route_table(installed), ["10.192.0.0/11"])
+        with self.assertRaisesRegex(trial_remote.TrialError, "overrides a victim blackhole"):
+            trial_remote.require_victim_blackholes(
+                route_table(installed, {"dst": "10.103.0.0/16", "dev": "eno1"}),
+                ["10.100.0.0/14"],
+            )
 
     def test_route_cleanup_removes_only_an_exact_blackhole(self):
         controller = SimpleNamespace(

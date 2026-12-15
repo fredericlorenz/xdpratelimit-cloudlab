@@ -2,6 +2,7 @@
 """SSH transport and remote setup shared by experiment controllers."""
 
 import hashlib
+import ipaddress
 import json
 import shlex
 import subprocess
@@ -27,6 +28,7 @@ REMOTE_HELPERS = [
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
     "scripts/remote/run_timing.sh",
+    "scripts/remote/stop_trial_senders.sh",
     "scripts/remote/run_live_contention.sh",
     "scripts/remote/capture_live_snapshot.py",
     "scripts/remote/capture_evidence.py",
@@ -48,6 +50,8 @@ NETEM_POINTS = {
     "attacker": ("attacker", "egress"),
     "attacker_ingress": ("attacker", "ingress"),
 }
+# Time for chaff still in flight to reach the victim's blackholes, on top of any emulated delay
+ROUTE_DRAIN_SECONDS = 1.0
 
 
 class TrialError(RuntimeError):
@@ -226,16 +230,49 @@ def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
             )
 
 
+def victim_routes(controller, description):
+    """Return every non-default IPv4 route of the victim with its parsed destination."""
+    result = controller.remote_command(
+        "victim", ["ip", "-j", "-4", "route", "show", "table", "all"], description
+    )
+    try:
+        rows = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise TrialError("could not decode the victim routing table") from error
+
+    routes = []
+    for row in rows:
+        destination = row.get("dst")
+        if not destination or destination == "default":
+            continue
+
+        # iproute2 prints host routes without "/32"
+        try:
+            routes.append((row, ipaddress.ip_network(destination, strict=False)))
+        except ValueError as error:
+            raise TrialError(f"invalid route returned by victim: {destination}") from error
+    return routes
+
+
 def check_victim_routes(controller, routes):
-    """Refuse to replace routes that existed before the trial."""
-    for route in routes:
-        result = controller.remote_command(
-            "victim",
-            ["ip", "-o", "route", "show", "exact", route],
-            f"check route {route}",
-        )
-        if result.stdout.strip():
-            raise TrialError(f"pre-existing victim route for {route}: {result.stdout.strip()}")
+    """Refuse to replace an existing route or to install a blackhole that one would override."""
+    planned = [ipaddress.ip_network(route) for route in routes]
+    for row, existing in victim_routes(controller, "check victim routes"):
+        if any(existing.subnet_of(route) for route in planned):
+            raise TrialError(f"pre-existing victim route inside planned blackhole: {row['dst']}")
+
+
+def require_victim_blackholes(controller, routes):
+    """Verify the installed blackholes and reject more specific forwarding routes inside them."""
+    planned = [ipaddress.ip_network(route) for route in routes]
+    existing = victim_routes(controller, "verify victim blackhole routes")
+    for route in planned:
+        if not any(row.get("type") == "blackhole" and found == route for row, found in existing):
+            raise TrialError(f"missing victim blackhole route: {route}")
+
+    for row, found in existing:
+        if row.get("type") != "blackhole" and any(found.subnet_of(route) for route in planned):
+            raise TrialError(f"forwarding route overrides a victim blackhole: {row['dst']}")
 
 
 def configured_netem_points(settings):
@@ -278,6 +315,24 @@ def require_no_leftover_netem(controller, settings, remote_dir):
             ],
             "check experiment qdisc",
         )
+
+
+def route_drain_seconds(settings):
+    """Return how long delayed chaff can still reach the victim after its senders stopped."""
+    netem = settings["network"].get("netem", {})
+    longest_delay_ms = max((options["delay_ms"] for options in netem.values()), default=0)
+    return ROUTE_DRAIN_SECONDS + longest_delay_ms / 1000
+
+
+def stop_trial_senders(controller, remote_dir):
+    """Stop attacker senders that outlived an interrupted or timed-out SSH command."""
+    repo = controller.settings["remote_repository"]
+    return controller.remote_command(
+        "attacker",
+        ["bash", f"{repo}/scripts/remote/stop_trial_senders.sh", remote_dir],
+        "stop leftover trial senders",
+        check=False,
+    )
 
 
 def remove_victim_routes(controller, routes):

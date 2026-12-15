@@ -207,6 +207,12 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(["10.100.0.0/15"], trial["network"]["blackhole_routes"])
         self.assertEqual(225, trial["traffic"]["deadline_ms"])
 
+    def test_blackhole_routes_must_not_contain_an_experiment_endpoint(self):
+        trial = defaults()
+        trial["network"]["attacker_experiment_ip"] = "10.100.0.2"
+        with self.assertRaisesRegex(ValueError, "must not contain either experiment endpoint"):
+            experiment_config.validate_trial(trial)
+
     def test_single_experiment(self):
         document = {"defaults": defaults(), "experiments": [{"name": "single"}]}
         trials = experiment_config.expand_experiments(document)

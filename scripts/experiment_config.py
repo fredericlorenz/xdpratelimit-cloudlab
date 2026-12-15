@@ -428,6 +428,9 @@ def validate_blackhole_routes(network, traffic, keys=None, base=DEFAULT_SOURCE_B
         if not isinstance(route_network, ipaddress.IPv4Network):
             fail("network.blackhole_routes entries must be IPv4 networks")
         routes.append(route_network)
+
+    if len(set(routes)) != len(routes):
+        fail("network.blackhole_routes must not contain duplicates")
     return routes
 
 
@@ -478,7 +481,7 @@ def validate_trial(trial):
     if timing is None:
         validate_attack_traffic(traffic, limiter)
         validate_verification(trial["verification"], traffic, rss)
-        validate_blackhole_routes(network, traffic)
+        routes = validate_blackhole_routes(network, traffic)
     else:
         validate_timing(timing, traffic)
         other_workloads = {"validation", "benchmark", "live_contention"} & set(trial)
@@ -498,6 +501,16 @@ def validate_trial(trial):
         for key in ("timeout_ms", "anchor_timeout_ms"):
             if bound and timing[key] <= bound:
                 fail(f"timing.{key} must exceed the emulated round trip bound of {bound:g} ms")
+
+    # Live contention blackholes the attacker's own address to keep the victim's replies off the
+    # experiment link
+    endpoints = [
+        ipaddress.ip_address(network[f"{role}_experiment_ip"]) for role in ("victim", "attacker")
+    ]
+    if "live_contention" not in trial and any(
+        address in route for address in endpoints for route in routes
+    ):
+        fail("network.blackhole_routes must not contain either experiment endpoint")
     require_bool(trial["cleanup"]["detach"], "cleanup.detach")
 
     validation = trial.get("validation")

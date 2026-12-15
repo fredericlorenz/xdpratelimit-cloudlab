@@ -85,11 +85,14 @@ class TimingCommandTests(unittest.TestCase):
 
 class TimingTrialTests(unittest.TestCase):
     @patch("run_trial.cleanup_remote_trial")
+    @patch("run_trial.time.sleep")
     @patch("run_trial.remove_victim_routes", return_value=[])
+    @patch("run_trial.stop_trial_senders", return_value=SimpleNamespace(returncode=0))
     @patch("run_trial.detach", return_value=SimpleNamespace(returncode=0))
     @patch("run_trial.verify_timing_trial")
     @patch("run_trial.check_attack_evidence")
     @patch("run_trial.execute_timing", return_value=(Path("timing.json"), Path("evidence.json")))
+    @patch("run_trial.require_victim_blackholes")
     @patch("run_trial.transfer_setup_files", return_value="/tmp/rss.conf")
     @patch("run_trial.control_echo_endpoint", return_value=SimpleNamespace(returncode=0))
     @patch("run_trial.attach_and_export")
@@ -97,7 +100,18 @@ class TimingTrialTests(unittest.TestCase):
     @patch("run_trial.require_no_leftover_netem")
     @patch("run_trial.check_victim_routes")
     def test_timing_trial_runs_behind_the_echo_endpoint_and_records_both_reports(
-        self, _routes, _netem, _prepare, _attach, echo, _transfer, execute, check, verify, *_cleanup
+        self,
+        _routes,
+        _netem,
+        _prepare,
+        _attach,
+        echo,
+        _transfer,
+        _blackholes,
+        execute,
+        check,
+        verify,
+        *_cleanup,
     ):
         verify.return_value = {
             "placement_verification": {"valid": True},

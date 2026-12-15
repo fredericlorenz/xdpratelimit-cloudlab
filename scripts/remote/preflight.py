@@ -32,6 +32,7 @@ FILES = [
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
     "scripts/remote/run_timing.sh",
+    "scripts/remote/stop_trial_senders.sh",
     "scripts/remote/run_live_contention.sh",
     "scripts/remote/capture_live_snapshot.py",
     "scripts/remote/capture_evidence.py",

@@ -362,5 +362,50 @@ class RouteLifecycleTests(unittest.TestCase):
         )
 
 
+class SenderCleanupTests(unittest.TestCase):
+    def cleanup(self, stop_returncode):
+        events = []
+
+        def record_senders(*_arguments):
+            events.append("senders")
+            return SimpleNamespace(returncode=stop_returncode)
+
+        def record_netem(*_arguments, **_options):
+            events.append("netem")
+            return SimpleNamespace(returncode=0)
+
+        def record_routes(*_arguments):
+            events.append("routes")
+            return []
+
+        settings = defaults()
+        settings["network"]["netem"] = {
+            "victim": {"delay_ms": 34, "jitter_us": 600, "limit_packets": 100_000}
+        }
+        acquired = {"routes", "netem-victim", "senders"}
+        with (
+            patch("run_trial.stop_trial_senders", side_effect=record_senders),
+            patch("run_trial.control_netem", side_effect=record_netem),
+            patch("run_trial.remove_victim_routes", side_effect=record_routes),
+            patch("run_trial.time.sleep") as sleep,
+        ):
+            errors = run_trial.cleanup_trial(Mock(), settings, 1, "/tmp/trials/1", acquired)
+        return errors, events, sleep
+
+    def test_routes_are_removed_only_after_senders_stop_and_chaff_drains(self):
+        errors, events, sleep = self.cleanup(0)
+
+        self.assertEqual([], errors)
+        self.assertEqual(["senders", "netem", "routes"], events)
+        sleep.assert_called_once_with(1.034)
+
+    def test_routes_stay_installed_when_senders_may_still_run(self):
+        errors, events, sleep = self.cleanup(1)
+
+        self.assertEqual(["senders", "netem"], events)
+        self.assertIn("left victim blackhole routes installed", errors[-1])
+        sleep.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

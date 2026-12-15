@@ -81,8 +81,9 @@ class NoKeyControllerTests(unittest.TestCase):
     @patch("run_no_key_trial.capture_evidence")
     @patch("run_no_key_trial.attach_and_export")
     @patch("run_no_key_trial.prepare_nodes")
+    @patch("run_no_key_trial.check_victim_routes")
     def test_completed_trial_verifies_evidence_and_cleans_up(
-        self, _prepare, _attach, _capture, _verify, _outcome, cleanup
+        self, _routes, _prepare, _attach, _capture, _verify, _outcome, cleanup
     ):
         controller = Mock()
         controller.settings = configuration()["controller"]

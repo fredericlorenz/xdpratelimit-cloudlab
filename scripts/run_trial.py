@@ -45,6 +45,9 @@ from trial_remote import (
     prepare_nodes,
     remove_victim_routes,
     require_no_leftover_netem,
+    require_victim_blackholes,
+    route_drain_seconds,
+    stop_trial_senders,
     verify_remote_sync,
     write_json,
 )
@@ -245,6 +248,19 @@ def run_verifier(controller, experiment, attack_local, evidence_local, results_r
 
 def cleanup_trial(controller, settings, trial_id, remote_dir, acquired):
     cleanup_errors = []
+    senders_stopped = "senders" not in acquired
+    # Senders stop first, because removing a blackhole while chaff still arrives would send the
+    # victim's replies out through its default (control) route
+    if "senders" in acquired:
+        try:
+            result = stop_trial_senders(controller, remote_dir)
+            if result.returncode:
+                cleanup_errors.append(f"stop trial senders exited with {result.returncode}")
+            else:
+                senders_stopped = True
+        except (OSError, TrialError, subprocess.SubprocessError) as error:
+            cleanup_errors.append(f"stop trial senders: {error}")
+
     if "endpoint" in acquired:
         try:
             result = control_echo_endpoint(
@@ -285,7 +301,14 @@ def cleanup_trial(controller, settings, trial_id, remote_dir, acquired):
         except (OSError, TrialError, subprocess.SubprocessError) as error:
             cleanup_errors.append(f"restore {point} qdisc: {error}")
 
-    if "routes" in acquired:
+    if "routes" in acquired and not senders_stopped:
+        cleanup_errors.append(
+            "left victim blackhole routes installed because trial senders could not be "
+            "confirmed stopped"
+        )
+    elif "routes" in acquired:
+        if "senders" in acquired:
+            time.sleep(route_drain_seconds(settings))
         cleanup_errors.extend(
             remove_victim_routes(controller, settings["network"]["blackhole_routes"])
         )
@@ -370,6 +393,8 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             acquired.add("endpoint")
 
         rss_remote_path = transfer_setup_files(controller, settings, remote_dir, work_dir)
+        require_victim_blackholes(controller, settings["network"]["blackhole_routes"])
+        acquired.add("senders")
 
         if "validation" in settings:
             manifest["verification"] = run_validation_trial(
