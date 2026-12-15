@@ -5,7 +5,6 @@ import argparse
 import json
 import re
 import subprocess
-import sys
 import time
 
 TX = re.compile(

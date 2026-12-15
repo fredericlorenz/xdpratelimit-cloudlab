@@ -10,7 +10,8 @@ import sys
 import time
 from pathlib import Path
 
-from protpen_table_clients import compare, load_config as load_clients
+from protpen_table_clients import compare
+from protpen_table_clients import load_config as load_clients
 from run_protpen_table_live_nic import load_limiter_config
 from run_protpen_table_live_workload import load_config as load_pressure
 
@@ -27,6 +28,7 @@ def ssh(host, *arguments, check=True, timeout=180, cwd=None):
         command = f"cd {shlex.quote(cwd)} && {command}"
     result = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", host, command],
+        check=False,
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -106,6 +108,102 @@ def require_matching_commits():
             raise ValueError(f"{host} must have clean public commit {expected}")
 
 
+def limiter_arguments(expected, clients, victim_if, aliases, pin, validation):
+    arguments = [
+        "sudo",
+        "./ratelimit",
+        "--interface",
+        victim_if,
+        "--rate",
+        expected["rate_pps"],
+        "--burst",
+        expected["burst"],
+        "--entries",
+        expected["entries_per_lru"] * possible_cpus(),
+        "--key",
+        "source",
+        "--map-mode",
+        "shared-local",
+    ]
+    for source in aliases:
+        arguments += ["--client-source", source]
+    if expected["buckets"]:
+        arguments += [
+            "--protpen-table-buckets",
+            expected["buckets"],
+            "--protpen-table-ways",
+            expected["ways"],
+        ]
+    if expected["sketch_rows"]:
+        arguments += [
+            "--sketch-rows",
+            expected["sketch_rows"],
+            "--sketch-columns",
+            expected["sketch_columns"],
+        ]
+    if validation:
+        arguments += [
+            "--validate-senders",
+            "--validation-address",
+            clients["victim_ip"],
+            "--validation-port",
+            clients["validation_port"],
+            "--validation-pin",
+            pin,
+        ]
+    return arguments
+
+
+def send_pressure(pressure, sender_if, client_start, trial_id, sender):
+    ssh(
+        "cl-sender",
+        "python3",
+        "-c",
+        "import sys,time; target=int(sys.argv[1])+10000000000; "
+        "time.sleep(max(0,(target-time.monotonic_ns())/1e9))",
+        client_start,
+    )
+    if sender.poll() is not None:
+        finish(sender)
+    tx = json.loads(
+        ssh(
+            "cl-sender",
+            "sudo",
+            "python3",
+            f"{REPO}/scripts/remote/protpen_table_sender.py",
+            "--binary",
+            f"{REPO}/attacker/trafficgen/trafficgen",
+            "--interface",
+            sender_if,
+            "--profile",
+            "random",
+            "--source",
+            pressure["sender_ip"],
+            "--destination",
+            pressure["victim_ip"],
+            "--keys",
+            pressure["keys"],
+            "--packets-per-key",
+            pressure["packets_per_key"],
+            "--rate",
+            pressure["rate_pps"],
+            "--port",
+            pressure["destination_port"],
+            "--workers",
+            1,
+        ).stdout
+    )
+    return {
+        "kind": "protpen-table-paced-pressure",
+        "trial_id": trial_id,
+        "configuration": pressure,
+        "sent": tx["sent"],
+        "start_monotonic_ns": tx["start_monotonic_ns"],
+        "end_monotonic_ns": tx["end_monotonic_ns"],
+        "sender_pps": tx["sent"] * 1e9 / (tx["end_monotonic_ns"] - tx["start_monotonic_ns"]),
+    }
+
+
 def run(condition, output_dir):
     validation = condition.endswith("-validation")
     if condition.removesuffix("-validation") not in ARMS:
@@ -150,48 +248,7 @@ def run(condition, output_dir):
             *aliases,
         )
         alias_added = True
-        arguments = [
-            "sudo",
-            "./ratelimit",
-            "--interface",
-            victim_if,
-            "--rate",
-            expected["rate_pps"],
-            "--burst",
-            expected["burst"],
-            "--entries",
-            expected["entries_per_lru"] * possible_cpus(),
-            "--key",
-            "source",
-            "--map-mode",
-            "shared-local",
-        ]
-        for source in aliases:
-            arguments += ["--client-source", source]
-        if expected["buckets"]:
-            arguments += [
-                "--protpen-table-buckets",
-                expected["buckets"],
-                "--protpen-table-ways",
-                expected["ways"],
-            ]
-        if expected["sketch_rows"]:
-            arguments += [
-                "--sketch-rows",
-                expected["sketch_rows"],
-                "--sketch-columns",
-                expected["sketch_columns"],
-            ]
-        if validation:
-            arguments += [
-                "--validate-senders",
-                "--validation-address",
-                clients["victim_ip"],
-                "--validation-port",
-                clients["validation_port"],
-                "--validation-pin",
-                pin,
-            ]
+        arguments = limiter_arguments(expected, clients, victim_if, aliases, pin, validation)
         ssh("cl-victim", *arguments, cwd=f"{REPO}/victim/ratelimit")
         attached = True
         if validation:
@@ -258,53 +315,7 @@ def run(condition, output_dir):
         processes.append(sender)
         ready("cl-sender", f"{remote_dir}/sender.ready", sender)
         client_start = int(ssh("cl-sender", "cat", f"{remote_dir}/sender.ready").stdout)
-        ssh(
-            "cl-sender",
-            "python3",
-            "-c",
-            "import sys,time; target=int(sys.argv[1])+10000000000; "
-            "time.sleep(max(0,(target-time.monotonic_ns())/1e9))",
-            client_start,
-        )
-        if sender.poll() is not None:
-            finish(sender)
-        tx = json.loads(
-            ssh(
-                "cl-sender",
-                "sudo",
-                "python3",
-                f"{REPO}/scripts/remote/protpen_table_sender.py",
-                "--binary",
-                f"{REPO}/attacker/trafficgen/trafficgen",
-                "--interface",
-                sender_if,
-                "--profile",
-                "random",
-                "--source",
-                pressure["sender_ip"],
-                "--destination",
-                pressure["victim_ip"],
-                "--keys",
-                pressure["keys"],
-                "--packets-per-key",
-                pressure["packets_per_key"],
-                "--rate",
-                pressure["rate_pps"],
-                "--port",
-                pressure["destination_port"],
-                "--workers",
-                1,
-            ).stdout
-        )
-        pressure_report = {
-            "kind": "protpen-table-paced-pressure",
-            "trial_id": trial_id,
-            "configuration": pressure,
-            "sent": tx["sent"],
-            "start_monotonic_ns": tx["start_monotonic_ns"],
-            "end_monotonic_ns": tx["end_monotonic_ns"],
-            "sender_pps": tx["sent"] * 1e9 / (tx["end_monotonic_ns"] - tx["start_monotonic_ns"]),
-        }
+        pressure_report = send_pressure(pressure, sender_if, client_start, trial_id, sender)
         for process in (sender, receiver, nic):
             finish(process)
         reports = {

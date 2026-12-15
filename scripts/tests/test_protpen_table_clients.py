@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from protpen_table_clients import PACKET, MAGIC, compare, load_config
+from protpen_table_clients import MAGIC, PACKET, compare, load_config
 
 
 class ClientWorkloadTests(unittest.TestCase):
