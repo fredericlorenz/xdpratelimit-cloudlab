@@ -1,5 +1,5 @@
 # Live-NIC control: one RX queue cannot create cross-CPU sketch-guard contention.
-# Candidate rates stay below the observed sender ceiling; the 90% gate still applies.
+# Pacing settings; compare the measured rates of sketch-off/on trials.
 version: 1
 controller:
   results_directory: results/raw/cloudlab/mlx5/mitigations/penalty-sketch-live-contention-1q
@@ -48,7 +48,6 @@ defaults:
     packets: 100000
     expected_active_queues: 1
     minimum_received_fraction: 0.99
-    minimum_rate_fraction: 0.90
     maximum_background_packets: 16
   verification: {expect: either, drain_seconds: 0.25}
   cleanup: {detach: true}

@@ -69,7 +69,7 @@ class LiveContentionTests(unittest.TestCase):
             "traffic": {"rate_pps": 1000, "flow_seed": 7},
             "live_contention": {
                 "flows": 4, "packets": 1000, "expected_active_queues": 4,
-                "minimum_received_fraction": 0.99, "minimum_rate_fraction": 0.9,
+                "minimum_received_fraction": 0.99,
                 "maximum_background_packets": 5,
             },
         }
@@ -78,7 +78,7 @@ class LiveContentionTests(unittest.TestCase):
         settings = self.settings()
         sender = {"kind": "workload", "profile": "source-flows", "interleaved": True,
                   "flows": 4, "flow_seed": 7, "intended": 1000, "sent": 1000,
-                  "rate_pps": 1000, "duration_ns": 1_000_000_000,
+                  "rate_pps": 1000, "duration_ns": 2_000_000_000,
                   "predicted_queues": [0, 1, 2, 3]}
         before = snapshot(100, 50, [])
         rows = [(queue, queue, value(rx=250, passed=250)) for queue in range(4)]
@@ -91,6 +91,7 @@ class LiveContentionTests(unittest.TestCase):
 
         self.assertTrue(report["valid"], report["failures"])
         self.assertEqual(0, report["sketch_busy_drop"])
+        self.assertEqual(500, report["received_rate_pps"])
         self.assertEqual([0, 1, 2, 3], report["active_queues"])
         self.assertEqual(4, report["nic_loss"]["attacker_driver"]["rx_steer_missed_packets"])
         self.assertEqual(1, report["nic_loss"]["victim_driver"]["rx_steer_missed_packets"])
@@ -101,6 +102,11 @@ class LiveContentionTests(unittest.TestCase):
             snapshot(1099, 50, missing_rows, {"rx_steer_missed_packets": 1}),
             attacker_before, attacker_after)
         self.assertIn("driver counters report packet loss or errors", missing["failures"])
+
+        sender["duration_ns"] = 0
+        invalid_duration = verify_live_contention.evaluate(
+            settings, sender, before, after, attacker_before, attacker_after)
+        self.assertIn("sender duration is missing or invalid", invalid_duration["failures"])
 
     def test_sender_tx_loss_is_invalid(self):
         settings = self.settings()

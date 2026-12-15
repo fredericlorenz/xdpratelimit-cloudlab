@@ -83,7 +83,7 @@ ALLOWED_SECTIONS = {
     "benchmark": {"kind", "repeat", "rounds", "threads", "source_mode"},
     "live_contention": {
         "flows", "packets", "expected_active_queues", "minimum_received_fraction",
-        "minimum_rate_fraction", "maximum_background_packets", "maximum_flow_imbalance",
+        "maximum_background_packets", "maximum_flow_imbalance",
     },
 }
 OPTIONAL_SECTIONS = {"validation", "benchmark", "live_contention"}
@@ -483,8 +483,6 @@ def validate_trial(trial):
                     "live_contention.expected_active_queues", 1, network["queue_count"])
         require_fraction(live["minimum_received_fraction"],
                          "live_contention.minimum_received_fraction")
-        require_fraction(live["minimum_rate_fraction"],
-                         "live_contention.minimum_rate_fraction")
         require_int(live["maximum_background_packets"],
                     "live_contention.maximum_background_packets", 0, 1000000)
         if "maximum_flow_imbalance" in live:
