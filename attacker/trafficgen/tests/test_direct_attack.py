@@ -21,8 +21,7 @@ class DiscoveryTests(unittest.TestCase):
                 self.calls.append((label, len(flows), repeats, required))
                 return label in ("search-4", "confirm")
 
-        pool = [ChaffTuple(f"10.100.0.{index}", 20000 + index, 1235)
-                for index in range(1, 9)]
+        pool = [ChaffTuple(f"10.100.0.{index}", 20000 + index, 1235) for index in range(1, 9)]
         oracle = FakeOracle()
         learned = discover(oracle, pool, 2, 8, 3, 2, 5)
         self.assertEqual(learned, pool[:4])
@@ -45,8 +44,7 @@ class DiscoveryTests(unittest.TestCase):
                 self.calls.append((label, len(flows), repeats, required))
                 return label != "no-chaff-control"
 
-        pool = [ChaffTuple(f"10.100.0.{index}", 20000 + index, 1235)
-                for index in range(1, 9)]
+        pool = [ChaffTuple(f"10.100.0.{index}", 20000 + index, 1235) for index in range(1, 9)]
         validated = []
 
         def replayable(flows):
@@ -89,16 +87,21 @@ class ReplaySetTests(unittest.TestCase):
             "status": "complete",
             "set_confirmed": True,
             "configuration": configuration,
-            "learned_set": [{
-                "source": "10.100.0.1",
-                "source_port": 20001,
-                "destination_port": 1235,
-            }],
+            "learned_set": [
+                {
+                    "source": "10.100.0.1",
+                    "source_port": 20001,
+                    "destination_port": 1235,
+                }
+            ],
         }
-        settings = types.SimpleNamespace(**{
-            field: configuration[field] for field in configuration
-            if field != "candidate_network"
-        })
+        settings = types.SimpleNamespace(
+            **{
+                field: configuration[field]
+                for field in configuration
+                if field != "candidate_network"
+            }
+        )
         args = types.SimpleNamespace(candidate_network="10.100.0.0/16")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "set.json"

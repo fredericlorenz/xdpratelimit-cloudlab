@@ -57,6 +57,7 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "usage: %s BPF_OBJECT\n", argv[0]);
 		return 2;
 	}
+
 	packet.eth.h_proto = htons(ETH_P_IP);
 	packet.ip.version = 4;
 	packet.ip.ihl = 5;
@@ -74,6 +75,7 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "could not open BPF object\n");
 		return 1;
 	}
+
 	state_map = bpf_object__find_map_by_name(object, "rl_state");
 	sketch_map = bpf_object__find_map_by_name(object, "rl_sketch_tat");
 	guard_map = bpf_object__find_map_by_name(object, "rl_sketch_guard");
@@ -87,16 +89,19 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "could not configure test maps\n");
 		goto out;
 	}
+
 	if (bpf_object__load(object)) {
 		fprintf(stderr, "could not load test program\n");
 		goto out;
 	}
+
 	program = bpf_object__find_program_by_name(object, "xdp_ratelimit");
 	program_fd = program ? bpf_program__fd(program) : -1;
 	state_fd = bpf_map__fd(state_map);
 	sketch_fd = bpf_map__fd(sketch_map);
 	guard_fd = bpf_map__fd(guard_map);
 	config_fd = bpf_object__find_map_fd_by_name(object, "rl_config");
+
 	if (program_fd < 0 || state_fd < 0 || sketch_fd < 0 || guard_fd < 0 || config_fd < 0)
 		goto out;
 	if (bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY))
@@ -114,6 +119,7 @@ int main(int argc, char **argv) {
 		if (column[row] == (row + 1) * 16)
 			goto out;
 	}
+
 	// An overlapping packet drops even when its main entry already exists.
 	if (bpf_map_update_elem(guard_fd, &column[0], &one, BPF_ANY))
 		goto out;
@@ -121,9 +127,11 @@ int main(int argc, char **argv) {
 		goto out;
 	if (bpf_map_update_elem(guard_fd, &column[0], &zero, BPF_ANY))
 		goto out;
+
 	if (clock_gettime(CLOCK_MONOTONIC, &clock))
 		goto out;
 	inflated = (__u64)clock.tv_sec * RL_NSEC_PER_SEC + clock.tv_nsec + 20 * RL_NSEC_PER_SEC;
+
 	// An LRU miss uses the lower rows even when one cell contains unrelated debt.
 	if (bpf_map_update_elem(sketch_fd, &column[0], &inflated, BPF_ANY))
 		goto out;
@@ -137,6 +145,7 @@ int main(int argc, char **argv) {
 		goto out;
 	if (bpf_map_update_elem(sketch_fd, &column[0], &value, BPF_ANY))
 		goto out;
+
 	// An existing entry uses its exact debt even when every sketch row is high.
 	for (__u32 row = 0; row < 3; row++) {
 		if (bpf_map_update_elem(sketch_fd, &column[row], &inflated, BPF_ANY))
@@ -155,8 +164,10 @@ int main(int argc, char **argv) {
 	if (expect_packet(program_fd, &packet, XDP_DROP) || bpf_map_delete_elem(state_fd, &key) ||
 			expect_packet(program_fd, &packet, XDP_DROP))
 		goto out;
+
 	puts("penalty sketch: overlap, row isolation, exact hit, lost-state debt passed");
 	error = 0;
+
 out:
 	bpf_object__close(object);
 	return error;

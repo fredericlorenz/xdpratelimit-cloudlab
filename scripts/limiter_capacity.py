@@ -14,7 +14,7 @@ def resolve_capacity(settings, possible_cpus):
     if map_mode in LOCAL_LRU_MODES:
         entries_per_lru = limiter["entries_per_lru"]
         max_entries = entries_per_lru * possible_cpus
-        if max_entries > 0xffffffff:
+        if max_entries > 0xFFFFFFFF:
             raise TrialError("derived map capacity exceeds the BPF 32-bit limit")
         effective = entries_per_lru * len(active_cpus) if active_cpus is not None else None
         return {

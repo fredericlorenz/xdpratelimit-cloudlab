@@ -27,11 +27,12 @@ class ProfileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "profile.json"
             path.write_text(json.dumps(document), encoding="utf-8")
-            args = types.SimpleNamespace(oracle_profile=path,
-                                         flush_keys=None, burst_packets=None)
+            args = types.SimpleNamespace(oracle_profile=path, flush_keys=None, burst_packets=None)
             settings = resolve_oracle_settings(args)
-            self.assertEqual((settings.source, settings.burst_packets,
-                              settings.flush_keys), ("10.77.0.9", 10, 1024))
+            self.assertEqual(
+                (settings.source, settings.burst_packets, settings.flush_keys),
+                ("10.77.0.9", 10, 1024),
+            )
             args.flush_keys = 2048
             self.assertEqual(resolve_oracle_settings(args).flush_keys, 2048)
 
@@ -55,8 +56,7 @@ class ProfileTests(unittest.TestCase):
     def test_rejects_explicit_override_of_a_saved_target(self):
         args = types.SimpleNamespace(oracle_profile=None, source="10.77.0.9")
         with self.assertRaisesRegex(ValueError, "explicit source differs"):
-            resolve_oracle_settings(
-                args, source_target={"source": "10.77.0.2"})
+            resolve_oracle_settings(args, source_target={"source": "10.77.0.2"})
 
     def test_invalid_operational_values_are_rejected(self):
         args = types.SimpleNamespace(oracle_profile=None, deadline_ms=10, timeout_ms=10)
@@ -71,15 +71,19 @@ class CandidatePoolTests(unittest.TestCase):
             "method": "binary-oracle-group-testing",
             "status": "complete",
             "oracle_settings": {"source": "10.77.0.2"},
-            "selected_set": [{
-                "source": "10.100.0.1",
-                "source_port": 30000,
-                "destination_port": 1235,
-            }],
-            "evaluations": [{
-                "size": 1,
-                "steady_state_admissions": [True] * 50,
-            }],
+            "selected_set": [
+                {
+                    "source": "10.100.0.1",
+                    "source_port": 30000,
+                    "destination_port": 1235,
+                }
+            ],
+            "evaluations": [
+                {
+                    "size": 1,
+                    "steady_state_admissions": [True] * 50,
+                }
+            ],
         }
         flows, config = source_pool(document)
         self.assertEqual((len(flows), config["source"]), (1, "10.77.0.2"))
@@ -96,11 +100,13 @@ class CandidatePoolTests(unittest.TestCase):
                 "candidate_network": "10.100.0.0/16",
                 "chaff_port": 1235,
             },
-            "learned_set": [{
-                "source": "10.100.0.1",
-                "source_port": 30000,
-                "destination_port": 1235,
-            }],
+            "learned_set": [
+                {
+                    "source": "10.100.0.1",
+                    "source_port": 30000,
+                    "destination_port": 1235,
+                }
+            ],
         }
         self.assertEqual(1, len(source_pool(document)[0]))
         document["learned_set"][0]["destination_port"] = 1234

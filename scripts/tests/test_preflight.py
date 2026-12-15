@@ -47,11 +47,14 @@ class NoKeyFileTests(unittest.TestCase):
             (stages / "rank.py").touch()
             (stages / "direct.py").touch()
 
-            self.assertEqual([
-                "attacker/trafficgen/no_key.py",
-                "attacker/trafficgen/no_key_attack/direct.py",
-                "attacker/trafficgen/no_key_attack/rank.py",
-            ], no_key_files(repository))
+            self.assertEqual(
+                [
+                    "attacker/trafficgen/no_key.py",
+                    "attacker/trafficgen/no_key_attack/direct.py",
+                    "attacker/trafficgen/no_key_attack/rank.py",
+                ],
+                no_key_files(repository),
+            )
 
 
 if __name__ == "__main__":

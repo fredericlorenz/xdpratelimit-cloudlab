@@ -93,18 +93,21 @@ int main(int argc, char **argv) {
 
 	parse_ipv4("10.77.0.2", &opts.src_ip_be);
 	parse_ipv4("10.77.0.1", &opts.dst_ip_be);
+
 	if (parse_options(argc, argv, &opts) != 0) {
 		usage(argv[0]);
 		return EXIT_FAILURE;
 	}
 	if (resolve_packet_size(&opts) != 0)
 		return EXIT_FAILURE;
+
 	profile = find_profile(opts.profile_name);
 	if (!profile) {
 		fprintf(stderr, "Unknown profile: %s\n", opts.profile_name);
 		list_profiles();
 		return EXIT_FAILURE;
 	}
+
 	is_attack = strcmp(opts.profile_name, "attack") == 0;
 	chaff_profile = profile;
 	if (is_attack) {
@@ -114,6 +117,7 @@ int main(int argc, char **argv) {
 			return EXIT_FAILURE;
 		}
 	}
+
 	if (opts.rss_file && rss_load_file(opts.rss_file, &rss) < 0)
 		return EXIT_FAILURE;
 	if (strcmp(opts.profile_name, "timing") == 0)

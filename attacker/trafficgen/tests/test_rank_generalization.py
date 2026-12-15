@@ -18,16 +18,17 @@ def ranked_tuples():
     for suffix in rng.sample(range(1, 65535), 2000):
         port = rng.randrange(1024, 65536)
         same_class = all(
-            ((suffix & mask).bit_count() ^
-             (port & (mask ^ 0xFFFF)).bit_count()) % 2 == 0
+            ((suffix & mask).bit_count() ^ (port & (mask ^ 0xFFFF)).bit_count()) % 2 == 0
             for mask in masks
         )
         if same_class:
-            rows.append({
-                "source": str(ipaddress.IPv4Address(0x0A640000 | suffix)),
-                "source_port": port,
-                "destination_port": 1235,
-            })
+            rows.append(
+                {
+                    "source": str(ipaddress.IPv4Address(0x0A640000 | suffix)),
+                    "source_port": port,
+                    "destination_port": 1235,
+                }
+            )
         if len(rows) == 80:
             return rows, masks
 
@@ -53,11 +54,17 @@ class RankGeneralizationTests(unittest.TestCase):
 
         for row in predicted:
             suffix = int(ipaddress.IPv4Address(row["source"])) & 0xFFFF
-            self.assertTrue(all(
-                ((suffix & mask).bit_count() ^
-                 (row["source_port"] & (mask ^ 0xFFFF)).bit_count()) % 2 == 0
-                for mask in masks
-            ))
+            self.assertTrue(
+                all(
+                    (
+                        (suffix & mask).bit_count()
+                        ^ (row["source_port"] & (mask ^ 0xFFFF)).bit_count()
+                    )
+                    % 2
+                    == 0
+                    for mask in masks
+                )
+            )
 
     def test_holdout_sets_can_be_disjoint(self):
         rows, _masks = ranked_tuples()
@@ -69,18 +76,21 @@ class RankGeneralizationTests(unittest.TestCase):
         self.assertFalse(excluded & {row["source"] for row in second})
 
     def test_projection_rejects_an_uncovered_address(self):
-        model = fit_source_projection([
-            {
-                "source": "10.100.0.1",
-                "source_port": 1234,
-                "destination_port": 1235,
-            },
-            {
-                "source": "10.100.0.3",
-                "source_port": 5678,
-                "destination_port": 1235,
-            },
-        ], "10.100.0.0/16")
+        model = fit_source_projection(
+            [
+                {
+                    "source": "10.100.0.1",
+                    "source_port": 1234,
+                    "destination_port": 1235,
+                },
+                {
+                    "source": "10.100.0.3",
+                    "source_port": 5678,
+                    "destination_port": 1235,
+                },
+            ],
+            "10.100.0.0/16",
+        )
 
         with self.assertRaisesRegex(ValueError, "observed affine span"):
             predict_port(model, "10.100.0.2")

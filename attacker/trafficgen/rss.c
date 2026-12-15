@@ -140,6 +140,7 @@ int rss_load_file(const char *path, struct rss_config *rss) {
 					fclose(f);
 					return -1;
 				}
+
 				errno = 0;
 				queue = strtoul(tok, &end, 10);
 				if (errno || !end || *end != '\0' || queue > UINT32_MAX) {
@@ -148,6 +149,7 @@ int rss_load_file(const char *path, struct rss_config *rss) {
 					fclose(f);
 					return -1;
 				}
+
 				rss->indir[rss->indir_len++] = (uint32_t)queue;
 				tok = strtok(NULL, ", \t\r\n");
 			}
@@ -166,6 +168,7 @@ int rss_load_file(const char *path, struct rss_config *rss) {
 	int read_error = ferror(f);
 	free(line);
 	fclose(f);
+
 	if (read_error) {
 		fprintf(stderr, "Could not read RSS file %s\n", path);
 		return -1;
@@ -178,6 +181,7 @@ int rss_load_file(const char *path, struct rss_config *rss) {
 		fprintf(stderr, "RSS indirection table length must be a power of two\n");
 		return -1;
 	}
+
 	rss->loaded = 1;
 	return 0;
 }

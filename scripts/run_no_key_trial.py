@@ -57,9 +57,7 @@ def controller_source_state():
         "tracked_changes": subprocess.check_output(
             ["git", "-C", REPOSITORY_ROOT, "status", "--porcelain"], text=True
         ).strip(),
-        "sha256": {
-            name: text_sha256(REPOSITORY_ROOT / name) for name in CONTROLLER_FILES
-        },
+        "sha256": {name: text_sha256(REPOSITORY_ROOT / name) for name in CONTROLLER_FILES},
     }
 
 
@@ -72,8 +70,8 @@ def check_channel_policy(controller, config):
     script = (
         f"source {shell_join([f'{repo}/scripts/remote/common.sh'])}\n"
         f"iface=$(find_experiment_interface {shell_join([victim_ip])})\n"
-        "ethtool -l \"$iface\" | awk '/Current hardware settings:/ "
-        "{current=1; next} current && $1 == \"Combined:\" {print $2; exit}'\n"
+        'ethtool -l "$iface" | awk \'/Current hardware settings:/ '
+        '{current=1; next} current && $1 == "Combined:" {print $2; exit}\'\n'
     )
     result = controller.remote("victim", script, "check existing channels")
     current = result.stdout.strip()
@@ -113,7 +111,8 @@ def control_echo(controller, config, remote_directory, action, check=True):
         config["oracle"]["destination_port"],
     ]
     return controller.remote_command(
-        "victim", command, f"{action} no-key echo endpoint", check=check)
+        "victim", command, f"{action} no-key echo endpoint", check=check
+    )
 
 
 def cleanup_trial(controller, config, settings, remote_directory, state):
@@ -128,22 +127,25 @@ def cleanup_trial(controller, config, settings, remote_directory, state):
             errors.append(f"{label}: {error}")
 
     if state["echo_started"]:
-        attempt("stop echo endpoint", lambda: control_echo(
-            controller, config, remote_directory, "stop", check=False))
+        attempt(
+            "stop echo endpoint",
+            lambda: control_echo(controller, config, remote_directory, "stop", check=False),
+        )
     if state["attached"]:
         attempt("detach limiter", lambda: detach(controller, settings))
     if state["routes_owned"]:
-        errors.extend(remove_victim_routes(
-            controller, config["network"]["blackhole_routes"]))
+        errors.extend(remove_victim_routes(controller, config["network"]["blackhole_routes"]))
 
     return errors
 
 
-def capture_and_verify(controller, config, settings, capacity, trial_id,
-                       remote_directory, result_directory):
+def capture_and_verify(
+    controller, config, settings, capacity, trial_id, remote_directory, result_directory
+):
     capture_evidence(controller, settings, remote_directory)
     downloaded = download_if_present(
-        controller, "victim", remote_directory, result_directory, "evidence.json")
+        controller, "victim", remote_directory, result_directory, "evidence.json"
+    )
     if not downloaded:
         raise TrialError("victim evidence was not saved")
 
@@ -153,7 +155,8 @@ def capture_and_verify(controller, config, settings, capacity, trial_id,
     if not verification["valid"]:
         raise TrialError(
             "victim evidence did not confirm the no-key reset: "
-            + "; ".join(verification["failures"]))
+            + "; ".join(verification["failures"])
+        )
 
     return verification
 
@@ -186,26 +189,34 @@ def run_trial(config, controller, preflight, result_directory):
         prepare_nodes(controller, settings, remote_directory)
         resolve_attacker_interface(controller, config)
         attach_and_export(
-            controller, settings, trial_id, remote_directory,
-            capacity["derived_max_entries"])
+            controller, settings, trial_id, remote_directory, capacity["derived_max_entries"]
+        )
         state["attached"] = True
 
         for name in ("rss.conf", "victim-diagnostics.txt"):
             if not download_if_present(
-                    controller, "victim", remote_directory, result_directory, name):
+                controller, "victim", remote_directory, result_directory, name
+            ):
                 raise TrialError(f"victim did not save {name}")
 
         control_echo(controller, config, remote_directory, "start")
         state["echo_started"] = True
         for stage in WORKFLOW_STAGES[config["workflow"]["mode"]]:
             execute_stage(
-                controller, config, remote_directory, result_directory,
-                stage, manifest["stages"])
+                controller, config, remote_directory, result_directory, stage, manifest["stages"]
+            )
 
         manifest["status"] = "executed"
 
-    except (OSError, ValueError, KeyError, TrialError, subprocess.SubprocessError,
-            json.JSONDecodeError, KeyboardInterrupt) as error:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TrialError,
+        subprocess.SubprocessError,
+        json.JSONDecodeError,
+        KeyboardInterrupt,
+    ) as error:
         manifest["status"] = "failed"
         manifest["error"] = str(error) or type(error).__name__
 
@@ -213,26 +224,35 @@ def run_trial(config, controller, preflight, result_directory):
         if state["attached"]:
             try:
                 manifest["victim_verification"] = capture_and_verify(
-                    controller, config, settings, capacity, trial_id,
-                    remote_directory, result_directory)
-            except (OSError, ValueError, KeyError, TrialError,
-                    subprocess.SubprocessError, json.JSONDecodeError) as error:
+                    controller,
+                    config,
+                    settings,
+                    capacity,
+                    trial_id,
+                    remote_directory,
+                    result_directory,
+                )
+            except (
+                OSError,
+                ValueError,
+                KeyError,
+                TrialError,
+                subprocess.SubprocessError,
+                json.JSONDecodeError,
+            ) as error:
                 manifest["status"] = "failed"
                 manifest["evidence_error"] = str(error)
 
-        cleanup_errors = cleanup_trial(
-            controller, config, settings, remote_directory, state)
+        cleanup_errors = cleanup_trial(controller, config, settings, remote_directory, state)
         if cleanup_errors:
             manifest["status"] = "failed"
             manifest["cleanup_errors"] = cleanup_errors
 
         if manifest["status"] == "executed":
             try:
-                outcome = workflow_outcome(
-                    result_directory, config["workflow"]["mode"])
+                outcome = workflow_outcome(result_directory, config["workflow"]["mode"])
                 manifest["workflow_outcome"] = outcome
-                manifest["status"] = (
-                    "passed" if outcome["outcome"] == "completed" else "failed")
+                manifest["status"] = "passed" if outcome["outcome"] == "completed" else "failed"
             except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
                 manifest["status"] = "failed"
                 manifest["finalization_error"] = str(error)
@@ -282,18 +302,15 @@ def main(argv=None):
 
         results_root = Path(config["controller"]["results_directory"])
         results_root.mkdir(parents=True, exist_ok=True)
-        result_directory = results_root / (
-            f"no-key-{config['workflow']['mode']}-{time.time_ns()}")
+        result_directory = results_root / (f"no-key-{config['workflow']['mode']}-{time.time_ns()}")
         result_directory.mkdir(parents=True, exist_ok=False)
         shutil.copyfile(args.config, result_directory / "input-config.yaml")
         write_json(result_directory / "config.json", config)
-        write_json(
-            result_directory / "controller-source.json", controller_source_state())
+        write_json(result_directory / "controller-source.json", controller_source_state())
 
         log_path = result_directory / "orchestrator.log"
         log_path.touch()
-        controller = RemoteController(
-            args.victim, args.attacker, config["controller"], log_path)
+        controller = RemoteController(args.victim, args.attacker, config["controller"], log_path)
         commit, hashes, possible_cpus = verify_remote_sync(controller)
         preflight = {
             "commit": commit,
@@ -301,19 +318,28 @@ def main(argv=None):
             "possible_cpus": possible_cpus,
         }
         passed = run_trial(config, controller, preflight, result_directory)
-        manifest = json.loads(
-            (result_directory / "manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads((result_directory / "manifest.json").read_text(encoding="utf-8"))
         victim = manifest.get("victim_verification", {}).get("outcome", "unknown")
         workflow = manifest.get("workflow_outcome", {}).get("outcome", "unknown")
         print(
             f"{'PASS' if passed else 'FAIL'}: victim={victim}, "
-            f"workflow={workflow}: {result_directory}")
+            f"workflow={workflow}: {result_directory}"
+        )
         return 0 if passed else 1
 
-    except (OSError, ValueError, KeyError, TrialError,
-            subprocess.SubprocessError, json.JSONDecodeError) as error:
-        if ("result_directory" in locals() and result_directory.is_dir() and
-                not (result_directory / "manifest.json").exists()):
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TrialError,
+        subprocess.SubprocessError,
+        json.JSONDecodeError,
+    ) as error:
+        if (
+            "result_directory" in locals()
+            and result_directory.is_dir()
+            and not (result_directory / "manifest.json").exists()
+        ):
             failure = {
                 "version": 1,
                 "kind": "no_key_trial",

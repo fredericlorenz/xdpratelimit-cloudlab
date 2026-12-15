@@ -68,6 +68,7 @@ static int read_counts(int fd, struct counts *out) {
 		free(values);
 		return -1;
 	}
+
 	*out = (struct counts){};
 	for (int cpu = 0; cpu < ncpu; cpu++) {
 		struct rl_stats *s = (void *)(values + cpu * stride);
@@ -79,6 +80,7 @@ static int read_counts(int fd, struct counts *out) {
 		out->rate += s->sketch_rate_drop;
 		out->fail += s->sketch_fail_drop;
 	}
+
 	free(values);
 	return 0;
 }
@@ -111,6 +113,7 @@ static int run_batch(int program_fd, int stats_fd, const struct frame *packet, c
 
 	if (read_counts(stats_fd, &before))
 		return -1;
+
 	for (int i = 0; i < threads; i++) {
 		workers[i] = (struct worker){ .packet = *packet,
 			.ready = &ready,
@@ -126,6 +129,7 @@ static int run_batch(int program_fd, int stats_fd, const struct frame *packet, c
 		}
 		started++;
 	}
+
 	while (atomic_load(&ready) != started)
 		sched_yield();
 	start = nanoseconds();
@@ -135,6 +139,7 @@ static int run_batch(int program_fd, int stats_fd, const struct frame *packet, c
 		if (workers[i].error)
 			error = -1;
 	}
+
 	*wall_ns = nanoseconds() - start;
 	if (error || read_counts(stats_fd, &after))
 		return -1;
@@ -186,6 +191,7 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "fewer allowed CPUs than requested threads\n");
 		return 2;
 	}
+
 	packet.eth.h_proto = htons(ETH_P_IP);
 	packet.ip.version = 4;
 	packet.ip.ihl = 5;
@@ -200,6 +206,7 @@ int main(int argc, char **argv) {
 	object = bpf_object__open_file(argv[1], NULL);
 	if (libbpf_get_error(object))
 		return 1;
+
 	state = bpf_object__find_map_by_name(object, "rl_state");
 	sketch = bpf_object__find_map_by_name(object, "rl_sketch_tat");
 	guard = bpf_object__find_map_by_name(object, "rl_sketch_guard");
@@ -210,8 +217,10 @@ int main(int argc, char **argv) {
 	if (bpf_map__set_max_entries(sketch, rows * columns) ||
 			bpf_map__set_max_entries(guard, columns))
 		goto out;
+
 	if (bpf_object__load(object))
 		goto out;
+
 	program = bpf_object__find_program_by_name(object, "xdp_ratelimit");
 	program_fd = program ? bpf_program__fd(program) : -1;
 	stats_fd = bpf_object__find_map_fd_by_name(object, "rl_stats");
@@ -221,6 +230,7 @@ int main(int argc, char **argv) {
 		goto out;
 	if (bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY))
 		goto out;
+
 	// Give every source a main-map entry before timing existing-source traffic.
 	for (int i = 0; i < (separate ? threads : 1); i++) {
 		LIBBPF_OPTS(bpf_test_run_opts, opts, .data_in = &packet, .data_size_in = sizeof(packet));
@@ -228,23 +238,27 @@ int main(int argc, char **argv) {
 		if (bpf_prog_test_run_opts(program_fd, &opts) || opts.retval != XDP_PASS)
 			goto out;
 	}
+
 	packet.ip.saddr = htonl(0xc0000202U);
 	fprintf(stdout,
 			"{\"method\":\"BPF_PROG_TEST_RUN\",\"path\":\"concurrent-existing-source\","
 			"\"feature\":\"penalty-sketch\",\"threads\":%d,\"repeat\":%d,\"rounds\":%d,"
 			"\"sketch_rows\":%d,\"sketch_columns\":%d,\"source_mode\":\"%s\",\"samples\":[",
 			threads, repeat, rounds, rows, columns, argv[7]);
+
 	for (int round = 0; round < rounds; round++) {
 		for (int step = 0; step < 2; step++) {
 			struct counts counts;
 			uint64_t wall;
 			int enabled = (round & 1) ^ step;
 			config.sketch_rows = enabled ? rows : 0;
+
 			if (bpf_map_update_elem(config_fd, &zero, &config, BPF_ANY))
 				goto out;
 			if (run_batch(program_fd, stats_fd, &packet, cpus, threads, repeat, separate, &counts,
 						&wall))
 				goto out;
+
 			fprintf(stdout,
 					"%s{\"enabled\":%s,\"rx\":%llu,\"passed\":%llu,\"dropped\":%llu,\"busy\":%llu,"
 					"\"contention\":%llu,\"rate\":%llu,\"fail\":%llu,\"wall_ns\":%llu}",
@@ -256,8 +270,10 @@ int main(int argc, char **argv) {
 			first = 0;
 		}
 	}
+
 	puts("]}");
 	error = 0;
+
 out:
 	bpf_object__close(object);
 	return error;

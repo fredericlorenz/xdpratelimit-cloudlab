@@ -5,6 +5,7 @@ import argparse
 import re
 import sys
 
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -32,8 +33,9 @@ def main():
     if len(key_match.group(1).split(":")) > 128:
         sys.exit("RSS hash key exceeds the supported 128 bytes")
 
-    functions = re.search(r"RSS hash function:(.*?)(?:RSS input transformation:|\Z)",
-                          text, re.S | re.I)
+    functions = re.search(
+        r"RSS hash function:(.*?)(?:RSS input transformation:|\Z)", text, re.S | re.I
+    )
     if functions and not re.search(r"\btoeplitz:\s*on\b", functions.group(1), re.I):
         sys.exit("RSS prediction requires the ordinary Toeplitz hash function")
     transformations = re.search(r"RSS input transformation:(.*)", text, re.S | re.I)
@@ -59,6 +61,7 @@ def main():
     print(f"key={key_match.group(1).lower()}")
     print(f"indir={','.join(str(x) for x in indir)}")
     print(f"xfrm={transform}")
+
 
 if __name__ == "__main__":
     main()

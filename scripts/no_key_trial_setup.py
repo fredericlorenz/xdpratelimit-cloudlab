@@ -1,6 +1,5 @@
 """Build remote commands for no-key experiment stages."""
 
-
 STAGE_FILES = {
     "profile": ("oracle-profile.json", "working-set.json"),
     "direct": ("direct-replay.json",),
@@ -34,8 +33,13 @@ def executable(config):
     entrypoint = f"{controller['remote_repository']}/attacker/trafficgen/no_key.py"
 
     return [
-        "sudo", "timeout", "--signal=TERM", "--kill-after=5s", f"{timeout}s",
-        "python3", entrypoint,
+        "sudo",
+        "timeout",
+        "--signal=TERM",
+        "--kill-after=5s",
+        f"{timeout}s",
+        "python3",
+        entrypoint,
     ]
 
 
@@ -45,27 +49,48 @@ def profile_command(config, remote_directory):
     workflow = config["workflow"]
 
     return executable(config) + [
-        "profile", "--probe-eviction",
-        "--interface", oracle["interface"],
-        "--source", network["attacker_experiment_ip"],
-        "--destination", network["victim_experiment_ip"],
-        "--source-port", oracle["source_port"],
-        "--destination-port", oracle["destination_port"],
-        "--chaff-port", oracle["chaff_port"],
-        "--candidate-network", oracle["candidate_network"],
-        "--flush-network", oracle["flush_network"],
-        "--flush-keys", workflow["flush_keys"],
-        "--chaff-packets-per-key", workflow["chaff_packets_per_key"],
-        "--max-online-packets", workflow["max_online_packets"],
-        "--quiet-ms", workflow["quiet_ms"],
-        "--rounds", workflow["rounds"],
-        "--max-burst", workflow["max_burst"],
-        "--initial-keys", workflow["initial_keys"],
-        "--max-keys", workflow["max_keys"],
-        "--candidate-seed", workflow["seed"],
-        "--validation-cycles", workflow["profile_cycles"],
-        "--set-output", f"{remote_directory}/working-set.json",
-        "--output", f"{remote_directory}/oracle-profile.json",
+        "profile",
+        "--probe-eviction",
+        "--interface",
+        oracle["interface"],
+        "--source",
+        network["attacker_experiment_ip"],
+        "--destination",
+        network["victim_experiment_ip"],
+        "--source-port",
+        oracle["source_port"],
+        "--destination-port",
+        oracle["destination_port"],
+        "--chaff-port",
+        oracle["chaff_port"],
+        "--candidate-network",
+        oracle["candidate_network"],
+        "--flush-network",
+        oracle["flush_network"],
+        "--flush-keys",
+        workflow["flush_keys"],
+        "--chaff-packets-per-key",
+        workflow["chaff_packets_per_key"],
+        "--max-online-packets",
+        workflow["max_online_packets"],
+        "--quiet-ms",
+        workflow["quiet_ms"],
+        "--rounds",
+        workflow["rounds"],
+        "--max-burst",
+        workflow["max_burst"],
+        "--initial-keys",
+        workflow["initial_keys"],
+        "--max-keys",
+        workflow["max_keys"],
+        "--candidate-seed",
+        workflow["seed"],
+        "--validation-cycles",
+        workflow["profile_cycles"],
+        "--set-output",
+        f"{remote_directory}/working-set.json",
+        "--output",
+        f"{remote_directory}/oracle-profile.json",
     ]
 
 
@@ -73,12 +98,18 @@ def direct_command(config, remote_directory):
     workflow = config["workflow"]
 
     return executable(config) + [
-        "direct", "replay",
-        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
-        "--candidate-network", config["oracle"]["candidate_network"],
-        "--set-file", f"{remote_directory}/working-set.json",
-        "--cycles", workflow["replay_cycles"],
-        "--output", f"{remote_directory}/direct-replay.json",
+        "direct",
+        "replay",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--candidate-network",
+        config["oracle"]["candidate_network"],
+        "--set-file",
+        f"{remote_directory}/working-set.json",
+        "--cycles",
+        workflow["replay_cycles"],
+        "--output",
+        f"{remote_directory}/direct-replay.json",
     ]
 
 
@@ -87,15 +118,24 @@ def rank_command(config, remote_directory):
 
     return executable(config) + [
         "rank",
-        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
-        "--source-file", f"{remote_directory}/working-set.json",
-        "--train", workflow["rank_trials"],
-        "--subset-size", workflow["rank_subset_size"],
-        "--calibration-sizes", size_argument(workflow["rank_calibration_sizes"]),
-        "--calibration-repeats", workflow["rank_calibration_repeats"],
-        "--evaluation-sizes", size_argument(workflow["rank_evaluation_sizes"]),
-        "--seed", workflow["seed"],
-        "--output", f"{remote_directory}/rank-result.json",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--source-file",
+        f"{remote_directory}/working-set.json",
+        "--train",
+        workflow["rank_trials"],
+        "--subset-size",
+        workflow["rank_subset_size"],
+        "--calibration-sizes",
+        size_argument(workflow["rank_calibration_sizes"]),
+        "--calibration-repeats",
+        workflow["rank_calibration_repeats"],
+        "--evaluation-sizes",
+        size_argument(workflow["rank_evaluation_sizes"]),
+        "--seed",
+        workflow["seed"],
+        "--output",
+        f"{remote_directory}/rank-result.json",
     ]
 
 
@@ -104,11 +144,16 @@ def blind_command(config, remote_directory):
     workflow = config["workflow"]
     command = executable(config) + [
         "blind-sweep",
-        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
-        "--source-network", oracle["candidate_network"],
-        "--trials", workflow["blind_trials"],
-        "--seed", workflow["seed"],
-        "--output", f"{remote_directory}/blind-sweep.json",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--source-network",
+        oracle["candidate_network"],
+        "--trials",
+        workflow["blind_trials"],
+        "--seed",
+        workflow["seed"],
+        "--output",
+        f"{remote_directory}/blind-sweep.json",
     ]
 
     for size in workflow["blind_sizes"]:
@@ -123,15 +168,24 @@ def class_model_command(config, remote_directory):
 
     return executable(config) + [
         "learn-class-model",
-        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
-        "--source-file", f"{remote_directory}/working-set.json",
-        "--source-network", oracle["candidate_network"],
-        "--flush-keys", workflow["flush_keys"],
-        "--max-online-packets", workflow["max_online_packets"],
-        "--seed", workflow["seed"],
-        "--output", f"{remote_directory}/class-model-result.json",
-        "--model-output", f"{remote_directory}/rss-class-model.json",
-        "--schedule-output", f"{remote_directory}/class-model-schedule.json",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--source-file",
+        f"{remote_directory}/working-set.json",
+        "--source-network",
+        oracle["candidate_network"],
+        "--flush-keys",
+        workflow["flush_keys"],
+        "--max-online-packets",
+        workflow["max_online_packets"],
+        "--seed",
+        workflow["seed"],
+        "--output",
+        f"{remote_directory}/class-model-result.json",
+        "--model-output",
+        f"{remote_directory}/rss-class-model.json",
+        "--schedule-output",
+        f"{remote_directory}/class-model-schedule.json",
     ]
 
 
@@ -140,10 +194,14 @@ def class_model_replay_command(config, remote_directory):
 
     return executable(config) + [
         "replay-schedule",
-        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
-        "--sequence-file", f"{remote_directory}/class-model-schedule.json",
-        "--cycles", workflow["replay_cycles"],
-        "--output", f"{remote_directory}/class-model-replay.json",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--sequence-file",
+        f"{remote_directory}/class-model-schedule.json",
+        "--cycles",
+        workflow["replay_cycles"],
+        "--output",
+        f"{remote_directory}/class-model-replay.json",
     ]
 
 
@@ -152,12 +210,18 @@ def rank_generalization_command(config, remote_directory):
     workflow = config["workflow"]
     command = executable(config) + [
         "validate-rank-generalization",
-        "--oracle-profile", f"{remote_directory}/oracle-profile.json",
-        "--rank-result", f"{remote_directory}/rank-result.json",
-        "--source-network", oracle["candidate_network"],
-        "--repeats", workflow["generalization_repeats"],
-        "--seed", workflow["seed"],
-        "--output", f"{remote_directory}/rank-generalization.json",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--rank-result",
+        f"{remote_directory}/rank-result.json",
+        "--source-network",
+        oracle["candidate_network"],
+        "--repeats",
+        workflow["generalization_repeats"],
+        "--seed",
+        workflow["seed"],
+        "--output",
+        f"{remote_directory}/rank-generalization.json",
     ]
 
     for count in workflow["generalization_counts"]:

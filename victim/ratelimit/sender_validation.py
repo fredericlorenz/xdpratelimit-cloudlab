@@ -32,8 +32,12 @@ class AdmissionMap:
         self.lib = ctypes.CDLL(library, use_errno=True)
         self.lib.bpf_obj_get.argtypes = [ctypes.c_char_p]
         self.lib.bpf_obj_get.restype = ctypes.c_int
-        self.lib.bpf_map_update_elem.argtypes = [ctypes.c_int, ctypes.c_void_p,
-                                                 ctypes.c_void_p, ctypes.c_uint64]
+        self.lib.bpf_map_update_elem.argtypes = [
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+        ]
         self.lib.bpf_map_update_elem.restype = ctypes.c_int
         self.fd = self.lib.bpf_obj_get(os.fsencode(pin))
         if self.fd < 0:
@@ -41,11 +45,9 @@ class AdmissionMap:
             raise OSError(error, os.strerror(error), str(pin))
 
     def authorize(self, source, expires_ns):
-        key = (ctypes.c_ubyte * 4).from_buffer_copy(
-            ipaddress.IPv4Address(source).packed)
+        key = (ctypes.c_ubyte * 4).from_buffer_copy(ipaddress.IPv4Address(source).packed)
         value = ctypes.c_uint64(expires_ns)
-        result = self.lib.bpf_map_update_elem(self.fd, ctypes.byref(key),
-                                              ctypes.byref(value), 0)
+        result = self.lib.bpf_map_update_elem(self.fd, ctypes.byref(key), ctypes.byref(value), 0)
         if result:
             error = ctypes.get_errno() or -result
             raise OSError(error, os.strerror(error), source)
@@ -58,8 +60,13 @@ class AdmissionMap:
 
 
 def _tag(secret, source, destination, port, body):
-    message = (DOMAIN + ipaddress.IPv4Address(source).packed +
-               ipaddress.IPv4Address(destination).packed + struct.pack("!H", port) + body)
+    message = (
+        DOMAIN
+        + ipaddress.IPv4Address(source).packed
+        + ipaddress.IPv4Address(destination).packed
+        + struct.pack("!H", port)
+        + body
+    )
     return hmac.new(secret, message, hashlib.sha256).digest()[:16]
 
 
@@ -71,8 +78,9 @@ def make_challenge(secret, source, destination, port, request, now_ns=None):
     return CHALLENGE + body + _tag(secret, source, destination, port, body)
 
 
-def response_expiry(secret, source, destination, port, response, now_ns=None,
-                    lifetime_ns=COOKIE_LIFETIME_NS):
+def response_expiry(
+    secret, source, destination, port, response, now_ns=None, lifetime_ns=COOKIE_LIFETIME_NS
+):
     """Return the signed absolute expiry, or None for an invalid response."""
     if len(response) != PACKET_LENGTH or not response.startswith(RESPONSE):
         return None
@@ -87,8 +95,9 @@ def response_expiry(secret, source, destination, port, response, now_ns=None,
     return issued_ns + lifetime_ns
 
 
-def handle_packet(payload, peer, destination, port, secret, admission_map,
-                  lifetime_ns=COOKIE_LIFETIME_NS):
+def handle_packet(
+    payload, peer, destination, port, secret, admission_map, lifetime_ns=COOKIE_LIFETIME_NS
+):
     if len(payload) != PACKET_LENGTH:
         return None
     source = peer[0]
@@ -96,8 +105,9 @@ def handle_packet(payload, peer, destination, port, secret, admission_map,
         return make_challenge(secret, source, destination, port, payload)
     if not payload.startswith(RESPONSE):
         return None
-    expires_ns = response_expiry(secret, source, destination, port, payload,
-                                 lifetime_ns=lifetime_ns)
+    expires_ns = response_expiry(
+        secret, source, destination, port, payload, lifetime_ns=lifetime_ns
+    )
     if expires_ns is None:
         return None
     try:
@@ -114,8 +124,7 @@ def validate_client(source, destination, port, interface=None):
     peer = (destination, port)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
         if interface:
-            client.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                              interface.encode() + b"\0")
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
         client.bind((source, 0))
         client.settimeout(2)
         for _ in range(3):
@@ -124,8 +133,12 @@ def validate_client(source, destination, port, interface=None):
                 reply, sender = client.recvfrom(2048)
             except socket.timeout:
                 continue
-            if (sender != peer or len(reply) != PACKET_LENGTH or
-                    not reply.startswith(CHALLENGE) or reply[12:24] != nonce):
+            if (
+                sender != peer
+                or len(reply) != PACKET_LENGTH
+                or not reply.startswith(CHALLENGE)
+                or reply[12:24] != nonce
+            ):
                 continue
             client.sendto(RESPONSE + reply[4:], peer)
             try:

@@ -17,18 +17,21 @@ def source_pool(document):
     if document.get("schema_version") != 1:
         raise ValueError("source file must use schema version 1")
 
-    if (document.get("status") == "complete" and
-            document.get("set_confirmed") is True):
+    if document.get("status") == "complete" and document.get("set_confirmed") is True:
         entries = document.get("learned_set")
         config = document.get("configuration")
-    elif (document.get("method") == "binary-oracle-group-testing" and
-          document.get("status") == "complete"):
+    elif (
+        document.get("method") == "binary-oracle-group-testing"
+        and document.get("status") == "complete"
+    ):
         entries = document.get("selected_set")
         config = document.get("oracle_settings")
-        if not any(row.get("size") == len(entries or []) and
-                   len(row.get("steady_state_admissions", [])) == 50 and
-                   all(row["steady_state_admissions"])
-                   for row in document.get("evaluations", [])):
+        if not any(
+            row.get("size") == len(entries or [])
+            and len(row.get("steady_state_admissions", [])) == 50
+            and all(row["steady_state_admissions"])
+            for row in document.get("evaluations", [])
+        ):
             raise ValueError("ranked source lacks successful continuous validation")
     else:
         raise ValueError("source file has no confirmed batch")
@@ -47,6 +50,7 @@ def source_pool(document):
         if any(ipaddress.IPv4Address(flow.source) not in network for flow in flows):
             raise ValueError("source file contains a key outside its candidate network")
     if "chaff_port" in config and any(
-            flow.destination_port != config["chaff_port"] for flow in flows):
+        flow.destination_port != config["chaff_port"] for flow in flows
+    ):
         raise ValueError("source file contains an unexpected destination port")
     return flows, config

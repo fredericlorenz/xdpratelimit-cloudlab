@@ -70,21 +70,24 @@ class NoKeyControllerTests(unittest.TestCase):
         self.assertNotIn("rss.conf", json.dumps(document))
 
     @patch("run_no_key_trial.cleanup_remote_trial")
-    @patch("run_no_key_trial.workflow_outcome",
-           return_value={"kind": "direct-replay", "outcome": "completed"})
-    @patch("run_no_key_trial.verify_victim_evidence",
-           return_value={"valid": True, "outcome": "reset-confirmed", "failures": []})
+    @patch(
+        "run_no_key_trial.workflow_outcome",
+        return_value={"kind": "direct-replay", "outcome": "completed"},
+    )
+    @patch(
+        "run_no_key_trial.verify_victim_evidence",
+        return_value={"valid": True, "outcome": "reset-confirmed", "failures": []},
+    )
     @patch("run_no_key_trial.capture_evidence")
     @patch("run_no_key_trial.attach_and_export")
     @patch("run_no_key_trial.prepare_nodes")
     def test_completed_trial_verifies_evidence_and_cleans_up(
-            self, _prepare, _attach, _capture, _verify, _outcome, cleanup):
+        self, _prepare, _attach, _capture, _verify, _outcome, cleanup
+    ):
         controller = Mock()
         controller.settings = configuration()["controller"]
-        controller.remote.return_value = SimpleNamespace(
-            returncode=0, stdout="", stderr="")
-        controller.remote_command.return_value = SimpleNamespace(
-            returncode=0, stdout="", stderr="")
+        controller.remote.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
+        controller.remote_command.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
 
         def download(_role, remote_path, local_path, _label):
             name = Path(remote_path).name
@@ -107,15 +110,18 @@ class NoKeyControllerTests(unittest.TestCase):
                 target.write_text("diagnostic\n", encoding="utf-8")
 
         controller.download.side_effect = download
-        with tempfile.TemporaryDirectory() as directory, \
-                patch("run_no_key_trial.time.time_ns", return_value=123):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("run_no_key_trial.time.time_ns", return_value=123),
+        ):
             result_directory = Path(directory)
             passed = run_trial(
-                configuration(), controller,
+                configuration(),
+                controller,
                 {"possible_cpus": 4, "commit": "abc", "sha256": {}},
-                result_directory)
-            manifest = json.loads(
-                (result_directory / "manifest.json").read_text(encoding="utf-8"))
+                result_directory,
+            )
+            manifest = json.loads((result_directory / "manifest.json").read_text(encoding="utf-8"))
 
         self.assertTrue(passed)
         self.assertEqual("passed", manifest["status"])

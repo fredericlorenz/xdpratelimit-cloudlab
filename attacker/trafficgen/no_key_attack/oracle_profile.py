@@ -27,28 +27,40 @@ DEFAULTS = {
     "max_online_packets": 4_000_000,
 }
 TARGET_FIELDS = (
-    "interface", "source", "destination", "source_port", "destination_port",
+    "interface",
+    "source",
+    "destination",
+    "source_port",
+    "destination_port",
     "chaff_port",
 )
 POSITIVE_FIELDS = (
-    "flush_keys", "anchor_timeout_ms", "timeout_ms", "deadline_ms",
-    "recovery_wait_ms", "burst_packets", "chaff_packets_per_key",
+    "flush_keys",
+    "anchor_timeout_ms",
+    "timeout_ms",
+    "deadline_ms",
+    "recovery_wait_ms",
+    "burst_packets",
+    "chaff_packets_per_key",
     "max_online_packets",
 )
 NONNEGATIVE_FIELDS = ("seed", "settle_ms", "pace_us")
 
 
 def add_profile_options(parser, *, timing=True):
-    parser.add_argument("--oracle-profile", type=Path,
-                        help="attacker-only calibration JSON")
-    parser.add_argument("--burst-packets", type=int,
-                        help="admitted packets needed to exhaust a fresh target")
-    parser.add_argument("--chaff-packets-per-key", type=int,
-                        help="packets sent per distinct chaff source key")
-    parser.add_argument("--recovery-wait-ms", type=int,
-                        help="wait before retrying an unavailable anchor")
-    parser.add_argument("--max-online-packets", type=int,
-                        help="hard ceiling for packets sent by this process")
+    parser.add_argument("--oracle-profile", type=Path, help="attacker-only calibration JSON")
+    parser.add_argument(
+        "--burst-packets", type=int, help="admitted packets needed to exhaust a fresh target"
+    )
+    parser.add_argument(
+        "--chaff-packets-per-key", type=int, help="packets sent per distinct chaff source key"
+    )
+    parser.add_argument(
+        "--recovery-wait-ms", type=int, help="wait before retrying an unavailable anchor"
+    )
+    parser.add_argument(
+        "--max-online-packets", type=int, help="hard ceiling for packets sent by this process"
+    )
     if timing:
         parser.add_argument("--timeout-ms", type=int)
         parser.add_argument("--anchor-timeout-ms", type=int)
@@ -59,9 +71,11 @@ def add_profile_options(parser, *, timing=True):
 
 def load_profile(path):
     document = json.loads(Path(path).read_text(encoding="utf-8"))
-    if (document.get("schema_version") != 1 or
-            document.get("kind") != "attacker_oracle_profile" or
-            document.get("status") != "complete"):
+    if (
+        document.get("schema_version") != 1
+        or document.get("kind") != "attacker_oracle_profile"
+        or document.get("status") != "complete"
+    ):
         raise ValueError("oracle profile is not a completed calibration")
 
     target = document.get("target", {})
@@ -69,8 +83,9 @@ def load_profile(path):
     if not isinstance(target, dict) or not isinstance(operating, dict):
         raise ValueError("oracle profile has invalid target or operational values")
 
-    unknown = (set(target) - set(TARGET_FIELDS) |
-               set(operating) - (set(DEFAULTS) - set(TARGET_FIELDS)))
+    unknown = set(target) - set(TARGET_FIELDS) | set(operating) - (
+        set(DEFAULTS) - set(TARGET_FIELDS)
+    )
     if unknown:
         raise ValueError(f"oracle profile contains unsupported fields: {sorted(unknown)}")
     return document
@@ -87,8 +102,11 @@ def ipv4(value, name):
 
 
 def validate_settings(values):
-    if (not isinstance(values["interface"], str) or not values["interface"] or
-            "\0" in values["interface"]):
+    if (
+        not isinstance(values["interface"], str)
+        or not values["interface"]
+        or "\0" in values["interface"]
+    ):
         raise ValueError("interface must be a nonempty NIC name")
 
     source = ipv4(values["source"], "source")

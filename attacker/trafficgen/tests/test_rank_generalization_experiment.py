@@ -16,11 +16,13 @@ def model():
 
     for source_delta in [0, *(1 << bit for bit in range(16))]:
         suffix = base_suffix ^ source_delta
-        rows.append({
-            "source": str(ipaddress.IPv4Address(0x0A640000 | suffix)),
-            "source_port": base_port ^ source_delta,
-            "destination_port": 1235,
-        })
+        rows.append(
+            {
+                "source": str(ipaddress.IPv4Address(0x0A640000 | suffix)),
+                "source_port": base_port ^ source_delta,
+                "destination_port": 1235,
+            }
+        )
 
     return fit_source_projection(rows, "10.100.0.0/16")
 
@@ -31,11 +33,13 @@ class FakeOracle:
 
     def trial(self, flows, label):
         admitted = label.startswith("predicted-")
-        self.trials.append({
-            "keys": len(flows),
-            "admitted": admitted,
-            "retry_elapsed_ms": 4.5,
-        })
+        self.trials.append(
+            {
+                "keys": len(flows),
+                "admitted": admitted,
+                "retry_elapsed_ms": 4.5,
+            }
+        )
         return admitted
 
 
@@ -47,10 +51,7 @@ class RankGeneralizationExperimentTests(unittest.TestCase):
         self.assertEqual(4, len(holdouts))
         self.assertEqual(8, len(schedules))
         self.assertEqual(30, len(set(all_sources)))
-        self.assertTrue(all(
-            len(schedule["flows"]) == schedule["count"]
-            for schedule in schedules
-        ))
+        self.assertTrue(all(len(schedule["flows"]) == schedule["count"] for schedule in schedules))
 
     def test_interleaves_and_records_each_schedule(self):
         holdouts, schedules = build_holdouts(model(), [7], [31, 32])
@@ -61,14 +62,12 @@ class RankGeneralizationExperimentTests(unittest.TestCase):
 
         self.assertEqual("complete", result["status"])
         self.assertEqual(8, len(result["trials"]))
-        self.assertEqual(4, sum(
-            row["admitted"] for row in result["trials"]
-            if row["kind"] == "predicted"
-        ))
-        self.assertFalse(any(
-            row["admitted"] for row in result["trials"]
-            if row["kind"] == "control"
-        ))
+        self.assertEqual(
+            4, sum(row["admitted"] for row in result["trials"] if row["kind"] == "predicted")
+        )
+        self.assertFalse(
+            any(row["admitted"] for row in result["trials"] if row["kind"] == "control")
+        )
 
 
 if __name__ == "__main__":

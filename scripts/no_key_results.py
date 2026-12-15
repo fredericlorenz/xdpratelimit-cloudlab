@@ -40,37 +40,41 @@ def verify_victim_evidence(evidence, config, capacity, trial_id):
         }
 
     limiter = config["limiter"]
-    require(actual_entries == capacity["derived_max_entries"],
-            "actual state-map capacity differs from the resolved capacity")
-    require(observed_config["trial_id"] == trial_id,
-            "victim evidence belongs to a different trial")
-    require(observed_config["rate_pps"] == limiter["rate_pps"] and
-            observed_config["burst"] == limiter["burst"],
-            "victim rate or burst differs from the experiment configuration")
-    require(observed_config["key_mode"] == 0,
-            "no-key experiment did not use source-address limiter keys")
-    require(observed_config["map_mode"] == MAP_MODES.index(limiter["map_mode"]),
-            "victim map mode differs from the experiment configuration")
-    require(observed_config["target_enabled"] == 1,
-            "victim target auditing was not enabled")
+    require(
+        actual_entries == capacity["derived_max_entries"],
+        "actual state-map capacity differs from the resolved capacity",
+    )
+    require(observed_config["trial_id"] == trial_id, "victim evidence belongs to a different trial")
+    require(
+        observed_config["rate_pps"] == limiter["rate_pps"]
+        and observed_config["burst"] == limiter["burst"],
+        "victim rate or burst differs from the experiment configuration",
+    )
+    require(
+        observed_config["key_mode"] == 0,
+        "no-key experiment did not use source-address limiter keys",
+    )
+    require(
+        observed_config["map_mode"] == MAP_MODES.index(limiter["map_mode"]),
+        "victim map mode differs from the experiment configuration",
+    )
+    require(observed_config["target_enabled"] == 1, "victim target auditing was not enabled")
 
-    expected_source = int.from_bytes(
-        socket.inet_aton(limiter["target_source"]), sys.byteorder)
-    require(observed_config["target_saddr"] == expected_source,
-            "victim audited a different target source")
-    require(stats["passed"] + stats["dropped"] > 0,
-            "victim did not audit any target packets")
+    expected_source = int.from_bytes(socket.inet_aton(limiter["target_source"]), sys.byteorder)
+    require(
+        observed_config["target_saddr"] == expected_source,
+        "victim audited a different target source",
+    )
+    require(stats["passed"] + stats["dropped"] > 0, "victim did not audit any target packets")
 
     reset_confirmed = (
-        stats["initializations"] >= 2 and
-        stats["map_insertions"] >= 2 and
-        stats["latest_created_ns"] > stats["first_created_ns"]
+        stats["initializations"] >= 2
+        and stats["map_insertions"] >= 2
+        and stats["latest_created_ns"] > stats["first_created_ns"]
     )
-    require(reset_confirmed,
-            "workflow completed without victim-confirmed target reinsertion")
+    require(reset_confirmed, "workflow completed without victim-confirmed target reinsertion")
 
-    reset_lower_bound = max(
-        0, min(stats["initializations"], stats["map_insertions"]) - 1)
+    reset_lower_bound = max(0, min(stats["initializations"], stats["map_insertions"]) - 1)
     return {
         "valid": not failures,
         "outcome": "reset-confirmed" if reset_confirmed else "no-reset-observed",
@@ -145,9 +149,9 @@ def workflow_outcome(result_directory, mode):
         replay = read_report(result_directory, "class-model-replay.json")
         admissions = replay.get("admissions", [])
         complete = (
-            model.get("status") == "validated" and
-            replay.get("status") == "complete" and
-            bool(admissions)
+            model.get("status") == "validated"
+            and replay.get("status") == "complete"
+            and bool(admissions)
         )
 
         return {
@@ -162,14 +166,10 @@ def workflow_outcome(result_directory, mode):
         report = read_report(result_directory, "rank-generalization.json")
         trials = report.get("trials", [])
         counts = {
-            kind: admission_counts(
-                [row for row in trials if row.get("kind") == kind], "count")
+            kind: admission_counts([row for row in trials if row.get("kind") == kind], "count")
             for kind in ("predicted", "control")
         }
-        complete = (
-            report.get("status") == "complete" and
-            all(counts.values())
-        )
+        complete = report.get("status") == "complete" and all(counts.values())
 
         return {
             "kind": "rank-generalization",

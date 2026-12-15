@@ -49,8 +49,7 @@ def parser():
 
 
 def validate_arguments(args):
-    for name in ("initial_keys", "max_keys", "repeats", "required",
-                 "confirm_repeats", "cycles"):
+    for name in ("initial_keys", "max_keys", "repeats", "required", "confirm_repeats", "cycles"):
         if getattr(args, name) < 1:
             raise ValueError(f"--{name.replace('_', '-')} must be positive")
     if args.required > args.repeats:
@@ -67,13 +66,14 @@ def validate_source_pools(args, settings):
     if candidate_network.overlaps(flush_network):
         raise ValueError("candidate and flush networks must not overlap")
 
-    endpoints = (ipaddress.ip_address(settings.source),
-                 ipaddress.ip_address(settings.destination))
-    if any(address in network for address in endpoints
-           for network in (candidate_network, flush_network)):
+    endpoints = (ipaddress.ip_address(settings.source), ipaddress.ip_address(settings.destination))
+    if any(
+        address in network
+        for address in endpoints
+        for network in (candidate_network, flush_network)
+    ):
         raise ValueError("attacker and victim must be outside the spoofed source networks")
-    if (args.mode == "learn" and
-            args.max_keys > candidate_network.num_addresses - 2):
+    if args.mode == "learn" and args.max_keys > candidate_network.num_addresses - 2:
         raise ValueError("candidate network is too small for --max-keys")
 
 
@@ -94,8 +94,9 @@ def load_set(path, args, settings):
     return flows
 
 
-def discover(oracle, pool, initial_keys, max_keys, repeats, required,
-             confirm_repeats, validator=None):
+def discover(
+    oracle, pool, initial_keys, max_keys, repeats, required, confirm_repeats, validator=None
+):
     if oracle.score([], "no-chaff-control", repeats, 1):
         raise OracleError("no-chaff control admitted a blocked target")
 
@@ -104,8 +105,7 @@ def discover(oracle, pool, initial_keys, max_keys, repeats, required,
         selected = pool[:count]
         if oracle.score(selected, f"search-{count}", repeats, required):
             threshold = math.ceil(confirm_repeats * required / repeats)
-            confirmed = oracle.score(
-                selected, "confirm", confirm_repeats, threshold)
+            confirmed = oracle.score(selected, "confirm", confirm_repeats, threshold)
             if confirmed and (validator is None or validator(selected)):
                 return selected
         if count == max_keys:
@@ -119,8 +119,7 @@ def main(argv=None):
     args = cli.parse_args(argv)
     try:
         validate_arguments(args)
-        settings = resolve_oracle_settings(
-            args, defaults={"flush_network": "10.200.0.0/13"})
+        settings = resolve_oracle_settings(args, defaults={"flush_network": "10.200.0.0/13"})
         validate_source_pools(args, settings)
     except (OSError, ValueError, KeyError) as error:
         cli.error(str(error))
@@ -134,17 +133,25 @@ def main(argv=None):
             learned = load_set(args.set_file, args, settings)
         oracle = NetworkOracle(settings)
         if args.mode == "learn":
-            pool = candidates(args.candidate_network, args.max_keys,
-                              settings.seed, settings.chaff_port)
+            pool = candidates(
+                args.candidate_network, args.max_keys, settings.seed, settings.chaff_port
+            )
 
             def replayable(flows):
                 nonlocal outcomes
                 outcomes = oracle.cycle(flows, args.cycles, "replay-cycles")
                 return len(outcomes) == args.cycles and all(outcomes)
 
-            learned = discover(oracle, pool, args.initial_keys, args.max_keys,
-                               args.repeats, args.required, args.confirm_repeats,
-                               replayable)
+            learned = discover(
+                oracle,
+                pool,
+                args.initial_keys,
+                args.max_keys,
+                args.repeats,
+                args.required,
+                args.confirm_repeats,
+                replayable,
+            )
         else:
             outcomes = oracle.cycle(learned, args.cycles, "replay-cycles")
     except (OSError, ValueError, KeyError, OracleError, KeyboardInterrupt) as error:
@@ -182,8 +189,7 @@ def main(argv=None):
         detail = error_text or "candidate set failed continuous replay"
         print(f"direct attack failed: {detail}; saved {args.output}", file=sys.stderr)
         return 1
-    print(f"saved {len(learned)} tuples and {len(outcomes)} replay outcomes "
-          f"to {args.output}")
+    print(f"saved {len(learned)} tuples and {len(outcomes)} replay outcomes to {args.output}")
     return 0
 
 

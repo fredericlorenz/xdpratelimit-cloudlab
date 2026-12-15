@@ -24,10 +24,15 @@ def main(argv=None):
             invalid.append(str(path.parent))
             continue
         condition = report["condition"]
-        key = (condition["queue_count"], condition["flows"],
-               condition["requested_rate_pps"], condition["seed"],
-               condition["packets"], condition["limiter_rate_pps"],
-               condition["limiter_burst"])
+        key = (
+            condition["queue_count"],
+            condition["flows"],
+            condition["requested_rate_pps"],
+            condition["seed"],
+            condition["packets"],
+            condition["limiter_rate_pps"],
+            condition["limiter_burst"],
+        )
         groups[key][condition["sketch_enabled"]] = report
 
     pairs = []
@@ -41,52 +46,70 @@ def main(argv=None):
         if rate_difference > args.maximum_rate_difference:
             invalid.append(f"non-comparable received rates for {key}")
             continue
-        pairs.append({
-            "condition": {
-                "queue_count": key[0], "flows": key[1],
-                "requested_rate_pps": key[2], "seed": key[3],
-                "packets": key[4], "limiter_rate_pps": key[5],
-                "limiter_burst": key[6],
-            },
-            "received_rate_difference_fraction": rate_difference,
-            "off_received_rate_pps": off["received_rate_pps"],
-            "on_received_rate_pps": on["received_rate_pps"],
-            "on_busy_drop_fraction": (on["sketch_busy_drop"] /
-                                      on["xdp_received_packets"]),
-            "busy_drop_delta": on["sketch_busy_drop"] - off["sketch_busy_drop"],
-            "ordinary_drop_delta": (on["ordinary_limiter_drops"] -
-                                    off["ordinary_limiter_drops"]),
-            "contention_drop_delta": (on["state_contention_drop"] -
-                                      off["state_contention_drop"]),
-        })
+        pairs.append(
+            {
+                "condition": {
+                    "queue_count": key[0],
+                    "flows": key[1],
+                    "requested_rate_pps": key[2],
+                    "seed": key[3],
+                    "packets": key[4],
+                    "limiter_rate_pps": key[5],
+                    "limiter_burst": key[6],
+                },
+                "received_rate_difference_fraction": rate_difference,
+                "off_received_rate_pps": off["received_rate_pps"],
+                "on_received_rate_pps": on["received_rate_pps"],
+                "on_busy_drop_fraction": (on["sketch_busy_drop"] / on["xdp_received_packets"]),
+                "busy_drop_delta": on["sketch_busy_drop"] - off["sketch_busy_drop"],
+                "ordinary_drop_delta": (
+                    on["ordinary_limiter_drops"] - off["ordinary_limiter_drops"]
+                ),
+                "contention_drop_delta": (
+                    on["state_contention_drop"] - off["state_contention_drop"]
+                ),
+            }
+        )
     grouped = defaultdict(list)
     for pair in pairs:
         condition = pair["condition"]
-        key = (condition["queue_count"], condition["flows"],
-               condition["requested_rate_pps"], condition["packets"],
-               condition["limiter_rate_pps"], condition["limiter_burst"])
+        key = (
+            condition["queue_count"],
+            condition["flows"],
+            condition["requested_rate_pps"],
+            condition["packets"],
+            condition["limiter_rate_pps"],
+            condition["limiter_burst"],
+        )
         grouped[key].append(pair)
     variation = []
     for key, repetitions in sorted(grouped.items()):
         busy = [pair["busy_drop_delta"] for pair in repetitions]
         fractions = [pair["on_busy_drop_fraction"] for pair in repetitions]
-        variation.append({
-            "condition": {
-                "queue_count": key[0], "flows": key[1],
-                "requested_rate_pps": key[2], "packets": key[3],
-                "limiter_rate_pps": key[4], "limiter_burst": key[5],
-            },
-            "repetitions": len(repetitions),
-            "seeds": sorted(pair["condition"]["seed"] for pair in repetitions),
-            "busy_drop_delta": {
-                "median": statistics.median(busy), "minimum": min(busy),
-                "maximum": max(busy),
-            },
-            "on_busy_drop_fraction": {
-                "median": statistics.median(fractions), "minimum": min(fractions),
-                "maximum": max(fractions),
-            },
-        })
+        variation.append(
+            {
+                "condition": {
+                    "queue_count": key[0],
+                    "flows": key[1],
+                    "requested_rate_pps": key[2],
+                    "packets": key[3],
+                    "limiter_rate_pps": key[4],
+                    "limiter_burst": key[5],
+                },
+                "repetitions": len(repetitions),
+                "seeds": sorted(pair["condition"]["seed"] for pair in repetitions),
+                "busy_drop_delta": {
+                    "median": statistics.median(busy),
+                    "minimum": min(busy),
+                    "maximum": max(busy),
+                },
+                "on_busy_drop_fraction": {
+                    "median": statistics.median(fractions),
+                    "minimum": min(fractions),
+                    "maximum": max(fractions),
+                },
+            }
+        )
     report = {
         "valid": bool(pairs) and not invalid,
         "failures": invalid,

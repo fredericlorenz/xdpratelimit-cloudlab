@@ -33,8 +33,10 @@ class CandidateRankingTests(unittest.TestCase):
                 {"indices": indices, "admitted": True},
                 {"indices": [1, 2], "admitted": False},
             ]
-            with self.subTest(indices=indices), self.assertRaisesRegex(
-                    ValueError, "invalid candidate indices"):
+            with (
+                self.subTest(indices=indices),
+                self.assertRaisesRegex(ValueError, "invalid candidate indices"),
+            ):
                 rank_prefix(rows, 3, 2)
 
     def test_admission_result_must_be_boolean(self):

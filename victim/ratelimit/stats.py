@@ -17,8 +17,11 @@ BASE_FIELDS = (
     "contention_drop",
 )
 SKETCH_FIELDS = (
-    "sketch_misses", "sketch_inherited", "sketch_rate_drop",
-    "sketch_busy_drop", "sketch_fail_drop",
+    "sketch_misses",
+    "sketch_inherited",
+    "sketch_rate_drop",
+    "sketch_busy_drop",
+    "sketch_fail_drop",
 )
 FIELDS = BASE_FIELDS + SKETCH_FIELDS
 
@@ -40,8 +43,9 @@ def counters(value):
 
     raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
     if len(raw) < len(BASE_FIELDS) * 8:
-        raise ValueError(f"counter value has {len(raw)} bytes, expected at least "
-                         f"{len(BASE_FIELDS) * 8}")
+        raise ValueError(
+            f"counter value has {len(raw)} bytes, expected at least {len(BASE_FIELDS) * 8}"
+        )
     names = FIELDS if len(raw) >= len(FIELDS) * 8 else BASE_FIELDS
     values = dict(zip(names, struct.unpack_from("=" + "Q" * len(names), raw)))
     return {field: values.get(field, 0) for field in FIELDS}
@@ -60,13 +64,18 @@ def map_entries(dump):
         raise ValueError("expected a bpftool JSON map dump")
     if any(isinstance(entry, dict) and "elements" in entry for entry in dump):
         if len(dump) != 1:
-            raise ValueError("multiple maps matched; dump by map ID from the attached "
-                             "program (bpftool -j map dump id MAP_ID)")
+            raise ValueError(
+                "multiple maps matched; dump by map ID from the attached "
+                "program (bpftool -j map dump id MAP_ID)"
+            )
         dump = dump[0]["elements"]
     if not isinstance(dump, list) or any(
-            not isinstance(entry, dict) or "key" not in entry for entry in dump):
-        raise ValueError("expected map entries with keys; dump by map ID from the "
-                         "attached program (bpftool -j map dump id MAP_ID)")
+        not isinstance(entry, dict) or "key" not in entry for entry in dump
+    ):
+        raise ValueError(
+            "expected map entries with keys; dump by map ID from the "
+            "attached program (bpftool -j map dump id MAP_ID)"
+        )
     return dump
 
 

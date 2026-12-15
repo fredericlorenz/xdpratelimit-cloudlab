@@ -147,6 +147,7 @@ static int parse_options(int argc, char **argv, struct client_options *opts) {
 		.payload_bytes = WAN_HEADER_BYTES,
 		.label = "wan-burst",
 	};
+
 	while ((option = getopt_long(argc, argv, "", options, &option_index)) != -1) {
 		if (option == 'h') {
 			usage(argv[0]);

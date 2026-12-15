@@ -10,8 +10,10 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 NO_KEY_HELPERS = [
     "attacker/trafficgen/no_key.py",
-    *sorted(path.relative_to(REPOSITORY_ROOT).as_posix()
-            for path in (REPOSITORY_ROOT / "attacker/trafficgen/no_key_attack").glob("*.py")),
+    *sorted(
+        path.relative_to(REPOSITORY_ROOT).as_posix()
+        for path in (REPOSITORY_ROOT / "attacker/trafficgen/no_key_attack").glob("*.py")
+    ),
 ]
 REMOTE_HELPERS = [
     "scripts/limiter_capacity.py",
@@ -64,13 +66,20 @@ class RemoteController:
 
     def local(self, command, label, *, check=True, timeout=None):
         self.log(f"\n## {label}\n$ {shell_join(command)}")
-        result = subprocess.run(command, check=False, text=True, capture_output=True,
-                                timeout=timeout or self.settings["command_timeout_seconds"])
+        result = subprocess.run(
+            command,
+            check=False,
+            text=True,
+            capture_output=True,
+            timeout=timeout or self.settings["command_timeout_seconds"],
+        )
         self.log(result.stdout)
         self.log(result.stderr)
         if check and result.returncode:
-            raise TrialError(f"{label} failed with exit status {result.returncode}: "
-                             f"{result.stderr.strip()[-500:]}")
+            raise TrialError(
+                f"{label} failed with exit status {result.returncode}: "
+                f"{result.stderr.strip()[-500:]}"
+            )
         return result
 
     def remote(self, role, script, label, *, check=True, timeout=None):
@@ -93,29 +102,41 @@ class RemoteController:
         self.log(result.stdout)
         self.log(result.stderr)
         if check and result.returncode:
-            raise TrialError(f"{label} on {role} failed with exit status "
-                             f"{result.returncode}: {result.stderr.strip()[-500:]}")
+            raise TrialError(
+                f"{label} on {role} failed with exit status "
+                f"{result.returncode}: {result.stderr.strip()[-500:]}"
+            )
         return result
 
     def remote_command(self, role, arguments, label, *, check=True, timeout=None):
-        return self.remote(role, shell_join(arguments) + "\n", label,
-                           check=check, timeout=timeout)
+        return self.remote(role, shell_join(arguments) + "\n", label, check=check, timeout=timeout)
 
     def download(self, role, remote_path, local_path, label):
-        command = ["scp", *self.settings["ssh_options"],
-                   f"{self.hosts[role]}:{remote_path}", str(local_path)]
+        command = [
+            "scp",
+            *self.settings["ssh_options"],
+            f"{self.hosts[role]}:{remote_path}",
+            str(local_path),
+        ]
         return self.local(command, label)
 
     def upload(self, role, local_path, remote_path, label):
-        command = ["scp", *self.settings["ssh_options"], str(local_path),
-                   f"{self.hosts[role]}:{remote_path}"]
+        command = [
+            "scp",
+            *self.settings["ssh_options"],
+            str(local_path),
+            f"{self.hosts[role]}:{remote_path}",
+        ]
         return self.local(command, label)
 
 
 def remote_preflight(controller, role):
     repo = controller.settings["remote_repository"]
     command = [
-        "python3", f"{repo}/scripts/remote/preflight.py", "--repository", repo,
+        "python3",
+        f"{repo}/scripts/remote/preflight.py",
+        "--repository",
+        repo,
     ]
     for option, enabled in (
         ("--require-setup-ready", controller.settings["require_setup_ready"]),
@@ -158,7 +179,8 @@ def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
     affinity = network["irq_affinity"]
     expected_nic = network.get("expected_nic", {})
     victim_command = [
-        "bash", f"{repo}/scripts/remote/prepare_victim.sh",
+        "bash",
+        f"{repo}/scripts/remote/prepare_victim.sh",
         remote_dir,
         network["victim_experiment_ip"],
         network["queue_count"],
@@ -173,7 +195,8 @@ def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
         expected_nic.get("link_speed_mbps", ""),
     ]
     attacker_command = [
-        "bash", f"{repo}/scripts/remote/prepare_attacker.sh",
+        "bash",
+        f"{repo}/scripts/remote/prepare_attacker.sh",
         remote_dir,
         network["attacker_experiment_ip"],
         network["victim_experiment_ip"],
@@ -182,20 +205,23 @@ def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
     controller.remote_command("attacker", attacker_command, "prepare attacker network")
     if install_blackholes:
         for route in network["blackhole_routes"]:
-            controller.remote_command("victim", ["sudo", "ip", "route", "replace",
-                                                 "blackhole", route], "blackhole reply route")
+            controller.remote_command(
+                "victim",
+                ["sudo", "ip", "route", "replace", "blackhole", route],
+                "blackhole reply route",
+            )
 
 
 def check_victim_routes(controller, routes):
     """Refuse to replace routes that existed before the trial."""
     for route in routes:
         result = controller.remote_command(
-            "victim", ["ip", "-o", "route", "show", "exact", route],
+            "victim",
+            ["ip", "-o", "route", "show", "exact", route],
             f"check route {route}",
         )
         if result.stdout.strip():
-            raise TrialError(f"pre-existing victim route for {route}: "
-                             f"{result.stdout.strip()}")
+            raise TrialError(f"pre-existing victim route for {route}: {result.stdout.strip()}")
 
 
 def remove_victim_routes(controller, routes):
@@ -203,12 +229,13 @@ def remove_victim_routes(controller, routes):
     errors = []
     for route in routes:
         quoted = shell_join([route])
-        script = (f"line=$(ip -o route show exact {quoted}); "
-                  f"if [[ $line == blackhole\\ * ]]; then sudo ip route del blackhole {quoted}; "
-                  "elif [[ -n $line ]]; then exit 1; fi\n")
+        script = (
+            f"line=$(ip -o route show exact {quoted}); "
+            f"if [[ $line == blackhole\\ * ]]; then sudo ip route del blackhole {quoted}; "
+            "elif [[ -n $line ]]; then exit 1; fi\n"
+        )
         try:
-            result = controller.remote("victim", script, f"remove route {route}",
-                                       check=False)
+            result = controller.remote("victim", script, f"remove route {route}", check=False)
             if result.returncode:
                 errors.append(f"remove route {route} exited with {result.returncode}")
         except (OSError, TrialError, subprocess.SubprocessError) as error:
@@ -222,7 +249,8 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
     limiter = settings["limiter"]
     rss = settings["rss"]
     command = [
-        "bash", f"{repo}/scripts/remote/attach_limiter.sh",
+        "bash",
+        f"{repo}/scripts/remote/attach_limiter.sh",
         repo,
         remote_dir,
         network["victim_experiment_ip"],
@@ -254,11 +282,15 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
 def configure_sender_aliases(controller, network, action):
     repo = controller.settings["remote_repository"]
     command = [
-        "bash", f"{repo}/scripts/remote/sender_aliases.sh", action,
-        network["attacker_experiment_ip"], *network["reply_capable_sources"],
+        "bash",
+        f"{repo}/scripts/remote/sender_aliases.sh",
+        action,
+        network["attacker_experiment_ip"],
+        *network["reply_capable_sources"],
     ]
-    return controller.remote_command("attacker", command, f"{action} sender aliases",
-                                     check=action == "add")
+    return controller.remote_command(
+        "attacker", command, f"{action} sender aliases", check=action == "add"
+    )
 
 
 def capture_evidence(controller, settings, remote_dir):
@@ -266,8 +298,12 @@ def capture_evidence(controller, settings, remote_dir):
     victim_ip = settings["network"]["victim_experiment_ip"]
     drain = settings["verification"]["drain_seconds"]
     command = [
-        "bash", f"{repo}/scripts/remote/capture_evidence.sh",
-        repo, victim_ip, remote_dir, drain,
+        "bash",
+        f"{repo}/scripts/remote/capture_evidence.sh",
+        repo,
+        victim_ip,
+        remote_dir,
+        drain,
     ]
     controller.remote_command("victim", command, "capture victim evidence")
 
@@ -275,8 +311,13 @@ def capture_evidence(controller, settings, remote_dir):
 def capture_live_snapshot(controller, role, address, output, with_xdp=False):
     repo = controller.settings["remote_repository"]
     command = [
-        "sudo", "python3", f"{repo}/scripts/remote/capture_live_snapshot.py",
-        "--address", address, "--output", output,
+        "sudo",
+        "python3",
+        f"{repo}/scripts/remote/capture_live_snapshot.py",
+        "--address",
+        address,
+        "--output",
+        output,
     ]
     if with_xdp:
         command.extend(("--repository", repo))
@@ -287,7 +328,10 @@ def detach(controller, settings, trial_id=None):
     repo = controller.settings["remote_repository"]
     victim_ip = settings["network"]["victim_experiment_ip"]
     command = [
-        "bash", f"{repo}/scripts/remote/detach_limiter.sh", repo, victim_ip,
+        "bash",
+        f"{repo}/scripts/remote/detach_limiter.sh",
+        repo,
+        victim_ip,
     ]
     if trial_id is not None:
         command.append(trial_id)
@@ -296,19 +340,24 @@ def detach(controller, settings, trial_id=None):
 
 def cleanup_remote_trial(controller, remote_dir):
     root = controller.settings["remote_trial_root"].rstrip("/")
-    root_name = root[len("/tmp/"):] if root.startswith("/tmp/") else ""
-    if (not root_name or not root_name[0].isalnum() or "/" in root_name or
-            any(not (character.isalnum() or character in "._-")
-                for character in root_name)):
+    root_name = root[len("/tmp/") :] if root.startswith("/tmp/") else ""
+    if (
+        not root_name
+        or not root_name[0].isalnum()
+        or "/" in root_name
+        or any(not (character.isalnum() or character in "._-") for character in root_name)
+    ):
         raise TrialError(f"refusing to use unsafe remote trial root: {root}")
     prefix = root + "/"
-    if not remote_dir.startswith(prefix) or not remote_dir[len(prefix):].isdigit():
+    if not remote_dir.startswith(prefix) or not remote_dir[len(prefix) :].isdigit():
         raise TrialError(f"refusing to remove unexpected remote trial path: {remote_dir}")
     for role in ("victim", "attacker"):
         try:
             controller.remote_command(
-                role, ["rm", "-rf", "--", remote_dir],
-                "remove completed trial files", check=False,
+                role,
+                ["rm", "-rf", "--", remote_dir],
+                "remove completed trial files",
+                check=False,
             )
         except (OSError, subprocess.SubprocessError) as error:
             controller.log(f"remote cleanup failed on {role}: {error}")

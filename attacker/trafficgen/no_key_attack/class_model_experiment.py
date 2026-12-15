@@ -106,15 +106,15 @@ class ModelExperiment:
             "holdout_sources": evidence["holdout_sources"],
             "source_result": str(self.args.output),
         }
-        self.args.model_output.write_text(
-            json.dumps(model, indent=2) + "\n", encoding="utf-8")
+        self.args.model_output.write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
         schedule = {
             "schema_version": 1,
             "name": f"adaptive-class-{evidence['active_class']}",
             "packet_sequence": sequence,
         }
         self.args.schedule_output.write_text(
-            json.dumps(schedule, indent=2) + "\n", encoding="utf-8")
+            json.dumps(schedule, indent=2) + "\n", encoding="utf-8"
+        )
 
     def validate_candidates(self, batch, training, checkpoint, first_count, second_count):
         fitted, eligible = fit_candidates(
@@ -130,10 +130,11 @@ class ModelExperiment:
         )
         checkpoint["fits"] = fitted
         candidates = [
-            candidate for candidate in eligible
+            candidate
+            for candidate in eligible
             if self.attempted_masks.get(mask_signature(candidate["masks"]), 0) < 2
         ]
-        for candidate in candidates[:self.args.max_models_per_checkpoint]:
+        for candidate in candidates[: self.args.max_models_per_checkpoint]:
             signature = mask_signature(candidate["masks"])
             self.attempted_masks[signature] = self.attempted_masks.get(signature, 0) + 1
             validation_seed = self.rng.randrange(1 << 31)
@@ -150,30 +151,33 @@ class ModelExperiment:
                 self.args.confirm_blocks,
                 self.args.replay_cycles,
             )
-            evidence.update({
-                "selected_keys": candidate["selected_keys"],
-                "support": candidate["support"],
-                "masks": candidate["masks"],
-                "destination_port": destination_port,
-            })
+            evidence.update(
+                {
+                    "selected_keys": candidate["selected_keys"],
+                    "support": candidate["support"],
+                    "masks": candidate["masks"],
+                    "destination_port": destination_port,
+                }
+            )
             checkpoint["model_checks"].append(evidence)
             print(
-                f"model {candidate['support']}/{candidate['selected_keys']}: "
-                f"{evidence['status']}",
+                f"model {candidate['support']}/{candidate['selected_keys']}: {evidence['status']}",
                 flush=True,
             )
             if sequence is None:
                 continue
 
             self.write_validated_model(candidate, evidence, sequence)
-            self.result.update({
-                "status": "validated",
-                "model_output": str(self.args.model_output),
-                "schedule_output": str(self.args.schedule_output),
-                "selected_first_trials": first_count,
-                "selected_second_trials": second_count,
-                "active_class": evidence["active_class"],
-            })
+            self.result.update(
+                {
+                    "status": "validated",
+                    "model_output": str(self.args.model_output),
+                    "schedule_output": str(self.args.schedule_output),
+                    "selected_first_trials": first_count,
+                    "selected_second_trials": second_count,
+                    "active_class": evidence["active_class"],
+                }
+            )
             return True
 
         return False
@@ -189,13 +193,13 @@ class ModelExperiment:
         }
         first_row["second_runs"].append(row)
         subset_size, pilot = calibrate_group_size(
-            self.oracle, batch, self.rng, f"second-{first_count}", calibration)
+            self.oracle, batch, self.rng, f"second-{first_count}", calibration
+        )
         row["subset_size"] = subset_size
         row["training"] = pilot
         row["packets_after_calibration"] = self.oracle.sent_packets
 
-        expected_at_gate = self.args.early_abandon_checkpoint * (
-            1 - subset_size / len(batch))
+        expected_at_gate = self.args.early_abandon_checkpoint * (1 - subset_size / len(batch))
         row["expected_exclusions_at_gate"] = round(expected_at_gate, 2)
         if expected_at_gate < self.args.min_excluded_observations:
             row["skipped_reason"] = "too_few_candidate_exclusions_after_calibration"
@@ -205,8 +209,7 @@ class ModelExperiment:
         for second_count in self.inputs["second_points"]:
             if self.oracle.sent_packets >= self.args.max_online_packets:
                 break
-            if self.second_checkpoint(
-                    batch, first_count, second_count, subset_size, row):
+            if self.second_checkpoint(batch, first_count, second_count, subset_size, row):
                 return True
             if row["checkpoints"][-1].get("abandoned_reason"):
                 break
@@ -237,7 +240,8 @@ class ModelExperiment:
         )
         try:
             validated = self.validate_candidates(
-                batch, row["training"], checkpoint, first_count, second_count)
+                batch, row["training"], checkpoint, first_count, second_count
+            )
         except ValueError as error:
             checkpoint["fit_error"] = str(error)
             self.save()
@@ -246,8 +250,11 @@ class ModelExperiment:
         checkpoint["packets_after_checks"] = self.oracle.sent_packets
         expected = second_count * (1 - subset_size / len(batch))
         checkpoint["expected_exclusions_per_candidate"] = round(expected, 2)
-        if (not validated and second_count >= self.args.early_abandon_checkpoint and
-                expected < self.args.min_excluded_observations):
+        if (
+            not validated
+            and second_count >= self.args.early_abandon_checkpoint
+            and expected < self.args.min_excluded_observations
+        ):
             checkpoint["abandoned_reason"] = "too_few_candidate_exclusions"
 
         self.save()

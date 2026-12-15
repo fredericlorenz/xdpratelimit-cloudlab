@@ -17,8 +17,9 @@ class Client:
         self.peer = (destination, port)
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         if interface:
-            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                                   interface.encode() + b"\0")
+            self.socket.setsockopt(
+                socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0"
+            )
         self.socket.bind((source, 0))
         self.socket.settimeout(timeout_ms / 1000)
 
@@ -58,8 +59,7 @@ class Client:
 
 
 def fresh_admission(source, args):
-    client = Client(source, args.destination, args.port, args.interface,
-                    args.timeout_ms)
+    client = Client(source, args.destination, args.port, args.interface, args.timeout_ms)
     try:
         cookie, challenge_ns = client.challenge()
         accepted, response_ns = client.response(cookie)
@@ -100,10 +100,8 @@ def replay_attempt(client, cookie, label, expected):
 
 
 def run_replay(args):
-    original = Client(args.sources[0], args.destination, args.port, args.interface,
-                      args.timeout_ms)
-    other = Client(args.sources[1], args.destination, args.port, args.interface,
-                   args.timeout_ms)
+    original = Client(args.sources[0], args.destination, args.port, args.interface, args.timeout_ms)
+    other = Client(args.sources[1], args.destination, args.port, args.interface, args.timeout_ms)
     try:
         cookie, challenge_ns = original.challenge()
         accepted, response_ns = original.response(cookie)
@@ -139,8 +137,7 @@ def run_replay(args):
 
 
 def run_budget(args):
-    client = Client(args.sources[0], args.destination, args.port, args.interface,
-                    args.timeout_ms)
+    client = Client(args.sources[0], args.destination, args.port, args.interface, args.timeout_ms)
     started = time.monotonic_ns()
     try:
         for _ in range(args.packets):
@@ -164,22 +161,25 @@ def run_handshake(args):
     samples = []
     admission = None
     for index in range(args.samples):
-        client = Client(args.sources[0], args.destination, args.port, args.interface,
-                        args.timeout_ms)
+        client = Client(
+            args.sources[0], args.destination, args.port, args.interface, args.timeout_ms
+        )
         try:
             handshake_started = time.monotonic_ns()
             cookie, challenge_ns = client.challenge()
             accepted, response_ns = client.response(cookie)
             handshake_ns = time.monotonic_ns() - handshake_started
             application_reply, application_ns = client.probe()
-            samples.append({
-                "application_reply_received": application_reply,
-                "application_rtt_ns": application_ns,
-                "challenge_rtt_ns": challenge_ns,
-                "response_rtt_ns": response_ns,
-                "total_ns": handshake_ns,
-                "ack_received": accepted,
-            })
+            samples.append(
+                {
+                    "application_reply_received": application_reply,
+                    "application_rtt_ns": application_ns,
+                    "challenge_rtt_ns": challenge_ns,
+                    "response_rtt_ns": response_ns,
+                    "total_ns": handshake_ns,
+                    "ack_received": accepted,
+                }
+            )
             if admission is None:
                 admission = {
                     "source": args.sources[0],
@@ -205,8 +205,9 @@ def run_handshake(args):
 
 def parse_arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True,
-                        choices=("admission", "replay", "budget", "handshake"))
+    parser.add_argument(
+        "--mode", required=True, choices=("admission", "replay", "budget", "handshake")
+    )
     parser.add_argument("--source", dest="sources", action="append", required=True)
     parser.add_argument("--destination", required=True)
     parser.add_argument("--port", required=True, type=int)

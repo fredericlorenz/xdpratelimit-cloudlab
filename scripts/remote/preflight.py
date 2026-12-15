@@ -45,8 +45,7 @@ BINARY_FILES = {
 
 def no_key_files(repository):
     trafficgen = repository / "attacker/trafficgen"
-    paths = [trafficgen / "no_key.py", *sorted(
-        (trafficgen / "no_key_attack").glob("*.py"))]
+    paths = [trafficgen / "no_key.py", *sorted((trafficgen / "no_key_attack").glob("*.py"))]
 
     return [path.relative_to(repository).as_posix() for path in paths]
 
@@ -101,10 +100,30 @@ def main():
 
     if args.run_tests:
         run("make", "check", cwd=repo / "attacker/trafficgen")
-        run(sys.executable, "-m", "unittest", "discover", "-s", "tests",
-            "-p", "test_*.py", "-q", cwd=repo / "attacker/trafficgen")
-        run(sys.executable, "-m", "unittest", "discover", "-s", "tests",
-            "-p", "test_*.py", "-q", cwd=repo / "victim/ratelimit")
+        run(
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests",
+            "-p",
+            "test_*.py",
+            "-q",
+            cwd=repo / "attacker/trafficgen",
+        )
+        run(
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests",
+            "-p",
+            "test_*.py",
+            "-q",
+            cwd=repo / "victim/ratelimit",
+        )
 
     result = {
         "commit": output("git", "-C", repo, "rev-parse", "HEAD"),
@@ -116,8 +135,7 @@ def main():
     }
 
     for relative in [*FILES, *no_key_files(repo)]:
-        result["sha256"][relative] = artifact_sha256(
-            repo / relative, relative in BINARY_FILES)
+        result["sha256"][relative] = artifact_sha256(repo / relative, relative in BINARY_FILES)
     print(json.dumps(result))
 
 

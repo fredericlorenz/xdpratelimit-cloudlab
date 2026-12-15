@@ -10,10 +10,17 @@ from pathlib import Path
 
 from no_key_attack.candidate_pool import source_pool
 from no_key_attack.network_oracle import NetworkOracle
-from no_key_attack.oracle_profile import (add_profile_options, resolve_oracle_settings,
-                                          settings_document)
-from no_key_attack.rank_search import (adaptive_calibration, adaptive_prefix,
-                                       prune_redundant, size_spec)
+from no_key_attack.oracle_profile import (
+    add_profile_options,
+    resolve_oracle_settings,
+    settings_document,
+)
+from no_key_attack.rank_search import (
+    adaptive_calibration,
+    adaptive_prefix,
+    prune_redundant,
+    size_spec,
+)
 
 
 def parser():
@@ -24,14 +31,21 @@ def parser():
     cli.add_argument("--flush-network")
     cli.add_argument("--flush-keys", type=int)
     cli.add_argument("--train", type=int, default=600)
-    cli.add_argument("--training-only", action="store_true",
-                     help="save scores after training without ranked-set evaluation")
+    cli.add_argument(
+        "--training-only",
+        action="store_true",
+        help="save scores after training without ranked-set evaluation",
+    )
     cli.add_argument("--seed", type=int, default=42)
     cli.add_argument("--calibration-sizes", default="auto")
     cli.add_argument("--calibration-repeats", type=int, default=8)
     cli.add_argument("--evaluation-sizes", default="auto")
-    cli.add_argument("--subset-size", type=int, default=64,
-                     help="group-test keys; use 0 for calibrated threshold")
+    cli.add_argument(
+        "--subset-size",
+        type=int,
+        default=64,
+        help="group-test keys; use 0 for calibrated threshold",
+    )
     add_profile_options(cli)
     return cli
 
@@ -48,8 +62,11 @@ def validate_arguments(args):
 def validate_configuration(args, pool, calibration_sizes):
     if args.subset_size >= len(pool):
         raise ValueError("invalid training trial count or subset size")
-    if (args.subset_size == 0 and calibration_sizes is not None and
-            all(size == len(pool) for size in calibration_sizes)):
+    if (
+        args.subset_size == 0
+        and calibration_sizes is not None
+        and all(size == len(pool) for size in calibration_sizes)
+    ):
         raise ValueError("automatic subset size needs a calibration size below the pool size")
 
 
@@ -59,8 +76,7 @@ def load_configuration(args):
     calibration_sizes = size_spec(args.calibration_sizes, len(pool))
     evaluation_sizes = size_spec(args.evaluation_sizes, len(pool))
 
-    target_fields = ("source", "destination", "source_port",
-                     "destination_port", "chaff_port")
+    target_fields = ("source", "destination", "source_port", "destination_port", "chaff_port")
     network_args = resolve_oracle_settings(
         args,
         defaults={"seed": args.seed},
@@ -91,8 +107,7 @@ def new_result(args, pool, calibration_sizes, evaluation_sizes, network_args):
 
 
 class RankExperiment:
-    def __init__(self, args, pool, calibration_sizes, evaluation_sizes,
-                 oracle, result):
+    def __init__(self, args, pool, calibration_sizes, evaluation_sizes, oracle, result):
         self.args = args
         self.pool = pool
         self.calibration_sizes = calibration_sizes
@@ -119,15 +134,14 @@ class RankExperiment:
             self.rng.shuffle(chosen)
             outcomes.append(self.test(chosen, f"calibrate-{size}"))
 
-        print(f"calibration {size}: {sum(outcomes)}/"
-              f"{self.args.calibration_repeats}", flush=True)
+        print(f"calibration {size}: {sum(outcomes)}/{self.args.calibration_repeats}", flush=True)
         return outcomes
 
     def calibrate(self):
         if self.calibration_sizes is None:
             calibration, calibrated_size, search = adaptive_calibration(
-                len(self.pool), self.args.calibration_repeats,
-                self.measure_calibration)
+                len(self.pool), self.args.calibration_repeats, self.measure_calibration
+            )
             self.result["calibration"] = calibration
             self.result["calibration_search"] = search
             return calibrated_size
@@ -138,8 +152,9 @@ class RankExperiment:
         return min(
             (size for size in self.calibration_sizes if size < len(self.pool)),
             key=lambda size: (
-                abs(sum(self.result["calibration"][str(size)]) /
-                    self.args.calibration_repeats - 0.5),
+                abs(
+                    sum(self.result["calibration"][str(size)]) / self.args.calibration_repeats - 0.5
+                ),
                 size,
             ),
         )
@@ -161,8 +176,10 @@ class RankExperiment:
                 positive_in[index] += admitted
 
             if (trial + 1) % 100 == 0:
-                print(f"training {trial + 1}/{self.args.train}: "
-                      f"{total_positive} admissions", flush=True)
+                print(
+                    f"training {trial + 1}/{self.args.train}: {total_positive} admissions",
+                    flush=True,
+                )
 
         if not 0 < total_positive < self.args.train:
             raise RuntimeError("training subsets did not straddle the eviction threshold")
@@ -178,14 +195,17 @@ class RankExperiment:
                 raise RuntimeError("candidate inclusion was degenerate")
 
             with_key = positive_in[index] / included[index]
-            without_key = ((total_positive - positive_in[index]) /
-                           (self.args.train - included[index]))
-            scores.append({
-                "index": index,
-                "effect": with_key - without_key,
-                "with_key": with_key,
-                "without_key": without_key,
-            })
+            without_key = (total_positive - positive_in[index]) / (
+                self.args.train - included[index]
+            )
+            scores.append(
+                {
+                    "index": index,
+                    "effect": with_key - without_key,
+                    "with_key": with_key,
+                    "without_key": without_key,
+                }
+            )
 
         scores.sort(key=lambda item: (-item["effect"], item["index"]))
         return scores
@@ -201,8 +221,8 @@ class RankExperiment:
             return False
 
         cycles = self.oracle.cycle(
-            [self.pool[index] for index in chosen], 50,
-            f"steady-state-{size}")
+            [self.pool[index] for index in chosen], 50, f"steady-state-{size}"
+        )
         row["steady_state_admissions"] = cycles
         print(f"steady-state {size}: {sum(cycles)}/50", flush=True)
         return len(cycles) == 50 and all(cycles)
@@ -210,8 +230,8 @@ class RankExperiment:
     def select_ranked(self, ranked, subset_size):
         if self.evaluation_sizes is None:
             chosen_size, search = adaptive_prefix(
-                max(1, subset_size // 4), len(self.pool),
-                lambda size: self.evaluate(ranked, size))
+                max(1, subset_size // 4), len(self.pool), lambda size: self.evaluate(ranked, size)
+            )
             self.result["evaluation_search"] = search
         else:
             chosen_size = None
@@ -228,13 +248,12 @@ class RankExperiment:
 
     def prune(self, selected):
         def measure(candidate):
-            return [self.test(candidate, f"prune-{len(candidate)}")
-                    for _ in range(12)]
+            return [self.test(candidate, f"prune-{len(candidate)}") for _ in range(12)]
 
         def validate(candidate):
             return self.oracle.cycle(
-                [self.pool[index] for index in candidate], 50,
-                f"prune-steady-{len(candidate)}")
+                [self.pool[index] for index in candidate], 50, f"prune-steady-{len(candidate)}"
+            )
 
         return prune_redundant(selected, measure, validate)
 
@@ -242,15 +261,15 @@ class RankExperiment:
         for control in range(10):
             sample = sorted(self.rng.sample(range(len(self.pool)), len(selected)))
             outcomes = [self.test(sample, "random-control") for _ in range(5)]
-            self.result["random_controls"].append({
-                "indices": sample,
-                "admissions": outcomes,
-            })
+            self.result["random_controls"].append(
+                {
+                    "indices": sample,
+                    "admissions": outcomes,
+                }
+            )
             print(f"random control {control + 1}/10: {sum(outcomes)}/5", flush=True)
 
-        self.result["holdout"] = [
-            self.test(selected, "ranked-holdout") for _ in range(30)
-        ]
+        self.result["holdout"] = [self.test(selected, "ranked-holdout") for _ in range(30)]
         print(f"holdout {sum(self.result['holdout'])}/30", flush=True)
 
     def run(self):
@@ -294,14 +313,12 @@ def main(argv=None):
     except (OSError, ValueError, KeyError) as error:
         cli.error(str(error))
 
-    result = new_result(
-        args, pool, calibration_sizes, evaluation_sizes, network_args)
+    result = new_result(args, pool, calibration_sizes, evaluation_sizes, network_args)
     oracle = None
 
     try:
         oracle = NetworkOracle(network_args)
-        experiment = RankExperiment(
-            args, pool, calibration_sizes, evaluation_sizes, oracle, result)
+        experiment = RankExperiment(args, pool, calibration_sizes, evaluation_sizes, oracle, result)
         experiment.run()
     except Exception as error:
         result["status"] = "failed"

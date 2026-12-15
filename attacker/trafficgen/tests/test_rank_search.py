@@ -2,8 +2,12 @@
 
 import unittest
 
-from no_key_attack.rank_search import (adaptive_calibration, adaptive_prefix,
-                                       prune_redundant, size_spec)
+from no_key_attack.rank_search import (
+    adaptive_calibration,
+    adaptive_prefix,
+    prune_redundant,
+    size_spec,
+)
 
 
 class RankSearchTests(unittest.TestCase):
@@ -14,8 +18,8 @@ class RankSearchTests(unittest.TestCase):
             return [required <= set(candidate)] * 4
 
         selected, rounds = prune_redundant(
-            [1, 2, 3, 4], outcomes,
-            lambda candidate: [required <= set(candidate)] * 5)
+            [1, 2, 3, 4], outcomes, lambda candidate: [required <= set(candidate)] * 5
+        )
         self.assertEqual([1, 2, 3], selected)
         self.assertEqual([4], rounds[0]["removed_indices"])
         self.assertEqual([], rounds[1]["removed_indices"])
@@ -27,12 +31,11 @@ class RankSearchTests(unittest.TestCase):
             return [required <= set(candidate)] * 4
 
         selected, rounds = prune_redundant(
-            [1, 2, 3, 4], outcomes,
-            lambda candidate: [required <= set(candidate)] * 5)
+            [1, 2, 3, 4], outcomes, lambda candidate: [required <= set(candidate)] * 5
+        )
         self.assertEqual([1, 2], selected)
         self.assertEqual([3, 4], rounds[0]["removed_indices"])
-        self.assertTrue(all(rounds[0]["combined_removal"][
-            "steady_state_admissions"]))
+        self.assertTrue(all(rounds[0]["combined_removal"]["steady_state_admissions"]))
 
     def test_size_spec_accepts_auto_and_explicit_sizes(self):
         self.assertIsNone(size_spec("auto", 64))

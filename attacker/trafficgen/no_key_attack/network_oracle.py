@@ -43,19 +43,28 @@ def checksum(data):
     words = struct.unpack("!" + "H" * (len(data) // 2), data)
     total = sum(words)
     while total >> 16:
-        total = (total & 0xffff) + (total >> 16)
-    return (~total) & 0xffff
+        total = (total & 0xFFFF) + (total >> 16)
+    return (~total) & 0xFFFF
 
 
 def udp_packet(flow, destination, sequence):
-    payload = struct.pack("!IIII", 0, sequence & 0xffffffff, 0, 0)
+    payload = struct.pack("!IIII", 0, sequence & 0xFFFFFFFF, 0, 0)
     source_bytes = socket.inet_aton(flow.source)
     destination_bytes = socket.inet_aton(destination)
-    udp_header = struct.pack("!HHHH", flow.source_port,
-                             flow.destination_port, 8 + len(payload), 0)
-    ip_header = struct.pack("!BBHHHBBH4s4s", 0x45, 0, PACKET_SIZE,
-                            sequence & 0xffff, 0, 64, UDP, 0,
-                            source_bytes, destination_bytes)
+    udp_header = struct.pack("!HHHH", flow.source_port, flow.destination_port, 8 + len(payload), 0)
+    ip_header = struct.pack(
+        "!BBHHHBBH4s4s",
+        0x45,
+        0,
+        PACKET_SIZE,
+        sequence & 0xFFFF,
+        0,
+        64,
+        UDP,
+        0,
+        source_bytes,
+        destination_bytes,
+    )
     ip_header = ip_header[:10] + struct.pack("!H", checksum(ip_header)) + ip_header[12:]
     return ip_header + udp_header + payload
 
@@ -79,9 +88,10 @@ def candidates(network, count, seed, destination_port):
 
     rng = random.Random(seed)
     offsets = rng.sample(range(1, pool.num_addresses - 1), count)
-    return [ChaffTuple(str(pool.network_address + offset),
-                       rng.randint(1024, 65535), destination_port)
-            for offset in offsets]
+    return [
+        ChaffTuple(str(pool.network_address + offset), rng.randint(1024, 65535), destination_port)
+        for offset in offsets
+    ]
 
 
 class NetworkOracle:
@@ -96,12 +106,14 @@ class NetworkOracle:
         self.raw = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
         try:
             self.raw.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
-            self.raw.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                                settings.interface.encode() + b"\0")
+            self.raw.setsockopt(
+                socket.SOL_SOCKET, socket.SO_BINDTODEVICE, settings.interface.encode() + b"\0"
+            )
             self.probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
-                self.probe.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                                      settings.interface.encode() + b"\0")
+                self.probe.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_BINDTODEVICE, settings.interface.encode() + b"\0"
+                )
                 self.probe.bind((settings.source, settings.source_port))
                 self.probe.connect((settings.destination, settings.destination_port))
             except BaseException:
@@ -137,19 +149,26 @@ class NetworkOracle:
             raise OracleError("flush address pool exhausted; use a larger flush network")
 
         rng = random.Random((self.settings.seed << 32) ^ self.flush_cursor)
-        flows = [ChaffTuple(str(self.flush_pool.network_address + offset),
-                            rng.randint(1024, 65535), self.settings.chaff_port)
-                 for offset in range(self.flush_cursor, end)]
+        flows = [
+            ChaffTuple(
+                str(self.flush_pool.network_address + offset),
+                rng.randint(1024, 65535),
+                self.settings.chaff_port,
+            )
+            for offset in range(self.flush_cursor, end)
+        ]
         self.flush_cursor = end
-        self.send_chaff([flow for flow in flows
-                         for _ in range(self.settings.chaff_packets_per_key)])
+        self.send_chaff(
+            [flow for flow in flows for _ in range(self.settings.chaff_packets_per_key)]
+        )
         if self.settings.settle_ms:
             time.sleep(self.settings.settle_ms / 1000)
 
     def target_probe(self, trial_id, phase, timeout_ms):
         self.ensure_budget(1)
-        payload = MAGIC + struct.pack("!III", self.sequence & 0xffffffff,
-                                      trial_id & 0xffffffff, phase & 0xffffffff)
+        payload = MAGIC + struct.pack(
+            "!III", self.sequence & 0xFFFFFFFF, trial_id & 0xFFFFFFFF, phase & 0xFFFFFFFF
+        )
         self.sequence += 1
         started = time.monotonic_ns()
         self.probe.send(payload)
@@ -171,13 +190,13 @@ class NetworkOracle:
     def target_blocked(self, trial_id, phase, first_admitted=None):
         """Exhaust the target's burst and confirm a blocked probe."""
         if first_admitted is None:
-            anchor, started = self.target_probe(
-                trial_id, phase, self.settings.anchor_timeout_ms)
+            anchor, started = self.target_probe(trial_id, phase, self.settings.anchor_timeout_ms)
             phase += 1
             if not anchor:
                 time.sleep(self.settings.recovery_wait_ms / 1000)
                 anchor, started = self.target_probe(
-                    trial_id, phase, self.settings.anchor_timeout_ms)
+                    trial_id, phase, self.settings.anchor_timeout_ms
+                )
                 phase += 1
             if not anchor:
                 raise OracleError("target anchor did not receive an echo")
@@ -185,45 +204,45 @@ class NetworkOracle:
             started = first_admitted
 
         for _ in range(self.settings.burst_packets - 1):
-            admitted, _ = self.target_probe(
-                trial_id, phase, self.settings.anchor_timeout_ms)
+            admitted, _ = self.target_probe(trial_id, phase, self.settings.anchor_timeout_ms)
             phase += 1
             if not admitted:
-                raise IncompleteTrialError(
-                    "target burst ended before the calibrated count")
+                raise IncompleteTrialError("target burst ended before the calibrated count")
 
         baseline, _ = self.target_probe(trial_id, phase, self.settings.timeout_ms)
         phase += 1
         if baseline:
-            raise OracleError("target allowance recovered before chaff; "
-                              "recalibrate burst or rate")
+            raise OracleError("target allowance recovered before chaff; recalibrate burst or rate")
         return started, phase
 
     def trial(self, flows, label):
         self.flush()
         trial_id = len(self.trials) + 1
         started, phase = self.target_blocked(trial_id, 1)
-        self.send_chaff([flow for flow in flows
-                         for _ in range(self.settings.chaff_packets_per_key)])
+        self.send_chaff(
+            [flow for flow in flows for _ in range(self.settings.chaff_packets_per_key)]
+        )
         if self.settings.settle_ms:
             time.sleep(self.settings.settle_ms / 1000)
 
-        admitted, retry_started = self.target_probe(
-            trial_id, phase, self.settings.timeout_ms)
+        admitted, retry_started = self.target_probe(trial_id, phase, self.settings.timeout_ms)
         elapsed_ms = (retry_started - started) / 1_000_000
         if elapsed_ms >= self.settings.deadline_ms:
             raise IncompleteTrialError(
-                "retry missed recovery deadline; shorten trial or lower rate")
+                "retry missed recovery deadline; shorten trial or lower rate"
+            )
 
-        self.trials.append({
-            "label": label,
-            "keys": len(flows),
-            "admitted": admitted,
-            "retry_elapsed_ms": round(elapsed_ms, 3),
-            "flush_keys": self.settings.flush_keys,
-            "burst_packets": self.settings.burst_packets,
-            "chaff_packets_per_key": self.settings.chaff_packets_per_key,
-        })
+        self.trials.append(
+            {
+                "label": label,
+                "keys": len(flows),
+                "admitted": admitted,
+                "retry_elapsed_ms": round(elapsed_ms, 3),
+                "flush_keys": self.settings.flush_keys,
+                "burst_packets": self.settings.burst_packets,
+                "chaff_packets_per_key": self.settings.chaff_packets_per_key,
+            }
+        )
         return admitted
 
     def score(self, flows, label, repeats, required):
@@ -240,12 +259,12 @@ class NetworkOracle:
 
         for _ in range(cycles):
             started, phase = self.target_blocked(trial_id, phase, first_admitted)
-            self.send_chaff([flow for flow in flows
-                             for _ in range(self.settings.chaff_packets_per_key)])
+            self.send_chaff(
+                [flow for flow in flows for _ in range(self.settings.chaff_packets_per_key)]
+            )
             if self.settings.settle_ms:
                 time.sleep(self.settings.settle_ms / 1000)
-            admitted, retry_started = self.target_probe(
-                trial_id, phase, self.settings.timeout_ms)
+            admitted, retry_started = self.target_probe(trial_id, phase, self.settings.timeout_ms)
             phase += 1
             elapsed_ms = (retry_started - started) / 1_000_000
             if elapsed_ms >= self.settings.deadline_ms:
@@ -255,10 +274,12 @@ class NetworkOracle:
                 break
             first_admitted = retry_started
 
-        self.trials.append({
-            "label": label,
-            "keys": len(flows),
-            "cycle_admissions": outcomes,
-            "flush_keys": self.settings.flush_keys,
-        })
+        self.trials.append(
+            {
+                "label": label,
+                "keys": len(flows),
+                "cycle_admissions": outcomes,
+                "flush_keys": self.settings.flush_keys,
+            }
+        )
         return outcomes

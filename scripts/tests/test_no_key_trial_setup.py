@@ -78,8 +78,7 @@ class NoKeyTrialSetupTests(unittest.TestCase):
 
     def test_blind_command_contains_each_identity_count(self):
         command = command_for_stage(configuration("blind"), "/tmp/trial", "blind")
-        counts = [command[index + 1] for index, value in enumerate(command)
-                  if value == "--count"]
+        counts = [command[index + 1] for index, value in enumerate(command) if value == "--count"]
 
         self.assertEqual([16, 32, 64], counts)
         self.assertNotIn("rss", " ".join(map(str, command)).lower())
@@ -99,10 +98,10 @@ class NoKeyTrialSetupTests(unittest.TestCase):
             "/tmp/trial",
             "rank-generalization",
         )
-        counts = [command[index + 1] for index, value in enumerate(command)
-                  if value == "--count"]
-        seeds = [command[index + 1] for index, value in enumerate(command)
-                 if value == "--holdout-seed"]
+        counts = [command[index + 1] for index, value in enumerate(command) if value == "--count"]
+        seeds = [
+            command[index + 1] for index, value in enumerate(command) if value == "--holdout-seed"
+        ]
 
         self.assertEqual([16, 20, 24], counts)
         self.assertEqual([708, 709, 710], seeds)

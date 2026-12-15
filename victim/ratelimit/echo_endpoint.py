@@ -9,8 +9,7 @@ import signal
 import socket
 from pathlib import Path
 
-from sender_validation import (DEFAULT_COOKIE_LIFETIME_SECONDS, AdmissionMap,
-                               handle_packet)
+from sender_validation import DEFAULT_COOKIE_LIFETIME_SECONDS, AdmissionMap, handle_packet
 
 PROBE_MAGIC = b"RSST"
 
@@ -21,10 +20,12 @@ def main(argv=None):
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--interface", help="bind the socket to this interface")
     parser.add_argument("--ready-file", type=Path)
-    parser.add_argument("--admission-pin", type=Path,
-                        help="pinned XDP admission map; enables sender challenges")
-    parser.add_argument("--validation-lifetime-seconds", type=int,
-                        default=DEFAULT_COOKIE_LIFETIME_SECONDS)
+    parser.add_argument(
+        "--admission-pin", type=Path, help="pinned XDP admission map; enables sender challenges"
+    )
+    parser.add_argument(
+        "--validation-lifetime-seconds", type=int, default=DEFAULT_COOKIE_LIFETIME_SECONDS
+    )
     args = parser.parse_args(argv)
 
     if not 1 <= args.port <= 65535:
@@ -51,8 +52,9 @@ def main(argv=None):
     with context as admission_map:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
             if args.interface:
-                server.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                                  args.interface.encode() + b"\0")
+                server.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_BINDTODEVICE, args.interface.encode() + b"\0"
+                )
             server.bind((args.bind, args.port))
             server.settimeout(0.5)
             if args.ready_file:
@@ -64,9 +66,15 @@ def main(argv=None):
                     except socket.timeout:
                         continue
                     if admission_map is not None:
-                        response = handle_packet(payload, peer, args.bind, args.port,
-                                                 secret, admission_map,
-                                                 lifetime_ns=lifetime_ns)
+                        response = handle_packet(
+                            payload,
+                            peer,
+                            args.bind,
+                            args.port,
+                            secret,
+                            admission_map,
+                            lifetime_ns=lifetime_ns,
+                        )
                         if response is not None:
                             try:
                                 server.sendto(response, peer)

@@ -67,20 +67,24 @@ victim_iface = victim.addInterface("experiment")
 if params.victim_hardware_type == "d6515":
     victim_iface.component_id = "eth1"
 victim_iface.addAddress(pg.IPv4Address("10.77.0.1", "255.255.255.0"))
-victim.addService(pg.Execute(
-    shell="bash",
-    command="sudo /bin/bash /local/repository/cloudlab/setup.sh",
-))
+victim.addService(
+    pg.Execute(
+        shell="bash",
+        command="sudo /bin/bash /local/repository/cloudlab/setup.sh",
+    )
+)
 
 attacker = request.RawPC("attacker")
 attacker.hardware_type = params.attacker_hardware_type
 attacker.disk_image = params.disk_image
 attacker_iface = attacker.addInterface("experiment")
 attacker_iface.addAddress(pg.IPv4Address("10.77.0.2", "255.255.255.0"))
-attacker.addService(pg.Execute(
-    shell="bash",
-    command="sudo /bin/bash /local/repository/cloudlab/setup.sh",
-))
+attacker.addService(
+    pg.Execute(
+        shell="bash",
+        command="sudo /bin/bash /local/repository/cloudlab/setup.sh",
+    )
+)
 
 experiment_link = request.Link("experiment-link")
 experiment_link.addInterface(victim_iface)

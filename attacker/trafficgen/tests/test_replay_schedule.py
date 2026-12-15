@@ -39,11 +39,13 @@ class ReplayScheduleTests(unittest.TestCase):
         document = {
             "schema_version": 1,
             "name": "class-2",
-            "packet_sequence": [{
-                "source": "10.100.0.1",
-                "source_port": 30000,
-                "destination_port": 1235,
-            }],
+            "packet_sequence": [
+                {
+                    "source": "10.100.0.1",
+                    "source_port": 30000,
+                    "destination_port": 1235,
+                }
+            ],
         }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "schedule.json"
@@ -56,8 +58,7 @@ class ReplayScheduleTests(unittest.TestCase):
     def test_replay_stops_on_the_first_failed_admission(self):
         settings = types.SimpleNamespace(**DEFAULTS)
         sequence = [types.SimpleNamespace(source="10.100.0.1")]
-        result = new_result(
-            {"name": "test"}, sequence, settings, cycles=3, measure_timing=False)
+        result = new_result({"name": "test"}, sequence, settings, cycles=3, measure_timing=False)
 
         replay_cycles(ReplayOracle([True, False, True]), sequence, result)
 
