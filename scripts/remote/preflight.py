@@ -11,6 +11,7 @@ from pathlib import Path
 FILES = [
     "attacker/trafficgen/trafficgen",
     "attacker/trafficgen/extract_rss.py",
+    "attacker/trafficgen/analyze_timing.py",
     "victim/ratelimit/ratelimit",
     "victim/ratelimit/ratelimit.bpf.o",
     "victim/ratelimit/ratelimit_sketch.bpf.o",
@@ -19,6 +20,7 @@ FILES = [
     "victim/ratelimit/sender_validation.py",
     "victim/ratelimit/sender_validation_experiment.py",
     "victim/ratelimit/verify_attack.py",
+    "victim/ratelimit/verify_timing.py",
     "scripts/limiter_capacity.py",
     "scripts/trial_remote.py",
     "scripts/remote/common.sh",
@@ -28,6 +30,7 @@ FILES = [
     "scripts/remote/echo_endpoint.sh",
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
+    "scripts/remote/run_timing.sh",
     "scripts/remote/run_live_contention.sh",
     "scripts/remote/capture_live_snapshot.py",
     "scripts/remote/capture_evidence.py",

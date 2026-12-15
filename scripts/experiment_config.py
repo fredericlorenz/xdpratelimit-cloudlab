@@ -33,6 +33,13 @@ from experiment_config_sender_validation import (
     validate_sender_validation,
     validate_sender_validation_limiter,
 )
+from experiment_config_timing import (
+    TIMING_MATRIX_NAME_KEYS,
+    TIMING_OPTIONAL_FIELDS,
+    TIMING_SECTIONS,
+    timing_sources,
+    validate_timing,
+)
 
 MAP_MODES = {
     "shared-global",
@@ -49,6 +56,8 @@ KEY_MODES = {"source", "flow"}
 PROTOCOLS = {"udp", "tcp"}
 CHAFF_MODES = {"steered", "random"}
 IRQ_MATCH_MODES = {"name", "ordinal"}
+ATTACK_TRAFFIC_FIELDS = ("warmup_packets", "retry_packets", "chaff")
+DEFAULT_SOURCE_BASE = ipaddress.IPv4Address("10.100.0.0")
 
 MATRIX_NAME_KEYS = {
     "limiter.map_mode": "mode",
@@ -59,6 +68,7 @@ MATRIX_NAME_KEYS = {
     "traffic.flow_seed": "seed",
     **VALIDATION_MATRIX_NAME_KEYS,
     **PROTECTED_STATE_MATRIX_NAME_KEYS,
+    **TIMING_MATRIX_NAME_KEYS,
 }
 
 CONTROLLER_DEFAULTS = {
@@ -118,32 +128,47 @@ ALLOWED_SECTIONS = {
         "dry_run_first",
         "echo_endpoint",
         "flow_seed",
+        "packet_size",
     },
     "verification": {"expect", "drain_seconds", "map_memory_budget_bytes"},
     "cleanup": {"detach"},
     **VALIDATION_SECTIONS,
     **PROTECTED_STATE_SECTIONS,
+    **TIMING_SECTIONS,
 }
 
-OPTIONAL_SECTIONS = set(VALIDATION_SECTIONS) | set(PROTECTED_STATE_SECTIONS)
+# A trial has either a timing section or a verification section
+OPTIONAL_SECTIONS = (
+    {"verification"}
+    | set(VALIDATION_SECTIONS)
+    | set(PROTECTED_STATE_SECTIONS)
+    | set(TIMING_SECTIONS)
+)
 OPTIONAL_FIELDS = {
     "verification": {"map_memory_budget_bytes"},
     "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
     "limiter": {"entries_per_lru", "max_entries"}
     | VALIDATION_LIMITER_FIELDS
     | PROTECTED_STATE_LIMITER_FIELDS,
-    "traffic": {"deadline_ms", "prediction_transform", "echo_endpoint", "flow_seed"},
+    "traffic": {
+        "deadline_ms",
+        "prediction_transform",
+        "echo_endpoint",
+        "flow_seed",
+        "packet_size",
+        *ATTACK_TRAFFIC_FIELDS,
+    },
     **VALIDATION_OPTIONAL_FIELDS,
     **PROTECTED_STATE_OPTIONAL_FIELDS,
+    **TIMING_OPTIONAL_FIELDS,
 }
 
 
-def derive_blackhole_routes(traffic):
+def derive_blackhole_routes(traffic, keys=None, base=DEFAULT_SOURCE_BASE):
     if traffic["key"] != "source":
         return []
 
-    base = ipaddress.IPv4Address("10.100.0.0")
-    last = int(base) + traffic["keys"]
+    last = int(base) + (traffic["keys"] if keys is None else keys)
     excluded = sorted(
         {
             int(require_ipv4(traffic["source"], "traffic.source")),
@@ -216,6 +241,8 @@ def validate_sections(trial):
     missing = set(ALLOWED_SECTIONS) - OPTIONAL_SECTIONS - set(trial)
     if missing:
         fail(f"missing trial sections: {', '.join(sorted(missing))}")
+    if ("timing" in trial) == ("verification" in trial):
+        fail("trial requires exactly one of timing or verification")
 
     for section, allowed in ALLOWED_SECTIONS.items():
         if section not in trial:
@@ -301,15 +328,13 @@ def validate_limiter(limiter):
     require_ipv4(limiter["target_source"], "limiter.target_source")
 
 
-def validate_traffic(traffic, network, limiter):
+def validate_traffic(traffic, network):
     for key in ("destination", "source"):
         require_ipv4(traffic[key], f"traffic.{key}")
     if traffic["key"] not in KEY_MODES:
         fail(f"traffic.key must be one of {sorted(KEY_MODES)}")
     if traffic["protocol"] not in PROTOCOLS:
         fail(f"traffic.protocol must be one of {sorted(PROTOCOLS)}")
-    if traffic["chaff"] not in CHAFF_MODES:
-        fail(f"traffic.chaff must be one of {sorted(CHAFF_MODES)}")
 
     prediction_transform = traffic.get("prediction_transform")
     if prediction_transform is not None and (
@@ -326,10 +351,10 @@ def validate_traffic(traffic, network, limiter):
         ("rate_pps", 0, 1000000000),
         ("source_port", 1, 65535),
         ("destination_port", 1, 65535),
-        ("warmup_packets", 1, None),
-        ("retry_packets", 1, None),
     ):
         require_int(traffic[key], f"traffic.{key}", minimum, maximum)
+    if "packet_size" in traffic:
+        require_int(traffic["packet_size"], "traffic.packet_size", 44, 1500)
 
     require_bool(traffic["dry_run_first"], "traffic.dry_run_first")
     traffic.setdefault("echo_endpoint", False)
@@ -337,13 +362,28 @@ def validate_traffic(traffic, network, limiter):
     require_bool(traffic["echo_endpoint"], "traffic.echo_endpoint")
     require_int(traffic["flow_seed"], "traffic.flow_seed", 0, 0xFFFFFFFF)
 
-    if "blackhole_routes" not in network:
-        network["blackhole_routes"] = derive_blackhole_routes(traffic)
+
+def validate_attack_traffic(traffic, limiter):
+    missing = [key for key in ATTACK_TRAFFIC_FIELDS if key not in traffic]
+    if missing:
+        fail(f"missing traffic options: {', '.join(missing)}")
+    if traffic["chaff"] not in CHAFF_MODES:
+        fail(f"traffic.chaff must be one of {sorted(CHAFF_MODES)}")
+    require_int(traffic["warmup_packets"], "traffic.warmup_packets", 1)
+    require_int(traffic["retry_packets"], "traffic.retry_packets", 1)
+
     if "deadline_ms" not in traffic:
         traffic["deadline_ms"] = derive_deadline_ms(limiter["rate_pps"])
+    require_int(traffic["deadline_ms"], "traffic.deadline_ms", 1)
+
+
+def validate_blackhole_routes(network, traffic, keys=None, base=DEFAULT_SOURCE_BASE):
+    if "blackhole_routes" not in network:
+        network["blackhole_routes"] = derive_blackhole_routes(traffic, keys, base)
 
     if not isinstance(network["blackhole_routes"], list):
         fail("network.blackhole_routes must be a list")
+    routes = []
     for route in network["blackhole_routes"]:
         require_string(route, "network.blackhole_routes entry")
         try:
@@ -352,7 +392,8 @@ def validate_traffic(traffic, network, limiter):
             fail(f"network.blackhole_routes entry must be a network: {error}")
         if not isinstance(route_network, ipaddress.IPv4Network):
             fail("network.blackhole_routes entries must be IPv4 networks")
-    require_int(traffic["deadline_ms"], "traffic.deadline_ms", 1)
+        routes.append(route_network)
+    return routes
 
 
 def validate_verification(verification, traffic, rss):
@@ -396,8 +437,26 @@ def validate_trial(trial):
     limiter = trial["limiter"]
     validate_limiter(limiter)
     traffic = trial["traffic"]
-    validate_traffic(traffic, network, limiter)
-    validate_verification(trial["verification"], traffic, rss)
+    validate_traffic(traffic, network)
+
+    timing = trial.get("timing")
+    if timing is None:
+        validate_attack_traffic(traffic, limiter)
+        validate_verification(trial["verification"], traffic, rss)
+        validate_blackhole_routes(network, traffic)
+    else:
+        validate_timing(timing, traffic)
+        other_workloads = {"validation", "benchmark", "live_contention"} & set(trial)
+        if limiter["validate_senders"] or other_workloads:
+            fail("timing trials cannot use sender validation or protected-state workloads")
+
+        keys, base = timing_sources(timing, traffic)
+        routes = validate_blackhole_routes(network, traffic, keys, base)
+        # Blind candidates move with the seed. A victim reply to an uncovered candidate would
+        # leave through the default route.
+        for subnet in map(ipaddress.ip_network, derive_blackhole_routes(traffic, keys, base)):
+            if not any(subnet.subnet_of(route) for route in routes):
+                fail(f"network.blackhole_routes do not cover generated sources in {subnet}")
     require_bool(trial["cleanup"]["detach"], "cleanup.detach")
 
     validation = trial.get("validation")
@@ -416,7 +475,8 @@ def validate_trial(trial):
 
     if limiter["key"] != "source" or traffic["key"] != "source":
         fail("verified attack trials currently require source keys")
-    if live is None and limiter["target_source"] != traffic["source"]:
+    # Timing trials probe from the attacker's own source and audit no eviction target
+    if timing is None and live is None and limiter["target_source"] != traffic["source"]:
         fail("limiter.target_source must equal traffic.source")
     if traffic["destination"] != network["victim_experiment_ip"]:
         fail("traffic.destination must equal network.victim_experiment_ip")

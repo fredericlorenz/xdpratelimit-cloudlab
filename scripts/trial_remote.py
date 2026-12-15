@@ -25,6 +25,7 @@ REMOTE_HELPERS = [
     "scripts/remote/echo_endpoint.sh",
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
+    "scripts/remote/run_timing.sh",
     "scripts/remote/run_live_contention.sh",
     "scripts/remote/capture_live_snapshot.py",
     "scripts/remote/capture_evidence.py",
@@ -35,6 +36,8 @@ REMOTE_HELPERS = [
     "victim/ratelimit/sender_validation.py",
     "victim/ratelimit/sender_validation_experiment.py",
     "victim/ratelimit/ratelimit_bench.c",
+    "victim/ratelimit/verify_timing.py",
+    "attacker/trafficgen/analyze_timing.py",
     *NO_KEY_HELPERS,
 ]
 
@@ -299,7 +302,8 @@ def configure_sender_aliases(controller, network, action):
 def capture_evidence(controller, settings, remote_dir):
     repo = controller.settings["remote_repository"]
     victim_ip = settings["network"]["victim_experiment_ip"]
-    drain = settings["verification"]["drain_seconds"]
+    # Timing trials have no verification section and capture without a drain
+    drain = settings.get("verification", {}).get("drain_seconds", 0)
     command = [
         "bash",
         f"{repo}/scripts/remote/capture_evidence.sh",

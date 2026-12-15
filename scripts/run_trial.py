@@ -29,6 +29,7 @@ from run_trial_sender_validation import (
     run_validation_trial,
     validate_sender,
 )
+from run_trial_timing import execute_timing, verify_timing_trial
 from trial_remote import (
     REPOSITORY_ROOT,
     RemoteController,
@@ -96,6 +97,7 @@ def traffic_arguments(settings, trial_id, rss_path, summary_path, repo, dry_run=
         traffic["protocol"],
         traffic["keys"],
         traffic["packets_per_key"],
+        traffic.get("packet_size", ""),
         traffic["rate_pps"],
         rss_path,
         traffic["source_port"],
@@ -200,7 +202,7 @@ def check_attack_evidence(settings, evidence_local, capacity):
     if actual_max_entries != capacity["derived_max_entries"]:
         raise TrialError("actual state-map capacity differs from the resolved capacity")
 
-    budget = settings["verification"].get("map_memory_budget_bytes")
+    budget = settings.get("verification", {}).get("map_memory_budget_bytes")
     measured = evidence.get("total_bytes_memlock")
     capacity["total_bytes_memlock"] = measured
     if budget is not None:
@@ -340,8 +342,10 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         if live_contention:
             prepare_live_contention(controller, settings)
 
-        if settings["traffic"].get("echo_endpoint", False) or settings["limiter"].get(
-            "validate_senders", False
+        if (
+            settings["traffic"].get("echo_endpoint", False)
+            or settings["limiter"].get("validate_senders", False)
+            or "timing" in settings
         ):
             control_echo_endpoint(controller, settings, trial_id, remote_dir, "start")
             acquired.add("endpoint")
@@ -360,6 +364,17 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
                 controller, settings, remote_dir, rss_remote_path, work_dir
             )
             manifest["verification"] = report
+            manifest["status"] = "passed"
+            raise ValidationComplete
+
+        if "timing" in settings:
+            timing_local, evidence_local = execute_timing(
+                controller, settings, remote_dir, rss_remote_path, work_dir
+            )
+            check_attack_evidence(settings, evidence_local, capacity)
+            manifest.update(
+                verify_timing_trial(controller, settings, timing_local, evidence_local, work_dir)
+            )
             manifest["status"] = "passed"
             raise ValidationComplete
 

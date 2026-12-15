@@ -12,18 +12,19 @@ key_mode=$5
 protocol=$6
 keys=$7
 packets_per_key=$8
-rate_pps=$9
-rss_file=${10}
-source_port=${11}
-destination_port=${12}
-warmup_packets=${13}
-retry_packets=${14}
-deadline_ms=${15}
-trial_id=${16}
-chaff=${17}
-target_queue=${18}
-dry_run=${19}
-summary=${20}
+packet_size=$9
+rate_pps=${10}
+rss_file=${11}
+source_port=${12}
+destination_port=${13}
+warmup_packets=${14}
+retry_packets=${15}
+deadline_ms=${16}
+trial_id=${17}
+chaff=${18}
+target_queue=${19}
+dry_run=${20}
+summary=${21}
 
 iface=$(find_experiment_interface "$address")
 require_isolated_experiment_interface "$iface"
@@ -49,6 +50,9 @@ command=(
     --chaff "$chaff"
 )
 
+if [[ -n $packet_size ]]; then
+    command+=(--packet-size "$packet_size")
+fi
 if [[ -n $target_queue ]]; then
     command+=(--target-queue "$target_queue")
 fi
