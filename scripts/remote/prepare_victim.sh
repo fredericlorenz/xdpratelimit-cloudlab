@@ -22,6 +22,7 @@ blackhole_routes=("$@")
 
 install -d -m 0700 "$trial_dir"
 iface=$(find_experiment_interface "$address")
+require_isolated_experiment_interface "$iface"
 
 if [[ -n $expected_driver || -n $expected_model || -n $expected_link_speed ]]; then
     if [[ -z $expected_driver || -z $expected_model ||

@@ -111,11 +111,12 @@ attached_here=1
 
 # RSS cannot steer packets while receive hashing is disabled. Check it after
 # attaching XDP because attachment can change the effective NIC configuration.
-rxhash=$(ethtool -k "$iface" | awk '$1 == "receive-hashing:" {print $2; exit}')
+# awk reads all input, because an early exit can kill ethtool with SIGPIPE
+rxhash=$(ethtool -k "$iface" | awk '$1 == "receive-hashing:" && !found {print $2; found = 1}')
 if [[ $rxhash == off ]]; then
     sudo ethtool -K "$iface" rxhash on
 fi
-rxhash=$(ethtool -k "$iface" | awk '$1 == "receive-hashing:" {print $2; exit}')
+rxhash=$(ethtool -k "$iface" | awk '$1 == "receive-hashing:" && !found {print $2; found = 1}')
 if [[ $rxhash != on ]]; then
     printf 'receive hashing is not enabled on %s (state: %s)\n' \
         "$iface" "${rxhash:-unknown}" >&2

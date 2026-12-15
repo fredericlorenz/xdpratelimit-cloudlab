@@ -11,11 +11,12 @@ drain_seconds=$4
 
 iface=$(find_experiment_interface "$address")
 sleep "$drain_seconds"
+# awk reads all input, because an early exit can kill ip with SIGPIPE
 program_id=$(
     sudo ip -details link show dev "$iface" |
-        awk '/prog\/xdp/ {
+        awk '/prog\/xdp/ && !found {
             for (i = 1; i <= NF; i++) {
-                if ($i == "id") {print $(i + 1); exit}
+                if ($i == "id") {print $(i + 1); found = 1; break}
             }
         }'
 )

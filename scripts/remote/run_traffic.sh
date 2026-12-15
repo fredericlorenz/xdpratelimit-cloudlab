@@ -26,6 +26,7 @@ dry_run=${19}
 summary=${20}
 
 iface=$(find_experiment_interface "$address")
+require_isolated_experiment_interface "$iface"
 cd "$repo/attacker/trafficgen"
 command=(
     sudo ./trafficgen

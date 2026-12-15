@@ -44,6 +44,7 @@ case $action in
         mkdir -p "$trial_dir"
         stop_echo
         iface=$(find_experiment_interface "$address")
+        require_isolated_experiment_interface "$iface"
         admission_args=()
         if [[ -n $admission_pin ]]; then
             admission_args=(--admission-pin "$admission_pin")
