@@ -13,8 +13,9 @@ import trial_remote
 class RouteTests(unittest.TestCase):
     def test_preexisting_route_is_rejected(self):
         controller = SimpleNamespace(
-            remote_command=Mock(return_value=SimpleNamespace(
-                stdout="blackhole 10.100.0.0/16 proto static\n")),
+            remote_command=Mock(
+                return_value=SimpleNamespace(stdout="blackhole 10.100.0.0/16 proto static\n")
+            ),
         )
 
         with self.assertRaisesRegex(trial_remote.TrialError, "pre-existing victim route"):
@@ -45,15 +46,22 @@ class RouteTests(unittest.TestCase):
 
 class AttachTests(unittest.TestCase):
     def test_protpen_table_configuration_reaches_remote_loader(self):
-        controller = SimpleNamespace(settings={"remote_repository": "/local/repository"},
-                                     remote_command=Mock())
+        controller = SimpleNamespace(
+            settings={"remote_repository": "/local/repository"}, remote_command=Mock()
+        )
         settings = {
             "network": {"victim_experiment_ip": "10.77.0.1", "queue_count": 4},
             "rss": {"input_transform": "symmetric-or-xor", "apply_equal": True},
-            "limiter": {"rate_pps": 1, "burst": 10, "key": "source",
-                        "map_mode": "shared-local", "target_source": "10.77.0.2",
-                        "protpen_table_buckets": 1024, "protpen_table_ways": 4,
-                        "protpen_table_seed": 17},
+            "limiter": {
+                "rate_pps": 1,
+                "burst": 10,
+                "key": "source",
+                "map_mode": "shared-local",
+                "target_source": "10.77.0.2",
+                "protpen_table_buckets": 1024,
+                "protpen_table_ways": 4,
+                "protpen_table_seed": 17,
+            },
             "traffic": {"destination_port": 1234},
         }
 

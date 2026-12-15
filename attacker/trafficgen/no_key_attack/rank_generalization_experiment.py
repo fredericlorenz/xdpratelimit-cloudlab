@@ -55,8 +55,7 @@ def load_rank_model(path, source_network, destination):
     if result.get("status") != "complete" or not result.get("selected_set"):
         raise ValueError("rank result lacks a completed selected set")
 
-    return fit_source_projection(
-        result["selected_set"], source_network, destination)
+    return fit_source_projection(result["selected_set"], source_network, destination)
 
 
 def build_holdouts(model, counts, seeds):
@@ -69,23 +68,27 @@ def build_holdouts(model, counts, seeds):
             predicted, controls = select_holdout(model, count, seed, excluded)
             sources = {item["source"] for item in predicted}
             excluded.update(sources)
-            holdouts.append({
-                "count": count,
-                "seed": seed,
-                "sources": sorted(sources),
-                "predicted": predicted,
-                "controls": controls,
-            })
+            holdouts.append(
+                {
+                    "count": count,
+                    "seed": seed,
+                    "sources": sorted(sources),
+                    "predicted": predicted,
+                    "controls": controls,
+                }
+            )
 
             for kind, tuples in (("predicted", predicted), ("control", controls)):
                 name = f"{kind}-{count}-{seed}"
-                schedules.append({
-                    "count": count,
-                    "seed": seed,
-                    "kind": kind,
-                    "name": name,
-                    "flows": [ChaffTuple(**item) for item in tuples],
-                })
+                schedules.append(
+                    {
+                        "count": count,
+                        "seed": seed,
+                        "kind": kind,
+                        "name": name,
+                        "flows": [ChaffTuple(**item) for item in tuples],
+                    }
+                )
 
     return holdouts, schedules
 
@@ -103,14 +106,17 @@ def new_result(args, settings, model, holdouts, schedules):
         "repeats": args.repeats,
         "seed": args.seed,
         "oracle_settings": settings_document(settings),
-        "schedules": [{
-            "count": schedule["count"],
-            "seed": schedule["seed"],
-            "kind": schedule["kind"],
-            "name": schedule["name"],
-            "keys": len(schedule["flows"]),
-            "packets": len(schedule["flows"]) * settings.chaff_packets_per_key,
-        } for schedule in schedules],
+        "schedules": [
+            {
+                "count": schedule["count"],
+                "seed": schedule["seed"],
+                "kind": schedule["kind"],
+                "name": schedule["name"],
+                "keys": len(schedule["flows"]),
+                "packets": len(schedule["flows"]) * settings.chaff_packets_per_key,
+            }
+            for schedule in schedules
+        ],
         "trials": [],
     }
 
@@ -126,27 +132,22 @@ def run_comparison(args, oracle, schedules, result):
             schedule = schedules[index]
             admitted = bool(oracle.trial(schedule["flows"], schedule["name"]))
             oracle_trial = oracle.trials[-1]
-            result["trials"].append({
-                "block": block,
-                "count": schedule["count"],
-                "seed": schedule["seed"],
-                "kind": schedule["kind"],
-                "name": schedule["name"],
-                "admitted": admitted,
-                "retry_elapsed_ms": oracle_trial["retry_elapsed_ms"],
-            })
+            result["trials"].append(
+                {
+                    "block": block,
+                    "count": schedule["count"],
+                    "seed": schedule["seed"],
+                    "kind": schedule["kind"],
+                    "name": schedule["name"],
+                    "admitted": admitted,
+                    "retry_elapsed_ms": oracle_trial["retry_elapsed_ms"],
+                }
+            )
 
-        predicted = sum(
-            row["admitted"] for row in result["trials"]
-            if row["kind"] == "predicted"
-        )
-        controls = sum(
-            row["admitted"] for row in result["trials"]
-            if row["kind"] == "control"
-        )
+        predicted = sum(row["admitted"] for row in result["trials"] if row["kind"] == "predicted")
+        controls = sum(row["admitted"] for row in result["trials"] if row["kind"] == "control")
         print(
-            f"block {block}/{args.repeats}: predicted={predicted}, "
-            f"control={controls}",
+            f"block {block}/{args.repeats}: predicted={predicted}, control={controls}",
             flush=True,
         )
 
@@ -166,10 +167,8 @@ def main(argv=None):
     try:
         validate_arguments(args)
         settings = resolve_oracle_settings(args, defaults={"seed": args.seed})
-        model = load_rank_model(
-            args.rank_result, args.source_network, settings.destination)
-        holdouts, schedules = build_holdouts(
-            model, args.count, args.holdout_seed)
+        model = load_rank_model(args.rank_result, args.source_network, settings.destination)
+        holdouts, schedules = build_holdouts(model, args.count, args.holdout_seed)
     except (OSError, KeyError, ValueError, json.JSONDecodeError) as error:
         cli.error(str(error))
 

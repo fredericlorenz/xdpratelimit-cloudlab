@@ -7,20 +7,44 @@ import re
 
 import yaml
 
-from experiment_config import (IRQ_MATCH_MODES, LOCAL_LRU_MODES, MAP_MODES,
-                               TRANSFORMS, fail, require_bool, require_int,
-                               require_ipv4, require_mapping, require_string)
+from experiment_config import (
+    IRQ_MATCH_MODES,
+    LOCAL_LRU_MODES,
+    MAP_MODES,
+    TRANSFORMS,
+    fail,
+    require_bool,
+    require_int,
+    require_ipv4,
+    require_mapping,
+    require_string,
+)
 
 WORKFLOW_MODES = {
-    "direct", "class-model", "rank", "rank-generalization", "adaptive", "blind",
+    "direct",
+    "class-model",
+    "rank",
+    "rank-generalization",
+    "adaptive",
+    "blind",
 }
 BASE_WORKFLOW_INTS = (
-    "quiet_ms", "rounds", "max_burst", "initial_keys", "max_keys",
-    "flush_keys", "chaff_packets_per_key", "profile_cycles",
-    "max_online_packets", "seed",
+    "quiet_ms",
+    "rounds",
+    "max_burst",
+    "initial_keys",
+    "max_keys",
+    "flush_keys",
+    "chaff_packets_per_key",
+    "profile_cycles",
+    "max_online_packets",
+    "seed",
 )
 WORKFLOW_COMMON_FIELDS = (
-    "seed", "flush_keys", "chaff_packets_per_key", "max_online_packets",
+    "seed",
+    "flush_keys",
+    "chaff_packets_per_key",
+    "max_online_packets",
 )
 PROFILE_FIELDS = {
     "quiet_ms": "quiet_ms",
@@ -93,9 +117,16 @@ def ipv4_network(value, name):
 
 def validate_controller(controller):
     required = {
-        "remote_repository", "remote_trial_root", "results_directory",
-        "command_timeout_seconds", "ssh_options", "require_clean",
-        "require_same_commit", "require_setup_ready", "build", "run_tests",
+        "remote_repository",
+        "remote_trial_root",
+        "results_directory",
+        "command_timeout_seconds",
+        "ssh_options",
+        "require_clean",
+        "require_same_commit",
+        "require_setup_ready",
+        "build",
+        "run_tests",
     }
     if set(controller) != required:
         fail(f"controller fields must be {sorted(required)}")
@@ -105,18 +136,21 @@ def validate_controller(controller):
 
     if not controller["remote_repository"].startswith("/"):
         fail("controller.remote_repository must be an absolute path")
-    if not re.fullmatch(r"/tmp/[A-Za-z0-9][A-Za-z0-9._-]*",
-                        controller["remote_trial_root"]):
+    if not re.fullmatch(r"/tmp/[A-Za-z0-9][A-Za-z0-9._-]*", controller["remote_trial_root"]):
         fail("controller.remote_trial_root must be a direct child of /tmp")
 
-    require_int(controller["command_timeout_seconds"],
-                "controller.command_timeout_seconds", 30)
+    require_int(controller["command_timeout_seconds"], "controller.command_timeout_seconds", 30)
     options = controller["ssh_options"]
     if not isinstance(options, list) or not all(isinstance(item, str) for item in options):
         fail("controller.ssh_options must be a list of strings")
 
-    for name in ("require_clean", "require_same_commit", "require_setup_ready",
-                 "build", "run_tests"):
+    for name in (
+        "require_clean",
+        "require_same_commit",
+        "require_setup_ready",
+        "build",
+        "run_tests",
+    ):
         require_bool(controller[name], f"controller.{name}")
 
 
@@ -149,17 +183,20 @@ def validate_affinity(network):
 
 def validate_network(network):
     required = {
-        "victim_experiment_ip", "attacker_experiment_ip", "queue_count",
-        "stop_irqbalance", "disable_rps", "allow_queue_reconfiguration",
-        "irq_affinity", "blackhole_routes",
+        "victim_experiment_ip",
+        "attacker_experiment_ip",
+        "queue_count",
+        "stop_irqbalance",
+        "disable_rps",
+        "allow_queue_reconfiguration",
+        "irq_affinity",
+        "blackhole_routes",
     }
     if not required <= set(network) or not set(network) <= required | {"expected_nic"}:
         fail(f"network requires {sorted(required)} and optional expected_nic")
 
-    victim = require_ipv4(network["victim_experiment_ip"],
-                          "network.victim_experiment_ip")
-    attacker = require_ipv4(network["attacker_experiment_ip"],
-                            "network.attacker_experiment_ip")
+    victim = require_ipv4(network["victim_experiment_ip"], "network.victim_experiment_ip")
+    attacker = require_ipv4(network["attacker_experiment_ip"], "network.attacker_experiment_ip")
     if victim == attacker:
         fail("victim and attacker experiment addresses must differ")
 
@@ -180,8 +217,7 @@ def validate_network(network):
             fail("network.expected_nic requires driver, model and link_speed_mbps")
         require_string(expected["driver"], "network.expected_nic.driver")
         require_string(expected["model"], "network.expected_nic.model")
-        require_int(expected["link_speed_mbps"],
-                    "network.expected_nic.link_speed_mbps", 1)
+        require_int(expected["link_speed_mbps"], "network.expected_nic.link_speed_mbps", 1)
 
 
 def validate_limiter(limiter, network):
@@ -205,9 +241,13 @@ def validate_limiter(limiter, network):
 
 def validate_positive_list(workflow, name):
     values = workflow[name]
-    if (not isinstance(values, list) or not values or
-            any(isinstance(value, bool) or not isinstance(value, int) or value < 1
-                for value in values)):
+    if (
+        not isinstance(values, list)
+        or not values
+        or any(
+            isinstance(value, bool) or not isinstance(value, int) or value < 1 for value in values
+        )
+    ):
         fail(f"workflow.{name} must be a nonempty list of positive integers")
     if len(set(values)) != len(values):
         fail(f"workflow.{name} must not contain duplicates")
@@ -232,8 +272,9 @@ def flatten_section(workflow, section, fields, *, require_all=False):
     if require_all and set(values) != set(fields):
         fail(f"workflow.{section} fields must be {sorted(fields)}")
 
-    return {internal: values[external]
-            for external, internal in fields.items() if external in values}
+    return {
+        internal: values[external] for external, internal in fields.items() if external in values
+    }
 
 
 def normalize_workflow(workflow):
@@ -249,8 +290,7 @@ def normalize_workflow(workflow):
     normalized = {"mode": mode}
     for name in WORKFLOW_COMMON_FIELDS:
         normalized[name] = workflow[name]
-    normalized.update(flatten_section(
-        workflow, "profile", PROFILE_FIELDS, require_all=True))
+    normalized.update(flatten_section(workflow, "profile", PROFILE_FIELDS, require_all=True))
 
     for section, fields in sections.items():
         normalized.update(flatten_section(workflow, section, fields))
@@ -303,9 +343,13 @@ def validate_workflow(workflow):
 
     if mode == "blind":
         sizes = workflow.get("blind_sizes")
-        if (not isinstance(sizes, list) or not sizes or
-                any(isinstance(size, bool) or not isinstance(size, int) or size < 1
-                    for size in sizes)):
+        if (
+            not isinstance(sizes, list)
+            or not sizes
+            or any(
+                isinstance(size, bool) or not isinstance(size, int) or size < 1 for size in sizes
+            )
+        ):
             fail("workflow.blind_sizes must be a nonempty list of positive integers")
         if len(set(sizes)) != len(sizes):
             fail("workflow.blind_sizes must not contain duplicates")
@@ -360,8 +404,12 @@ def load_no_key_configuration(path):
 
     oracle = document["oracle"]
     required_oracle = {
-        "interface", "source_port", "destination_port", "chaff_port",
-        "candidate_network", "flush_network",
+        "interface",
+        "source_port",
+        "destination_port",
+        "chaff_port",
+        "candidate_network",
+        "flush_network",
     }
     if set(oracle) != required_oracle:
         fail(f"oracle fields must be {sorted(required_oracle)}")
@@ -378,8 +426,9 @@ def load_no_key_configuration(path):
         ipaddress.IPv4Address(document["network"]["victim_experiment_ip"]),
         ipaddress.IPv4Address(document["network"]["attacker_experiment_ip"]),
     }
-    if candidate.overlaps(flush) or any(address in pool for address in endpoints
-                                        for pool in (candidate, flush)):
+    if candidate.overlaps(flush) or any(
+        address in pool for address in endpoints for pool in (candidate, flush)
+    ):
         fail("oracle source pools must be disjoint from each other and the endpoints")
 
     if set(document["network"]["blackhole_routes"]) != {str(candidate), str(flush)}:
@@ -387,14 +436,15 @@ def load_no_key_configuration(path):
 
     if document["workflow"]["max_keys"] > candidate.num_addresses:
         fail("workflow.max_keys exceeds the candidate source pool")
-    if (document["workflow"]["mode"] == "blind" and
-            max(document["workflow"]["blind_sizes"]) > candidate.num_addresses):
+    if (
+        document["workflow"]["mode"] == "blind"
+        and max(document["workflow"]["blind_sizes"]) > candidate.num_addresses
+    ):
         fail("workflow.blind_sizes exceeds the candidate source pool")
     if document["workflow"]["mode"] == "rank-generalization":
         workflow = document["workflow"]
-        holdout_sources = (
-            sum(workflow["generalization_counts"]) *
-            len(workflow["generalization_seeds"])
+        holdout_sources = sum(workflow["generalization_counts"]) * len(
+            workflow["generalization_seeds"]
         )
         if workflow["initial_keys"] + holdout_sources > candidate.num_addresses - 2:
             fail("rank-generalization sources exceed the candidate source pool")

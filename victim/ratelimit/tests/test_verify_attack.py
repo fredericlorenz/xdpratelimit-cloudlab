@@ -18,61 +18,146 @@ from verify_attack import evaluate, main, result_name, unpack_aggregate_evidence
 
 def trial(*, reset=True, retries=1):
     interval, created, retry_time = 1_000_000_000, 10_000_000_000, 10_001_000_000
-    config = dict(interval_ns=interval, tolerance_ns=9 * interval, rate_pps=1,
-                  burst=10, key_mode=0, map_mode=3, target_enabled=1, trial_id=123,
-                  target_saddr=int.from_bytes(socket.inet_aton("10.77.0.2"), sys.byteorder))
+    config = dict(
+        interval_ns=interval,
+        tolerance_ns=9 * interval,
+        rate_pps=1,
+        burst=10,
+        key_mode=0,
+        map_mode=3,
+        target_enabled=1,
+        trial_id=123,
+        target_saddr=int.from_bytes(socket.inet_aton("10.77.0.2"), sys.byteorder),
+    )
 
     def event(now, action, tat, born, inserted=0):
-        return dict(observed_ns=now, action=action, prior_tat_ns=tat,
-                    created_ns=born, inserted=inserted, queue=1, cpu=1)
+        return dict(
+            observed_ns=now,
+            action=action,
+            prior_tat_ns=tat,
+            created_ns=born,
+            inserted=inserted,
+            queue=1,
+            cpu=1,
+        )
 
     events = [event(created, 3, 0, created, 1)]
-    events.extend(event(created + i * 1000, 0, created + i * interval, created)
-                  for i in range(1, 10))
+    events.extend(
+        event(created + i * 1000, 0, created + i * interval, created) for i in range(1, 10)
+    )
     events.append(event(created + 10_000, 1, created + 10 * interval, created))
     for i in range(retries):
         if reset:
-            events.append(event(retry_time + i * 1000,
-                                3 if i == 0 else (0 if i < 10 else 1),
-                                retry_time + min(i, 10) * interval if i else 0,
-                                retry_time, int(i == 0)))
+            events.append(
+                event(
+                    retry_time + i * 1000,
+                    3 if i == 0 else (0 if i < 10 else 1),
+                    retry_time + min(i, 10) * interval if i else 0,
+                    retry_time,
+                    int(i == 0),
+                )
+            )
         else:
-            events.append(event(retry_time + i * 1000, 1,
-                                created + 10 * interval, created))
+            events.append(event(retry_time + i * 1000, 1, created + 10 * interval, created))
     passed = 10 + (min(retries, 10) if reset else 0)
     dropped = len(events) - passed
-    stats = dict(first_created_ns=created, latest_created_ns=retry_time if reset else created,
-                 initializations=2 if reset else 1, map_insertions=2 if reset else 1,
-                 passed=passed, dropped=dropped, first_cpu=1, latest_cpu=1,
-                 first_queue=1, latest_queue=1, event_count=len(events), event_overflow=0)
-    counts = dict(rx=len(events) + 512, passed=passed + 512, dropped=dropped,
-                  bypassed=0, new_entries=0, map_inserts=0, insert_fail=0, contention_drop=0)
-    maps = {name: {"entries": [{"key": 0, "value": value}]}
-            for name, value in (("rl_config", config), ("rl_target_stats", stats))}
+    stats = dict(
+        first_created_ns=created,
+        latest_created_ns=retry_time if reset else created,
+        initializations=2 if reset else 1,
+        map_insertions=2 if reset else 1,
+        passed=passed,
+        dropped=dropped,
+        first_cpu=1,
+        latest_cpu=1,
+        first_queue=1,
+        latest_queue=1,
+        event_count=len(events),
+        event_overflow=0,
+    )
+    counts = dict(
+        rx=len(events) + 512,
+        passed=passed + 512,
+        dropped=dropped,
+        bypassed=0,
+        new_entries=0,
+        map_inserts=0,
+        insert_fail=0,
+        contention_drop=0,
+    )
+    maps = {
+        name: {"entries": [{"key": 0, "value": value}]}
+        for name, value in (("rl_config", config), ("rl_target_stats", stats))
+    }
     maps["rl_events"] = {"entries": [{"key": i, "value": e} for i, e in enumerate(events)]}
     for name, key in (("rl_stats", 0), ("rl_queue_stats", 1)):
         maps[name] = {"entries": [{"key": key, "values": [{"cpu": 1, "value": counts.copy()}]}]}
-    summary = dict(schema_version=2, trial_id=123, target_source="10.77.0.2",
-                   chaff_profile="steered", target_queue=1, within_deadline=True,
-                   start_ns=1, warmup_end_ns=2, chaff_end_ns=3, retry_end_ns=4,
-                   deadline_ns=900_000_000, warmup_sent=11, warmup_intended=11,
-                   chaff_sent=512, chaff_intended=512, retry_sent=retries, retry_intended=retries)
+    summary = dict(
+        schema_version=2,
+        trial_id=123,
+        target_source="10.77.0.2",
+        chaff_profile="steered",
+        target_queue=1,
+        within_deadline=True,
+        start_ns=1,
+        warmup_end_ns=2,
+        chaff_end_ns=3,
+        retry_end_ns=4,
+        deadline_ns=900_000_000,
+        warmup_sent=11,
+        warmup_intended=11,
+        chaff_sent=512,
+        chaff_intended=512,
+        retry_sent=retries,
+        retry_intended=retries,
+    )
     return summary, dict(schema_version=2, maps=maps)
 
 
 def validated_trial():
     summary, evidence = trial(reset=False)
     maps = evidence["maps"]
-    maps["rl_auth_cfg"] = {"entries": [{"key": 0, "value": {
-        "interval_ns": 10_000_000, "tolerance_ns": 190_000_000,
-        "daddr": "10.77.0.1", "port": 1234, "enabled": 1,
-    }}]}
-    maps["rl_auth_stats"] = {"entries": [{"key": 0, "values": [
-        {"cpu": 0, "value": {"new_key_rejected": 200, "permission_consumed": 0,
-                              "control_passed": 1, "control_dropped": 0}},
-        {"cpu": 1, "value": {"new_key_rejected": 312, "permission_consumed": 1,
-                              "control_passed": 1, "control_dropped": 0}},
-    ]}]}
+    maps["rl_auth_cfg"] = {
+        "entries": [
+            {
+                "key": 0,
+                "value": {
+                    "interval_ns": 10_000_000,
+                    "tolerance_ns": 190_000_000,
+                    "daddr": "10.77.0.1",
+                    "port": 1234,
+                    "enabled": 1,
+                },
+            }
+        ]
+    }
+    maps["rl_auth_stats"] = {
+        "entries": [
+            {
+                "key": 0,
+                "values": [
+                    {
+                        "cpu": 0,
+                        "value": {
+                            "new_key_rejected": 200,
+                            "permission_consumed": 0,
+                            "control_passed": 1,
+                            "control_dropped": 0,
+                        },
+                    },
+                    {
+                        "cpu": 1,
+                        "value": {
+                            "new_key_rejected": 312,
+                            "permission_consumed": 1,
+                            "control_passed": 1,
+                            "control_dropped": 0,
+                        },
+                    },
+                ],
+            }
+        ]
+    }
     for name in ("rl_stats", "rl_queue_stats"):
         counts = maps[name]["entries"][0]["values"][0]["value"]
         counts["passed"] -= 512
@@ -85,7 +170,8 @@ def sketch_trial(*, outcome="protected", retries=1):
     summary, evidence = trial(reset=outcome == "reset", retries=retries)
     maps = evidence["maps"]
     maps["rl_config"]["entries"][0]["value"].update(
-        map_mode=1, sketch_rows=3, sketch_columns=4096, sketch_seed=17)
+        map_mode=1, sketch_rows=3, sketch_columns=4096, sketch_seed=17
+    )
     maps["rl_sketch_tat"] = {"info": {"max_entries": 12288}}
     maps["rl_sketch_guard"] = {"info": {"max_entries": 4096}}
     events = [entry["value"] for entry in maps["rl_events"]["entries"]]
@@ -96,11 +182,11 @@ def sketch_trial(*, outcome="protected", retries=1):
         for event in events[-retries:]:
             event["action"] = 13 if outcome == "protected" else 14
             event["created_ns"] = 0
-            event["prior_tat_ns"] = (
-                events[10]["prior_tat_ns"] if outcome == "protected" else 0)
+            event["prior_tat_ns"] = events[10]["prior_tat_ns"] if outcome == "protected" else 0
     for name in ("rl_stats", "rl_queue_stats"):
         maps[name]["entries"][0]["values"][0]["value"]["sketch_rate_drop"] = (
-            retries if outcome == "protected" else 0)
+            retries if outcome == "protected" else 0
+        )
     return summary, evidence
 
 
@@ -112,23 +198,49 @@ def protpen_table_trial(*, promoted=True, validated=False):
     events[10]["value"]["action"] = 6 if promoted else 9
     if promoted:
         events[11]["value"].update(action=8, created_ns=0)
-    maps["rl_protpen_tcfg"] = {"entries": [{"key": 0, "value": {
-        "buckets": 1024, "ways": 4, "seed": 17, "seed_high": 23,
-    }}]}
+    maps["rl_protpen_tcfg"] = {
+        "entries": [
+            {
+                "key": 0,
+                "value": {
+                    "buckets": 1024,
+                    "ways": 4,
+                    "seed": 17,
+                    "seed_high": 23,
+                },
+            }
+        ]
+    }
     maps["rl_protpen_tbl"] = {"info": {"max_entries": 1024, "bytes_value": 136}}
-    maps["rl_protpen_tst"] = {"entries": [{"key": 0, "values": [{"cpu": 1,
-        "value": {"promotions": int(promoted), "promotion_full": int(not promoted),
-                  "protected_pass": 0, "protected_drop": int(promoted),
-                  "promotion_busy": 0, "guard_busy_drop": 0,
-                  "cold_miss_attempts": 0,
-                  "reused_recovered": 0, "errors": 0}}]}]}
+    maps["rl_protpen_tst"] = {
+        "entries": [
+            {
+                "key": 0,
+                "values": [
+                    {
+                        "cpu": 1,
+                        "value": {
+                            "promotions": int(promoted),
+                            "promotion_full": int(not promoted),
+                            "protected_pass": 0,
+                            "protected_drop": int(promoted),
+                            "promotion_busy": 0,
+                            "guard_busy_drop": 0,
+                            "cold_miss_attempts": 0,
+                            "reused_recovered": 0,
+                            "errors": 0,
+                        },
+                    }
+                ],
+            }
+        ]
+    }
     return summary, evidence
 
 
 class VerifyAttackTests(unittest.TestCase):
     def test_result_name_rejects_paths(self):
-        for value in ("", "../trial", "parent/trial", r"parent\trial", "trial.name",
-                      "trial__name"):
+        for value in ("", "../trial", "parent/trial", r"parent\trial", "trial.name", "trial__name"):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 result_name(value)
         self.assertEqual(result_name("trial_name"), "trial_name")
@@ -140,11 +252,22 @@ class VerifyAttackTests(unittest.TestCase):
             (root / "attack.json").write_text(json.dumps(summary))
             (root / "capture.json").write_text(json.dumps(evidence))
             archive = root / "controller-results"
-            argv = ["verify_attack.py", "--summary", str(root / "attack.json"),
-                    "--evidence", str(root / "capture.json"),
-                    "--results-dir", str(archive), "--result-name", "smoke-test"]
-            with patch("sys.argv", argv), redirect_stdout(io.StringIO()), \
-                    redirect_stderr(io.StringIO()):
+            argv = [
+                "verify_attack.py",
+                "--summary",
+                str(root / "attack.json"),
+                "--evidence",
+                str(root / "capture.json"),
+                "--results-dir",
+                str(archive),
+                "--result-name",
+                "smoke-test",
+            ]
+            with (
+                patch("sys.argv", argv),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()),
+            ):
                 self.assertEqual(main(), 0)
             self.assertTrue((archive / "smoke-test-123" / "verification.json").is_file())
 
@@ -157,8 +280,15 @@ class VerifyAttackTests(unittest.TestCase):
                     summary["chaff_sent"] -= 1
                 (root / "attack.json").write_text(json.dumps(summary))
                 (root / "capture.json").write_text(json.dumps(evidence))
-                argv = ["verify_attack.py", "--summary", str(root / "attack.json"),
-                        "--evidence", str(root / "capture.json"), "--expect", "either"]
+                argv = [
+                    "verify_attack.py",
+                    "--summary",
+                    str(root / "attack.json"),
+                    "--evidence",
+                    str(root / "capture.json"),
+                    "--expect",
+                    "either",
+                ]
                 with (
                     patch("sys.argv", argv),
                     patch("verify_attack.RESULTS_DIR", root / "results"),
@@ -178,17 +308,28 @@ class VerifyAttackTests(unittest.TestCase):
             root = Path(directory)
             summary, _ = trial()
             (root / "attack.json").write_text(json.dumps(summary))
-            argv = ["verify_attack.py", "--summary", str(root / "attack.json"),
-                    "--program-id", "42"]
-            with patch("sys.argv", argv), patch("verify_attack.RESULTS_DIR", root / "results"), \
-                    patch("verify_attack.capture", side_effect=ValueError("capture failed")), \
-                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            argv = [
+                "verify_attack.py",
+                "--summary",
+                str(root / "attack.json"),
+                "--program-id",
+                "42",
+            ]
+            with (
+                patch("sys.argv", argv),
+                patch("verify_attack.RESULTS_DIR", root / "results"),
+                patch("verify_attack.capture", side_effect=ValueError("capture failed")),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()),
+            ):
                 self.assertEqual(main(), 1)
             saved = root / "results" / "123"
             self.assertTrue((saved / "summary.json").is_file())
             self.assertFalse((saved / "evidence.json").exists())
-            self.assertEqual(json.loads((saved / "verification.json").read_text())["failures"],
-                             ["capture failed"])
+            self.assertEqual(
+                json.loads((saved / "verification.json").read_text())["failures"],
+                ["capture failed"],
+            )
 
     def test_existing_result_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -196,10 +337,19 @@ class VerifyAttackTests(unittest.TestCase):
             summary, evidence = trial()
             (root / "attack.json").write_text(json.dumps(summary))
             (root / "capture.json").write_text(json.dumps(evidence))
-            argv = ["verify_attack.py", "--summary", str(root / "attack.json"),
-                    "--evidence", str(root / "capture.json")]
-            with patch("sys.argv", argv), patch("verify_attack.RESULTS_DIR", root / "results"), \
-                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            argv = [
+                "verify_attack.py",
+                "--summary",
+                str(root / "attack.json"),
+                "--evidence",
+                str(root / "capture.json"),
+            ]
+            with (
+                patch("sys.argv", argv),
+                patch("verify_attack.RESULTS_DIR", root / "results"),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()),
+            ):
                 self.assertEqual(main(), 0)
                 saved = root / "results" / "123" / "verification.json"
                 original = saved.read_bytes()
@@ -222,8 +372,7 @@ class VerifyAttackTests(unittest.TestCase):
 
     def test_sketch_protection_can_include_an_overlap_drop(self):
         summary, evidence = sketch_trial(retries=2)
-        evidence["maps"]["rl_events"]["entries"][-1]["value"].update(
-            action=14, prior_tat_ns=0)
+        evidence["maps"]["rl_events"]["entries"][-1]["value"].update(action=14, prior_tat_ns=0)
         report = evaluate(summary, evidence)
         self.assertTrue(report["valid"], report["failures"])
         self.assertEqual(report["outcome"], "protected")
@@ -231,8 +380,7 @@ class VerifyAttackTests(unittest.TestCase):
     def test_sketch_chaff_drops_exclude_audited_target(self):
         summary, evidence = sketch_trial()
         for name in ("rl_stats", "rl_queue_stats"):
-            evidence["maps"][name]["entries"][0]["values"][0]["value"][
-                "sketch_rate_drop"] = 3
+            evidence["maps"][name]["entries"][0]["values"][0]["value"]["sketch_rate_drop"] = 3
         report = evaluate(summary, evidence)
         self.assertTrue(report["valid"], report["failures"])
         self.assertEqual(report["sketch_chaff_rate_drops"], 2)
@@ -240,14 +388,27 @@ class VerifyAttackTests(unittest.TestCase):
     def test_extended_raw_configuration_decodes_seed(self):
         _, evidence = sketch_trial()
         values = evidence["maps"]["rl_config"]["entries"][0]["value"]
-        fields = ("interval_ns", "tolerance_ns", "rate_pps", "burst", "key_mode",
-                  "map_mode", "target_saddr", "target_enabled", "trial_id",
-                  "sketch_rows", "sketch_columns", "sketch_seed")
+        fields = (
+            "interval_ns",
+            "tolerance_ns",
+            "rate_pps",
+            "burst",
+            "key_mode",
+            "map_mode",
+            "target_saddr",
+            "target_enabled",
+            "trial_id",
+            "sketch_rows",
+            "sketch_columns",
+            "sketch_seed",
+        )
         evidence["maps"]["rl_config"]["entries"][0]["value"] = list(
-            struct.pack("=QQIIIIIIQIIQ", *(values[field] for field in fields)))
+            struct.pack("=QQIIIIIIQIIQ", *(values[field] for field in fields))
+        )
         config, _ = unpack_aggregate_evidence(evidence)
-        self.assertEqual((config["sketch_rows"], config["sketch_columns"],
-                          config["sketch_seed"]), (3, 4096, 17))
+        self.assertEqual(
+            (config["sketch_rows"], config["sketch_columns"], config["sketch_seed"]), (3, 4096, 17)
+        )
 
     def test_eviction_before_first_drop(self):
         for reset in (True, False):
@@ -270,12 +431,13 @@ class VerifyAttackTests(unittest.TestCase):
                 self.assertEqual(report["outcome"], "reset" if reset else "retained")
 
     def test_protpen_table_protection_and_failed_promotion_are_distinct(self):
-        for promoted, validated, expected in ((True, False, "protected"),
-                                              (True, True, "protected"),
-                                              (False, False, "retained")):
+        for promoted, validated, expected in (
+            (True, False, "protected"),
+            (True, True, "protected"),
+            (False, False, "retained"),
+        ):
             with self.subTest(promoted=promoted, validated=validated):
-                report = evaluate(*protpen_table_trial(
-                    promoted=promoted, validated=validated))
+                report = evaluate(*protpen_table_trial(promoted=promoted, validated=validated))
                 self.assertTrue(report["valid"], report["failures"])
                 self.assertEqual(report["outcome"], expected)
                 self.assertEqual(report["protpen_table"]["config"]["ways"], 4)
@@ -296,7 +458,8 @@ class VerifyAttackTests(unittest.TestCase):
                 summary, evidence = protpen_table_trial(promoted=False)
                 maps = evidence["maps"]
                 maps["rl_events"]["entries"][-1]["value"].update(
-                    action=action, created_ns=0, prior_tat_ns=0)
+                    action=action, created_ns=0, prior_tat_ns=0
+                )
                 maps["rl_protpen_tst"]["entries"][0]["values"][0]["value"][counter] = 1
                 report = evaluate(summary, evidence)
                 self.assertTrue(report["valid"], report["failures"])
@@ -310,18 +473,31 @@ class VerifyAttackTests(unittest.TestCase):
         self.assertEqual(report["state_map_insertions"], 1)
 
         evidence["maps"]["rl_auth_cfg"]["entries"][0]["value"] = list(
-            struct.pack("=QQIHH", 10_000_000, 190_000_000, 0, 1234, 1))
+            struct.pack("=QQIHH", 10_000_000, 190_000_000, 0, 1234, 1)
+        )
         for value in evidence["maps"]["rl_auth_stats"]["entries"][0]["values"]:
             fields = value["value"]
-            value["value"] = list(struct.pack("=4Q", *(fields[name] for name in (
-                "control_passed", "control_dropped", "new_key_rejected",
-                "permission_consumed"))))
+            value["value"] = list(
+                struct.pack(
+                    "=4Q",
+                    *(
+                        fields[name]
+                        for name in (
+                            "control_passed",
+                            "control_dropped",
+                            "new_key_rejected",
+                            "permission_consumed",
+                        )
+                    ),
+                )
+            )
         self.assertTrue(evaluate(summary, evidence, expect="retained")["valid"])
 
     def test_disabled_admission_config_keeps_existing_verification(self):
         summary, evidence = trial()
-        evidence["maps"]["rl_auth_cfg"] = {"entries": [{"key": 0, "value": list(
-            struct.pack("=QQIHH", 0, 0, 0, 0, 0))}]}
+        evidence["maps"]["rl_auth_cfg"] = {
+            "entries": [{"key": 0, "value": list(struct.pack("=QQIHH", 0, 0, 0, 0, 0))}]
+        }
         self.assertTrue(evaluate(summary, evidence)["valid"])
 
     def test_validated_trial_rejects_missing_admission_evidence(self):
@@ -341,7 +517,9 @@ class VerifyAttackTests(unittest.TestCase):
                 if change == "map_inserts":
                     evidence["maps"]["rl_stats"]["entries"][0]["values"][0]["value"][change] = 2
                 else:
-                    evidence["maps"]["rl_auth_stats"]["entries"][0]["values"][1]["value"][change] += 1
+                    evidence["maps"]["rl_auth_stats"]["entries"][0]["values"][1]["value"][
+                        change
+                    ] += 1
                 report = evaluate(summary, evidence, expect="retained")
                 self.assertFalse(report["valid"])
                 self.assertTrue(any(failure in item for item in report["failures"]))
@@ -376,17 +554,20 @@ class VerifyAttackTests(unittest.TestCase):
         entry = evidence["maps"]["rl_queue_stats"]["entries"][0]
         entry["values"][0]["value"]["passed"] -= 512
         evidence["maps"]["rl_queue_stats"]["entries"].append(
-            {"key": 2, "values": [{"cpu": 1, "value": {"passed": 512, "dropped": 0}}]})
+            {"key": 2, "values": [{"cpu": 1, "value": {"passed": 512, "dropped": 0}}]}
+        )
         report = evaluate(summary, evidence)
         self.assertFalse(report["valid"])
         self.assertIn(
-            "steered chaff did not all reach the target queue and CPU", report["failures"])
+            "steered chaff did not all reach the target queue and CPU", report["failures"]
+        )
         summary["chaff_profile"] = "random"
         report = evaluate(summary, evidence)
         self.assertTrue(report["valid"], report["failures"])
-        self.assertEqual(report["victim_packets_by_queue_cpu"],
-                         [{"queue": 1, "cpu": 1, "packets": 12},
-                          {"queue": 2, "cpu": 1, "packets": 512}])
+        self.assertEqual(
+            report["victim_packets_by_queue_cpu"],
+            [{"queue": 1, "cpu": 1, "packets": 12}, {"queue": 2, "cpu": 1, "packets": 512}],
+        )
 
     def test_expected_missteering_is_valid_and_preserves_limiter_outcome(self):
         summary, evidence = trial()
@@ -394,13 +575,25 @@ class VerifyAttackTests(unittest.TestCase):
         queue_entries = evidence["maps"]["rl_queue_stats"]["entries"]
         target_queue = queue_entries[0]["values"][0]["value"]
         target_queue.update(passed=11, dropped=1)
-        queue_entries.append({
-            "key": 2,
-            "values": [{"cpu": 1, "value": {
-                "passed": 512, "dropped": 0, "bypassed": 0, "new_entries": 0,
-                "map_inserts": 0, "insert_fail": 0, "contention_drop": 0,
-            }}],
-        })
+        queue_entries.append(
+            {
+                "key": 2,
+                "values": [
+                    {
+                        "cpu": 1,
+                        "value": {
+                            "passed": 512,
+                            "dropped": 0,
+                            "bypassed": 0,
+                            "new_entries": 0,
+                            "map_inserts": 0,
+                            "insert_fail": 0,
+                            "contention_drop": 0,
+                        },
+                    }
+                ],
+            }
+        )
 
         report = evaluate(summary, evidence, expect="missteered")
 
@@ -415,24 +608,46 @@ class VerifyAttackTests(unittest.TestCase):
         summary["target_queue"] = 2
         queue_entries = evidence["maps"]["rl_queue_stats"]["entries"]
         queue_entries[0]["values"][0]["value"].update(passed=11, dropped=1)
-        queue_entries.append({
-            "key": 2,
-            "values": [{"cpu": 1, "value": {
-                "passed": 512, "dropped": 0, "bypassed": 0, "new_entries": 0,
-                "map_inserts": 0, "insert_fail": 0, "contention_drop": 0,
-            }}],
-        })
+        queue_entries.append(
+            {
+                "key": 2,
+                "values": [
+                    {
+                        "cpu": 1,
+                        "value": {
+                            "passed": 512,
+                            "dropped": 0,
+                            "bypassed": 0,
+                            "new_entries": 0,
+                            "map_inserts": 0,
+                            "insert_fail": 0,
+                            "contention_drop": 0,
+                        },
+                    }
+                ],
+            }
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "attack.json").write_text(json.dumps(summary))
             (root / "capture.json").write_text(json.dumps(evidence))
-            argv = ["verify_attack.py", "--summary", str(root / "attack.json"),
-                    "--evidence", str(root / "capture.json"), "--expect", "missteered"]
-            with patch("sys.argv", argv), patch("verify_attack.RESULTS_DIR", root / "results"), \
-                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            argv = [
+                "verify_attack.py",
+                "--summary",
+                str(root / "attack.json"),
+                "--evidence",
+                str(root / "capture.json"),
+                "--expect",
+                "missteered",
+            ]
+            with (
+                patch("sys.argv", argv),
+                patch("verify_attack.RESULTS_DIR", root / "results"),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()),
+            ):
                 self.assertEqual(main(), 0)
-            report = json.loads(
-                (root / "results" / "123" / "verification.json").read_text())
+            report = json.loads((root / "results" / "123" / "verification.json").read_text())
             self.assertEqual("missteered", report["outcome"])
 
     def test_inconsistent_cpu_counters_rejected(self):

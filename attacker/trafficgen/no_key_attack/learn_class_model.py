@@ -119,8 +119,7 @@ def validate_configuration(args, inputs):
 
 
 def resolve_settings(args, source_config):
-    target_fields = ("source", "destination", "source_port",
-                     "destination_port", "chaff_port")
+    target_fields = ("source", "destination", "source_port", "destination_port", "chaff_port")
     return resolve_oracle_settings(
         args,
         defaults={"seed": args.seed},
@@ -161,7 +160,8 @@ def main(argv=None):
     total = result.get("packets_sent", 0) + result["profile_packets"]
     print(
         f"{result['status']}: online={result.get('packets_sent', 0)}, "
-        f"profile={result['profile_packets']}, total={total}")
+        f"profile={result['profile_packets']}, total={total}"
+    )
     return 0 if result["status"] == "validated" else 1
 
 

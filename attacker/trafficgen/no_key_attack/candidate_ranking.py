@@ -18,10 +18,11 @@ def rank_prefix(training, candidate_count, limit):
     total_positive = 0
     for row in training[:limit]:
         indices = row.get("indices")
-        if (not isinstance(indices, list) or
-                any(type(index) is not int or not 0 <= index < candidate_count
-                    for index in indices) or
-                len(indices) != len(set(indices))):
+        if (
+            not isinstance(indices, list)
+            or any(type(index) is not int or not 0 <= index < candidate_count for index in indices)
+            or len(indices) != len(set(indices))
+        ):
             raise ValueError("training trial contains invalid candidate indices")
         if type(row.get("admitted")) is not bool:
             raise ValueError("training trial has no binary admission result")
@@ -39,8 +40,7 @@ def rank_prefix(training, candidate_count, limit):
         if included[index] in (0, limit):
             raise ValueError("candidate inclusion is degenerate")
         with_candidate = positive_in[index] / included[index]
-        without_candidate = ((total_positive - positive_in[index]) /
-                             (limit - included[index]))
+        without_candidate = (total_positive - positive_in[index]) / (limit - included[index])
         scores.append((index, with_candidate - without_candidate))
     scores.sort(key=lambda item: (-item[1], item[0]))
     return scores

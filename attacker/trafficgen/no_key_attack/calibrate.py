@@ -34,8 +34,7 @@ def choose_window(recovery_ms, probe_timeout_ms, settle_ms):
     return deadline, timeout
 
 
-def measure_round(oracle, trial_id, max_burst, max_recovery_ms,
-                  poll_ms, probe_timeout_ms):
+def measure_round(oracle, trial_id, max_burst, max_recovery_ms, poll_ms, probe_timeout_ms):
     admitted = 0
     last_admitted = None
     for phase in range(1, max_burst + 2):
@@ -104,10 +103,21 @@ def validate_arguments(args):
     if args.flush_keys is None:
         args.flush_keys = args.max_keys if args.probe_eviction else 512
     positive = (
-        "quiet_ms", "rounds", "max_burst", "max_recovery_ms",
-        "max_quiet_ms", "poll_ms", "probe_timeout_ms", "flush_keys",
-        "chaff_packets_per_key", "max_online_packets", "initial_keys",
-        "max_keys", "repeats", "required", "confirm_repeats",
+        "quiet_ms",
+        "rounds",
+        "max_burst",
+        "max_recovery_ms",
+        "max_quiet_ms",
+        "poll_ms",
+        "probe_timeout_ms",
+        "flush_keys",
+        "chaff_packets_per_key",
+        "max_online_packets",
+        "initial_keys",
+        "max_keys",
+        "repeats",
+        "required",
+        "confirm_repeats",
         "validation_cycles",
     )
     if any(getattr(args, name) < 1 for name in positive):
@@ -133,10 +143,12 @@ def validate_source_pools(args, settings):
     if candidate_network.overlaps(flush_network):
         raise ValueError("candidate and flush networks must not overlap")
 
-    endpoints = (ipaddress.ip_address(settings.source),
-                 ipaddress.ip_address(settings.destination))
-    if any(address in network for address in endpoints
-           for network in (candidate_network, flush_network)):
+    endpoints = (ipaddress.ip_address(settings.source), ipaddress.ip_address(settings.destination))
+    if any(
+        address in network
+        for address in endpoints
+        for network in (candidate_network, flush_network)
+    ):
         raise ValueError("attacker and victim must be outside the spoofed source networks")
     if args.max_keys > candidate_network.num_addresses - 2:
         raise ValueError("candidate network is too small for --max-keys")
@@ -176,22 +188,32 @@ def discover_eviction(oracle, settings, args, result):
     }
     result["eviction_discovery"] = discovery
     try:
-        pool = candidates(args.candidate_network, args.max_keys,
-                          args.candidate_seed, settings.chaff_port)
+        pool = candidates(
+            args.candidate_network, args.max_keys, args.candidate_seed, settings.chaff_port
+        )
 
         def replayable(flows):
             replay = oracle.cycle(flows, args.validation_cycles, "calibration-replay")
             discovery["working_keys"] = len(flows)
             discovery["replay_admissions"] = replay
-            discovery["validation_attempts"].append({
-                "keys": len(flows),
-                "admissions": replay,
-            })
+            discovery["validation_attempts"].append(
+                {
+                    "keys": len(flows),
+                    "admissions": replay,
+                }
+            )
             return len(replay) == args.validation_cycles and all(replay)
 
         learned = discover(
-            oracle, pool, args.initial_keys, args.max_keys,
-            args.repeats, args.required, args.confirm_repeats, replayable)
+            oracle,
+            pool,
+            args.initial_keys,
+            args.max_keys,
+            args.repeats,
+            args.required,
+            args.confirm_repeats,
+            replayable,
+        )
         replay = discovery["replay_admissions"]
         discovery["status"] = "complete"
         if args.set_output:
@@ -244,12 +266,18 @@ def main(argv=None):
         for number in range(args.rounds):
             time.sleep(quiet_ms / 1000)
             row = measure_round(
-                oracle, number + 1, args.max_burst, args.max_recovery_ms,
-                args.poll_ms, args.probe_timeout_ms)
+                oracle,
+                number + 1,
+                args.max_burst,
+                args.max_recovery_ms,
+                args.poll_ms,
+                args.probe_timeout_ms,
+            )
             row["quiet_ms"] = quiet_ms
             result["calibration"]["rounds"].append(row)
-            quiet_ms = math.ceil(max(
-                args.quiet_ms, (row["burst_packets"] + 2) * row["recovery_ms"]))
+            quiet_ms = math.ceil(
+                max(args.quiet_ms, (row["burst_packets"] + 2) * row["recovery_ms"])
+            )
             if quiet_ms > args.max_quiet_ms:
                 raise OracleError("full refill needs a longer quiet period")
             rounds = result["calibration"]["rounds"]
@@ -263,8 +291,7 @@ def main(argv=None):
         recovery = [row["recovery_ms"] for row in rounds[-2:]]
         if min(recovery) <= 0 or max(recovery) > 1.5 * min(recovery):
             raise OracleError("recovery measurements were inconsistent")
-        deadline, timeout = choose_window(
-            recovery, args.probe_timeout_ms, settings.settle_ms)
+        deadline, timeout = choose_window(recovery, args.probe_timeout_ms, settings.settle_ms)
         settings.burst_packets = burst
         settings.timeout_ms = timeout
         settings.deadline_ms = deadline
@@ -282,7 +309,8 @@ def main(argv=None):
 
         settings.recovery_wait_ms = math.ceil(max(quiet_ms, 1.5 * max(recovery)))
         result["operational"] = {
-            key: value for key, value in settings_document(settings).items()
+            key: value
+            for key, value in settings_document(settings).items()
             if key not in TARGET_FIELDS
         }
         result["calibration"]["recovery_ms_range"] = recovery
@@ -310,13 +338,17 @@ def main(argv=None):
     if result["status"] != "complete":
         print(f"calibration inconclusive: {result['error']}", file=sys.stderr)
         return 1
-    print(f"burst={burst}, recovery~{min(recovery):.1f} ms, "
-          f"safe deadline={deadline} ms; saved {args.output}")
+    print(
+        f"burst={burst}, recovery~{min(recovery):.1f} ms, "
+        f"safe deadline={deadline} ms; saved {args.output}"
+    )
     if args.probe_eviction:
         discovery = result["eviction_discovery"]
-        print(f"eviction search: {discovery['status']}, "
-              f"working_keys={discovery['working_keys']}, "
-              f"packets={discovery['packets_sent']}")
+        print(
+            f"eviction search: {discovery['status']}, "
+            f"working_keys={discovery['working_keys']}, "
+            f"packets={discovery['packets_sent']}"
+        )
         if discovery["status"] != "complete":
             return 1
     return 0

@@ -20,7 +20,8 @@ def text_output(value):
 def download_if_present(controller, role, remote_directory, result_directory, name):
     remote_path = f"{remote_directory}/{name}"
     exists = controller.remote_command(
-        role, ["test", "-f", remote_path], f"check {name}", check=False)
+        role, ["test", "-f", remote_path], f"check {name}", check=False
+    )
     if exists.returncode:
         return False
 
@@ -43,8 +44,7 @@ def validate_stage_artifacts(result_directory, stage):
     if report.get("status") != expected_status:
         raise TrialError(f"{stage} reported status {report.get('status')!r}")
 
-    if (stage == "profile" and
-            report.get("eviction_discovery", {}).get("status") != "complete"):
+    if stage == "profile" and report.get("eviction_discovery", {}).get("status") != "complete":
         raise TrialError("bounded eviction search was inconclusive")
 
 
@@ -84,8 +84,7 @@ def execute_stage(controller, config, remote_directory, result_directory, stage,
     errors = []
     for name in STAGE_FILES[stage]:
         try:
-            download_if_present(
-                controller, "attacker", remote_directory, result_directory, name)
+            download_if_present(controller, "attacker", remote_directory, result_directory, name)
         except (OSError, TrialError, subprocess.SubprocessError) as error:
             errors.append(f"{name}: {error}")
 
@@ -96,11 +95,9 @@ def execute_stage(controller, config, remote_directory, result_directory, stage,
         record["download_errors"] = errors
 
     if result is None:
-        raise TrialError(
-            f"{stage} timed out; partial output and available artifacts were saved")
+        raise TrialError(f"{stage} timed out; partial output and available artifacts were saved")
     if result.returncode:
-        raise TrialError(
-            f"{stage} failed with exit {result.returncode}: {stderr.strip()[-300:]}")
+        raise TrialError(f"{stage} failed with exit {result.returncode}: {stderr.strip()[-300:]}")
     if errors:
         raise TrialError(f"{stage} artifacts could not be downloaded: {errors}")
 

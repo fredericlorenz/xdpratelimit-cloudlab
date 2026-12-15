@@ -42,12 +42,14 @@ def observed_call(oracle, method, flows, label):
         try:
             return method(flows, label)
         except IncompleteTrialError as error:
-            oracle.retry_events.append({
-                "label": label,
-                "attempt": attempt + 1,
-                "error": str(error),
-                "packets_sent": oracle.sent_packets,
-            })
+            oracle.retry_events.append(
+                {
+                    "label": label,
+                    "attempt": attempt + 1,
+                    "error": str(error),
+                    "packets_sent": oracle.sent_packets,
+                }
+            )
             if attempt == 2:
                 raise
             time.sleep(oracle.settings.recovery_wait_ms / 1000)
@@ -56,8 +58,7 @@ def observed_call(oracle, method, flows, label):
 def test_random_group(oracle, pool, size, rng, label):
     indices = rng.sample(range(len(pool)), size)
     rng.shuffle(indices)
-    admitted = bool(observed_call(oracle, oracle.trial,
-                                  [pool[index] for index in indices], label))
+    admitted = bool(observed_call(oracle, oracle.trial, [pool[index] for index in indices], label))
     return {"indices": indices, "admitted": admitted}
 
 
@@ -73,17 +74,17 @@ def calibrate_group_size(oracle, pool, rng, label, rows, pilot_count=25):
             break
         size = (low + high) // 2
         outcomes = [
-            test_random_group(oracle, pool, size, rng,
-                              f"{label}-bracket-{size}")
-            for _ in range(6)
+            test_random_group(oracle, pool, size, rng, f"{label}-bracket-{size}") for _ in range(6)
         ]
         passed = sum(row["admitted"] for row in outcomes)
-        rows.append({
-            "phase": "bracket",
-            "size": size,
-            "admissions": passed,
-            "trials": len(outcomes),
-        })
+        rows.append(
+            {
+                "phase": "bracket",
+                "size": size,
+                "admissions": passed,
+                "trials": len(outcomes),
+            }
+        )
         if 2 <= passed <= 4:
             center = size
             break
@@ -95,49 +96,50 @@ def calibrate_group_size(oracle, pool, rng, label, rows, pilot_count=25):
     if center is None:
         center = max(1, min(len(pool) - 1, (low + high) // 2))
     span = max(2, round(center * 0.025))
-    sizes = sorted({
-        max(1, min(len(pool) - 1, center + delta))
-        for delta in (-span, 0, span)
-    })
+    sizes = sorted({max(1, min(len(pool) - 1, center + delta)) for delta in (-span, 0, span)})
     local = []
     for size in sizes:
         outcomes = [
-            test_random_group(oracle, pool, size, rng,
-                              f"{label}-local-{size}")
-            for _ in range(10)
+            test_random_group(oracle, pool, size, rng, f"{label}-local-{size}") for _ in range(10)
         ]
         passed = sum(row["admitted"] for row in outcomes)
         local.append((size, passed))
-        rows.append({
-            "phase": "local",
-            "size": size,
-            "admissions": passed,
-            "trials": len(outcomes),
-        })
+        rows.append(
+            {
+                "phase": "local",
+                "size": size,
+                "admissions": passed,
+                "trials": len(outcomes),
+            }
+        )
 
     size = min(local, key=lambda item: (abs(item[1] / 10 - 0.5), -item[0]))[0]
     step = max(2, round(len(pool) * 0.018))
     for attempt in range(4):
         pilot = [
-            test_random_group(oracle, pool, size, rng,
-                              f"{label}-pilot-{attempt}")
+            test_random_group(oracle, pool, size, rng, f"{label}-pilot-{attempt}")
             for _ in range(pilot_count)
         ]
         passed = sum(row["admitted"] for row in pilot)
         accepted = pilot_count * 0.25 <= passed <= pilot_count * 0.75
-        rows.append({
-            "phase": "pilot",
-            "size": size,
-            "admissions": passed,
-            "trials": pilot_count,
-            "accepted": accepted,
-        })
+        rows.append(
+            {
+                "phase": "pilot",
+                "size": size,
+                "admissions": passed,
+                "trials": pilot_count,
+                "accepted": accepted,
+            }
+        )
         if accepted:
             return size, pilot
-        size = max(1, min(
-            len(pool) - 1,
-            size + (step if passed < pilot_count / 2 else -step),
-        ))
+        size = max(
+            1,
+            min(
+                len(pool) - 1,
+                size + (step if passed < pilot_count / 2 else -step),
+            ),
+        )
     raise ValueError(f"{label} calibration did not yield balanced outcomes")
 
 
@@ -157,29 +159,35 @@ def confirmed_batch(oracle, pool, ranking, sizes, label):
         indices = sorted(index for index, _ in ranking[:size])
         flows = [pool[index] for index in indices]
         isolated = [
-            bool(observed_call(oracle, oracle.trial, flows,
-                               f"{label}-{size}-isolated"))
+            bool(observed_call(oracle, oracle.trial, flows, f"{label}-{size}-isolated"))
             for _ in range(3)
         ]
-        cycles = (observed_call(
-            oracle,
-            lambda tested, tagged: oracle.cycle(tested, 10, tagged),
-            flows,
-            f"{label}-{size}-continuous",
-        ) if all(isolated) else [])
-        checks.append({
-            "size": size,
-            "indices": indices,
-            "isolated_admissions": isolated,
-            "continuous_admissions": cycles,
-        })
+        cycles = (
+            observed_call(
+                oracle,
+                lambda tested, tagged: oracle.cycle(tested, 10, tagged),
+                flows,
+                f"{label}-{size}-continuous",
+            )
+            if all(isolated)
+            else []
+        )
+        checks.append(
+            {
+                "size": size,
+                "indices": indices,
+                "isolated_admissions": isolated,
+                "continuous_admissions": cycles,
+            }
+        )
         if len(cycles) == 10 and all(cycles):
             return flows, checks
     return None, checks
 
 
-def fit_candidates(batch, training, network, sizes, attempts, minimum,
-                   seed, first_count, second_count):
+def fit_candidates(
+    batch, training, network, sizes, attempts, minimum, seed, first_count, second_count
+):
     if any(not 35 <= count <= len(batch) for count in sizes):
         raise ValueError("fit sizes must contain 35..len(batch) candidates")
     if attempts < 1 or not 0 < minimum <= 1:
@@ -192,24 +200,26 @@ def fit_candidates(batch, training, network, sizes, attempts, minimum,
         vectors = [tuple_vector(asdict(flow), network) for flow in selected]
         fit_seed = seed ^ (first_count << 16) ^ (second_count << 8) ^ count
         try:
-            fit = fit_consensus(vectors, attempts=attempts, base_count=12,
-                                sample_size=34, seed=fit_seed)
+            fit = fit_consensus(
+                vectors, attempts=attempts, base_count=12, sample_size=34, seed=fit_seed
+            )
         except ValueError as error:
             fitted.append({"selected_keys": count, "error": str(error)})
             continue
         support = len(fit["support"])
-        fitted.append({
-            "selected_keys": count,
-            "support": support,
-            "support_fraction": round(support / count, 4),
-            "masks": list(fit["masks"]),
-            "fit_attempt": fit["attempt"],
-            "score": support - count / 4,
-            "eligible": support >= math.ceil(minimum * count),
-        })
+        fitted.append(
+            {
+                "selected_keys": count,
+                "support": support,
+                "support_fraction": round(support / count, 4),
+                "masks": list(fit["masks"]),
+                "fit_attempt": fit["attempt"],
+                "score": support - count / 4,
+                "eligible": support >= math.ceil(minimum * count),
+            }
+        )
     eligible = [row for row in fitted if row.get("eligible")]
-    eligible.sort(key=lambda row: (
-        -row["score"], -row["support_fraction"], -row["selected_keys"]))
+    eligible.sort(key=lambda row: (-row["score"], -row["support_fraction"], -row["selected_keys"]))
     return fitted, eligible
 
 
@@ -218,18 +228,17 @@ def mask_signature(masks):
     return tuple(sorted((masks[0], masks[1], masks[0] ^ masks[1])))
 
 
-def validate_model(oracle, masks, network, excluded, count, seed,
-                   destination_port, label, blocks, replay_cycles):
+def validate_model(
+    oracle, masks, network, excluded, count, seed, destination_port, label, blocks, replay_cycles
+):
     if count < 1 or blocks < 3 or replay_cycles < 1:
         raise ValueError("invalid model-validation dimensions")
 
-    sources, schedules = make_schedules(network, masks, excluded, count, 1,
-                                        seed, destination_port)
+    sources, schedules = make_schedules(network, masks, excluded, count, 1, seed, destination_port)
     excluded.update(sources)
 
     flows = {
-        index: [ChaffTuple(**row) for row in sequence]
-        for index, sequence in schedules.items()
+        index: [ChaffTuple(**row) for row in sequence] for index, sequence in schedules.items()
     }
 
     result = {
@@ -246,27 +255,24 @@ def validate_model(oracle, masks, network, excluded, count, seed,
         rng.shuffle(order)
         outcomes = {}
         for index in order:
-            outcomes[index] = bool(observed_call(oracle, oracle.trial,
-                                                 flows[index],
-                                                 f"{label}-class-{index}"))
+            outcomes[index] = bool(
+                observed_call(oracle, oracle.trial, flows[index], f"{label}-class-{index}")
+            )
 
         result["screen"].append([outcomes[index] for index in range(4)])
         if block == 2:
-            passing = [
-                index for index in range(4)
-                if all(row[index] for row in result["screen"])
-            ]
-            if (len(passing) != 1 or
-                    any(row[index] for row in result["screen"]
-                        for index in range(4) if index != passing[0])):
+            passing = [index for index in range(4) if all(row[index] for row in result["screen"])]
+            if len(passing) != 1 or any(
+                row[index] for row in result["screen"] for index in range(4) if index != passing[0]
+            ):
                 result["status"] = "screen_failed"
                 return result, None
             result["active_class"] = passing[0]
         if block >= 3:
             active = result["active_class"]
-            if (outcomes[active] is not True or
-                    any(outcomes[index] for index in range(4)
-                        if index != active)):
+            if outcomes[active] is not True or any(
+                outcomes[index] for index in range(4) if index != active
+            ):
                 result["status"] = "confirmation_failed"
                 return result, None
         result["confirmed_blocks"] += 1
@@ -276,10 +282,8 @@ def validate_model(oracle, masks, network, excluded, count, seed,
     def replay(tested, tagged):
         return oracle.cycle(tested, replay_cycles, tagged)
 
-    result["replay_admissions"] = observed_call(oracle, replay, flows[active],
-                                                 f"{label}-replay")
-    if (len(result["replay_admissions"]) != replay_cycles or
-            not all(result["replay_admissions"])):
+    result["replay_admissions"] = observed_call(oracle, replay, flows[active], f"{label}-replay")
+    if len(result["replay_admissions"]) != replay_cycles or not all(result["replay_admissions"]):
         result["status"] = "replay_failed"
         return result, None
 

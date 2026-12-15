@@ -156,8 +156,7 @@ class NoKeyConfigurationTests(unittest.TestCase):
 
     def test_rank_generalization_defaults_are_validated(self):
         document = configuration()
-        document["workflow"] = workflow(
-            "rank-generalization", rank={}, generalization={})
+        document["workflow"] = workflow("rank-generalization", rank={}, generalization={})
         document["workflow"]["profile"]["initial_keys"] = 128
         parsed = load(document)
 
@@ -170,8 +169,7 @@ class NoKeyConfigurationTests(unittest.TestCase):
 
     def test_blind_sweep_settings_are_validated(self):
         document = configuration()
-        document["workflow"] = workflow(
-            "blind", blind={"sizes": [16, 32, 64], "trials": 20})
+        document["workflow"] = workflow("blind", blind={"sizes": [16, 32, 64], "trials": 20})
 
         parsed = load(document)
         self.assertEqual([16, 32, 64], parsed["workflow"]["blind_sizes"])

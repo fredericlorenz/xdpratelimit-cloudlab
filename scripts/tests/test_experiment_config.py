@@ -63,9 +63,11 @@ class ConfigurationTests(unittest.TestCase):
     def test_example_configs(self):
         root = Path(__file__).resolve().parents[2]
         _, single = experiment_config.load_configuration(
-            root / "configs/cloudlab/mlx5/baseline/smoke.yaml")
+            root / "configs/cloudlab/mlx5/baseline/smoke.yaml"
+        )
         _, matrix = experiment_config.load_configuration(
-            root / "configs/cloudlab/mlx5/baseline/sweep.yaml")
+            root / "configs/cloudlab/mlx5/baseline/sweep.yaml"
+        )
         self.assertEqual(1, len(single))
         self.assertEqual(108, len(matrix))
         self.assertEqual(108, len({trial["name"] for trial in matrix}))
@@ -78,64 +80,88 @@ class ConfigurationTests(unittest.TestCase):
     def test_sender_validation_pair(self):
         root = Path(__file__).resolve().parents[2]
         _, trials = experiment_config.load_configuration(
-            root / "configs/cloudlab/mlx5/mitigations/sender-validation.yaml")
-        self.assertEqual([False] * 30 + [True] * 30, [
-            trial["settings"]["limiter"]["validate_senders"] for trial in trials])
-        self.assertEqual([True] * 60, [
-            trial["settings"]["traffic"]["echo_endpoint"] for trial in trials])
-        self.assertEqual([10] * 60, [
-            trial["settings"]["limiter"]["validation_lifetime_seconds"]
-            for trial in trials])
-        self.assertEqual(["either"] * 60, [
-            trial["settings"]["verification"]["expect"] for trial in trials])
+            root / "configs/cloudlab/mlx5/mitigations/sender-validation.yaml"
+        )
+        self.assertEqual(
+            [False] * 30 + [True] * 30,
+            [trial["settings"]["limiter"]["validate_senders"] for trial in trials],
+        )
+        self.assertEqual(
+            [True] * 60, [trial["settings"]["traffic"]["echo_endpoint"] for trial in trials]
+        )
+        self.assertEqual(
+            [10] * 60,
+            [trial["settings"]["limiter"]["validation_lifetime_seconds"] for trial in trials],
+        )
+        self.assertEqual(
+            ["either"] * 60, [trial["settings"]["verification"]["expect"] for trial in trials]
+        )
 
     def test_focused_penalty_sketch_configs_expand(self):
         root = Path(__file__).resolve().parents[2] / "configs/cloudlab/mlx5/mitigations"
-        expected = {"eviction": 40, "fresh-sources": 120, "layout": 60,
-                    "validation": 40, "hot-path": 20}
+        expected = {
+            "eviction": 40,
+            "fresh-sources": 120,
+            "layout": 60,
+            "validation": 40,
+            "hot-path": 20,
+        }
         for name, count in expected.items():
             with self.subTest(name=name):
                 _, trials = experiment_config.load_configuration(
-                    root / f"penalty-sketch-{name}.yaml")
+                    root / f"penalty-sketch-{name}.yaml"
+                )
                 self.assertEqual(count, len(trials))
                 self.assertEqual(count, len({trial["name"] for trial in trials}))
                 if name in ("fresh-sources", "layout"):
-                    self.assertTrue(all(t["settings"]["limiter"]["burst"] == 1 and
-                                        t["settings"]["traffic"]["packets_per_key"] == 1
-                                        for t in trials))
+                    self.assertTrue(
+                        all(
+                            t["settings"]["limiter"]["burst"] == 1
+                            and t["settings"]["traffic"]["packets_per_key"] == 1
+                            for t in trials
+                        )
+                    )
                 if name == "layout":
-                    self.assertEqual({4096}, {
-                        t["settings"]["limiter"]["sketch_rows"] *
-                        t["settings"]["limiter"]["sketch_columns"] for t in trials})
+                    self.assertEqual(
+                        {4096},
+                        {
+                            t["settings"]["limiter"]["sketch_rows"]
+                            * t["settings"]["limiter"]["sketch_columns"]
+                            for t in trials
+                        },
+                    )
                 if name == "fresh-sources":
-                    self.assertTrue({64, 512} <= {
-                        t["settings"]["limiter"]["sketch_columns"] for t in trials})
+                    self.assertTrue(
+                        {64, 512} <= {t["settings"]["limiter"]["sketch_columns"] for t in trials}
+                    )
                 if name == "hot-path":
-                    self.assertEqual({1, 2, 3, 4}, {
-                        t["settings"]["limiter"]["sketch_rows"] for t in trials})
+                    self.assertEqual(
+                        {1, 2, 3, 4}, {t["settings"]["limiter"]["sketch_rows"] for t in trials}
+                    )
 
     def test_live_contention_configs_expand_as_paired_conditions(self):
         root = Path(__file__).resolve().parents[2] / "configs/cloudlab/mlx5/mitigations"
         for queues in (1, 4):
             with self.subTest(queues=queues):
                 _, trials = experiment_config.load_configuration(
-                    root / f"penalty-sketch-live-contention-{queues}q.yaml")
+                    root / f"penalty-sketch-live-contention-{queues}q.yaml"
+                )
                 self.assertEqual(36, len(trials))
                 conditions = {}
                 for trial in trials:
                     settings = trial["settings"]
-                    key = (settings["live_contention"]["flows"],
-                           settings["traffic"]["rate_pps"],
-                           settings["traffic"]["flow_seed"])
+                    key = (
+                        settings["live_contention"]["flows"],
+                        settings["traffic"]["rate_pps"],
+                        settings["traffic"]["flow_seed"],
+                    )
                     conditions.setdefault(key, set()).add(settings["limiter"]["sketch_rows"])
                 self.assertTrue(all(rows == {0, 3} for rows in conditions.values()))
 
     def test_sketch_benchmark_requires_sketch_alone(self):
         trial = defaults()
-        trial["limiter"].update(map_mode="shared-local", sketch_rows=3,
-                                 sketch_seed=1)
-        trial["benchmark"] = {"kind": "sketch-hot-path", "repeat": 100000,
-                              "rounds": 20}
+        trial["limiter"].update(map_mode="shared-local", sketch_rows=3, sketch_seed=1)
+        trial["benchmark"] = {"kind": "sketch-hot-path", "repeat": 100000, "rounds": 20}
         experiment_config.validate_trial(copy.deepcopy(trial))
         trial["limiter"]["validate_senders"] = True
         with self.assertRaisesRegex(ValueError, "sketch alone"):
@@ -185,8 +211,7 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_penalty_modes_are_mutually_exclusive(self):
         trial = defaults()
-        trial["limiter"].update(map_mode="shared-local", sketch_rows=3,
-                                 protpen_table_buckets=16)
+        trial["limiter"].update(map_mode="shared-local", sketch_rows=3, protpen_table_buckets=16)
         with self.assertRaisesRegex(ValueError, "mutually exclusive"):
             experiment_config.validate_trial(trial)
 
@@ -199,12 +224,20 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_protpen_table_requires_source_shared_local_and_power_of_two_buckets(self):
         trial = defaults()
-        trial["limiter"].update(map_mode="shared-local", protpen_table_buckets=1024,
-                                protpen_table_ways=4, protpen_table_seed=1)
+        trial["limiter"].update(
+            map_mode="shared-local",
+            protpen_table_buckets=1024,
+            protpen_table_ways=4,
+            protpen_table_seed=1,
+        )
         experiment_config.validate_trial(trial)
 
-        for field, value in (("protpen_table_buckets", 1000), ("protpen_table_ways", 9),
-                             ("map_mode", "percpu-local"), ("key", "flow")):
+        for field, value in (
+            ("protpen_table_buckets", 1000),
+            ("protpen_table_ways", 9),
+            ("map_mode", "percpu-local"),
+            ("key", "flow"),
+        ):
             invalid = copy.deepcopy(trial)
             invalid["limiter"][field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -234,38 +267,44 @@ class ConfigurationTests(unittest.TestCase):
 
         queue_trials = expanded["cloudlab/mlx5/characterization/topology/queue-count.yaml"]
         queue_cpu_pairs = {
-            (trial["settings"]["network"]["queue_count"],
-             tuple(trial["settings"]["network"]["irq_affinity"]["cpus"]))
+            (
+                trial["settings"]["network"]["queue_count"],
+                tuple(trial["settings"]["network"]["irq_affinity"]["cpus"]),
+            )
             for trial in queue_trials
         }
         self.assertEqual(
-            {(1, (0,)), (4, (0, 1, 2, 3)),
-             (8, (0, 1, 2, 3, 4, 5, 6, 7))},
+            {(1, (0,)), (4, (0, 1, 2, 3)), (8, (0, 1, 2, 3, 4, 5, 6, 7))},
             queue_cpu_pairs,
         )
 
-        capacity_trials = expanded[
-            "cloudlab/mlx5/characterization/capacity/local-capacity.yaml"]
+        capacity_trials = expanded["cloudlab/mlx5/characterization/capacity/local-capacity.yaml"]
         capacity_expectations = {
-            (trial["settings"]["limiter"]["entries_per_lru"],
-             trial["settings"]["verification"]["expect"])
+            (
+                trial["settings"]["limiter"]["entries_per_lru"],
+                trial["settings"]["verification"]["expect"],
+            )
             for trial in capacity_trials
         }
         self.assertEqual(
-            {(64, "reset"), (128, "reset"), (192, "reset"),
-             (256, "either"), (320, "retained"), (512, "retained")},
+            {
+                (64, "reset"),
+                (128, "reset"),
+                (192, "reset"),
+                (256, "either"),
+                (320, "retained"),
+                (512, "retained"),
+            },
             capacity_expectations,
         )
 
         map_trials = expanded["cloudlab/mlx5/characterization/maps/controls.yaml"]
         map_expectations = {
-            (trial["settings"]["limiter"]["map_mode"],
-             trial["settings"]["verification"]["expect"])
+            (trial["settings"]["limiter"]["map_mode"], trial["settings"]["verification"]["expect"])
             for trial in map_trials
         }
         self.assertEqual(
-            {("shared-local", "reset"), ("shared-global", "reset"),
-             ("hash-shared", "retained")},
+            {("shared-local", "reset"), ("shared-global", "reset"), ("hash-shared", "retained")},
             map_expectations,
         )
 
@@ -274,8 +313,7 @@ class ConfigurationTests(unittest.TestCase):
         path = root / "configs/proxmox/virtio/smoke.yaml"
         if not path.exists():
             self.skipTest("Proxmox configuration is not included in this checkout")
-        controller, trials = experiment_config.load_configuration(
-            path)
+        controller, trials = experiment_config.load_configuration(path)
         self.assertEqual(1, len(trials))
         self.assertFalse(controller["require_setup_ready"])
 
@@ -348,40 +386,47 @@ class ConfigurationTests(unittest.TestCase):
     def test_matrix_is_cartesian_product_with_repetitions(self):
         document = {
             "defaults": defaults(),
-            "experiments": [{
-                "name": "sweep",
-                "repetitions": 2,
-                "matrix": {
-                    "limiter.map_mode": ["percpu-local", "shared-local"],
-                    "limiter.entries_per_lru": [16, 32],
-                    "traffic.chaff": ["steered", "random"],
-                },
-            }],
+            "experiments": [
+                {
+                    "name": "sweep",
+                    "repetitions": 2,
+                    "matrix": {
+                        "limiter.map_mode": ["percpu-local", "shared-local"],
+                        "limiter.entries_per_lru": [16, 32],
+                        "traffic.chaff": ["steered", "random"],
+                    },
+                }
+            ],
         }
         trials = experiment_config.expand_experiments(document)
         self.assertEqual(16, len(trials))
-        self.assertEqual({16, 32}, {
-            trial["settings"]["limiter"]["entries_per_lru"] for trial in trials})
+        self.assertEqual(
+            {16, 32}, {trial["settings"]["limiter"]["entries_per_lru"] for trial in trials}
+        )
         self.assertEqual(
             "sweep_mode-percpu-local_lru-entries-16_chaff-steered_r01",
             trials[0]["name"],
         )
-        self.assertTrue(all("." not in trial["name"] and "__" not in trial["name"]
-                            for trial in trials))
+        self.assertTrue(
+            all("." not in trial["name"] and "__" not in trial["name"] for trial in trials)
+        )
 
     def test_overrides_are_merged_before_matrix(self):
         document = {
             "defaults": defaults(),
-            "experiments": [{
-                "name": "controls",
-                "overrides": {"verification": {"expect": "retained"}},
-                "matrix": {"limiter.map_mode": ["hash-shared", "hash-percpu"]},
-            }],
+            "experiments": [
+                {
+                    "name": "controls",
+                    "overrides": {"verification": {"expect": "retained"}},
+                    "matrix": {"limiter.map_mode": ["hash-shared", "hash-percpu"]},
+                }
+            ],
         }
         trials = experiment_config.expand_experiments(document)
         self.assertEqual(2, len(trials))
-        self.assertTrue(all(trial["settings"]["verification"]["expect"] == "retained"
-                            for trial in trials))
+        self.assertTrue(
+            all(trial["settings"]["verification"]["expect"] == "retained" for trial in trials)
+        )
 
     def test_capacity_field_depends_on_map_mode(self):
         trial = defaults()

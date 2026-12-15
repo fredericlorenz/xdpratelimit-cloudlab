@@ -14,8 +14,11 @@ TARGET_RANK = WIDTH - 2
 
 
 def source_network(value):
-    network = (value if isinstance(value, ipaddress.IPv4Network)
-               else ipaddress.ip_network(value, strict=True))
+    network = (
+        value
+        if isinstance(value, ipaddress.IPv4Network)
+        else ipaddress.ip_network(value, strict=True)
+    )
     if not isinstance(network, ipaddress.IPv4Network) or network.prefixlen != 16:
         raise ValueError("RSS class model requires an IPv4 /16 source network")
     return network
@@ -76,9 +79,14 @@ def syndrome(value, masks):
 
 def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
     """Find the two-bit class model supported by the largest tuple subset."""
-    if (type(attempts) is not int or attempts < 1 or
-            type(base_count) is not int or base_count < 1 or
-            type(sample_size) is not int or sample_size < TARGET_RANK):
+    if (
+        type(attempts) is not int
+        or attempts < 1
+        or type(base_count) is not int
+        or base_count < 1
+        or type(sample_size) is not int
+        or sample_size < TARGET_RANK
+    ):
         raise ValueError("invalid consensus search parameters")
     if len(vectors) < sample_size + 1 or len(set(vectors)) != len(vectors):
         raise ValueError("need distinct tuples beyond the sample size")
@@ -90,16 +98,14 @@ def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
         base_index = bases[attempt % len(bases)]
         base = vectors[base_index]
         differences = [
-            (index, value ^ base) for index, value in enumerate(vectors)
-            if index != base_index
+            (index, value ^ base) for index, value in enumerate(vectors) if index != base_index
         ]
         sample = rng.sample(differences, sample_size)
         masks = nullspace_two([value for _, value in sample])
         if masks is None:
             continue
         support = [
-            index for index, value in enumerate(vectors)
-            if syndrome(value ^ base, masks) == 0
+            index for index, value in enumerate(vectors) if syndrome(value ^ base, masks) == 0
         ]
         if best is None or len(support) > len(best["support"]):
             best = {
@@ -120,8 +126,11 @@ def port_basis(masks):
     bit_syndromes = [syndrome(1 << bit, masks) for bit in range(16)]
     for first in range(16):
         for second in range(first + 1, 16):
-            if (bit_syndromes[first] and bit_syndromes[second] and
-                    bit_syndromes[first] != bit_syndromes[second]):
+            if (
+                bit_syndromes[first]
+                and bit_syndromes[second]
+                and bit_syndromes[first] != bit_syndromes[second]
+            ):
                 return first, second
     raise ValueError("the fitted classes cannot all be reached through source ports")
 
@@ -132,16 +141,16 @@ def choose_port(source_suffix, class_index, masks, basis, rng):
     for _ in range(100):
         port = rng.randrange(1024, 65536)
         for flip in range(4):
-            candidate = (port ^ ((flip & 1) << basis[0]) ^
-                         (((flip >> 1) & 1) << basis[1]))
+            candidate = port ^ ((flip & 1) << basis[0]) ^ (((flip >> 1) & 1) << basis[1])
             value = (source_suffix << 16) | candidate
             if candidate and syndrome(value, masks) == class_index:
                 return candidate
     raise ValueError("could not select a nonzero source port")
 
 
-def make_schedules(network, masks, excluded_sources, count, repeats, seed,
-                   destination_port, requested_sources=None):
+def make_schedules(
+    network, masks, excluded_sources, count, repeats, seed, destination_port, requested_sources=None
+):
     """Generate fresh-source packet schedules for each unlabeled class."""
     network = source_network(network)
     if type(count) is not int or count < 1 or type(repeats) is not int or repeats < 1:
@@ -160,8 +169,7 @@ def make_schedules(network, masks, excluded_sources, count, repeats, seed,
             offsets.append(int(address) - int(network.network_address))
         if len(set(offsets)) != len(offsets):
             raise ValueError("requested source addresses must be distinct")
-        if any(offset < 1 or offset >= network.num_addresses - 1
-               for offset in offsets):
+        if any(offset < 1 or offset >= network.num_addresses - 1 for offset in offsets):
             raise ValueError("requested source is not a usable host address")
         count = len(offsets)
     else:

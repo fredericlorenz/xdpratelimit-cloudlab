@@ -22,8 +22,14 @@ def load_config(path):
     raw = path.read_bytes()
     config = yaml.safe_load(raw)
     if not isinstance(config, dict) or set(config) != {
-            "version", "kind", "victim_ip", "service_port", "validation_port",
-            "duration_seconds", "clients"}:
+        "version",
+        "kind",
+        "victim_ip",
+        "service_port",
+        "validation_port",
+        "duration_seconds",
+        "clients",
+    }:
         raise ValueError("invalid client-workload fields")
     if config["version"] != 1 or config["kind"] != "protpen-table-clients":
         raise ValueError("unsupported client workload")
@@ -45,7 +51,11 @@ def load_config(path):
     total_packets = 0
     for client in clients:
         if not isinstance(client, dict) or set(client) != {
-                "source", "class", "period_ms", "packets_per_period"}:
+            "source",
+            "class",
+            "period_ms",
+            "packets_per_period",
+        }:
             raise ValueError("each client needs source, class, period_ms, packets_per_period")
         source = ipaddress.IPv4Address(client["source"])
         if source == victim or not source.is_private or str(source) in sources:
@@ -53,13 +63,14 @@ def load_config(path):
         sources.add(str(source))
         if client["class"] not in ("normal", "over-limit"):
             raise ValueError("client class must be normal or over-limit")
-        if (type(client["period_ms"]) is not int or
-                not 10 <= client["period_ms"] <= 10000 or
-                type(client["packets_per_period"]) is not int or
-                not 1 <= client["packets_per_period"] <= 20):
+        if (
+            type(client["period_ms"]) is not int
+            or not 10 <= client["period_ms"] <= 10000
+            or type(client["packets_per_period"]) is not int
+            or not 1 <= client["packets_per_period"] <= 20
+        ):
             raise ValueError("invalid client period or packet count")
-        total_packets += (duration * 1000 // client["period_ms"] + 1) * client[
-            "packets_per_period"]
+        total_packets += (duration * 1000 // client["period_ms"] + 1) * client["packets_per_period"]
     if total_packets > 100000:
         raise ValueError("workload exceeds 100000 packets")
     return config, hashlib.sha256(raw).hexdigest()
@@ -69,9 +80,9 @@ def send(config, digest, trial_id, validate):
     if validate:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "victim/ratelimit"))
         from sender_validation import validate_client
+
         for client in config["clients"]:
-            validate_client(client["source"], config["victim_ip"],
-                            config["validation_port"])
+            validate_client(client["source"], config["victim_ip"], config["validation_port"])
     start = time.monotonic()
     counts = {}
     failures = []
@@ -90,8 +101,9 @@ def send(config, digest, trial_id, validate):
                         time.sleep(delay)
                     for _ in range(client["packets_per_period"]):
                         payload = PACKET.pack(MAGIC, trial_id, count)
-                        if sock.sendto(payload, (config["victim_ip"],
-                                                 config["service_port"])) != len(payload):
+                        if sock.sendto(
+                            payload, (config["victim_ip"], config["service_port"])
+                        ) != len(payload):
                             raise OSError("short UDP send")
                         count += 1
         except OSError as error:
@@ -99,8 +111,7 @@ def send(config, digest, trial_id, validate):
             return
         counts[source] = count
 
-    threads = [threading.Thread(target=worker, args=(client,))
-               for client in config["clients"]]
+    threads = [threading.Thread(target=worker, args=(client,)) for client in config["clients"]]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -110,9 +121,14 @@ def send(config, digest, trial_id, validate):
     remaining = start + config["duration_seconds"] - time.monotonic()
     if remaining > 0:
         time.sleep(remaining)
-    return {"version": 1, "kind": "protpen-table-client-sent", "trial_id": trial_id,
-            "config_sha256": digest, "elapsed_ns": int((time.monotonic() - start) * 1e9),
-            "counts": counts}
+    return {
+        "version": 1,
+        "kind": "protpen-table-client-sent",
+        "trial_id": trial_id,
+        "config_sha256": digest,
+        "elapsed_ns": int((time.monotonic() - start) * 1e9),
+        "counts": counts,
+    }
 
 
 def receive(config, digest, trial_id, ready_file):
@@ -148,18 +164,25 @@ def receive(config, digest, trial_id, ready_file):
                 ready_file.unlink(missing_ok=True)
     if deadline is None:
         raise ValueError("no client packets received")
-    return {"version": 1, "kind": "protpen-table-client-received",
-            "trial_id": trial_id, "config_sha256": digest,
-            "counts": {source: len(values) for source, values in seen.items()},
-            "unexpected": unexpected}
+    return {
+        "version": 1,
+        "kind": "protpen-table-client-received",
+        "trial_id": trial_id,
+        "config_sha256": digest,
+        "counts": {source: len(values) for source, values in seen.items()},
+        "unexpected": unexpected,
+    }
 
 
 def compare(config, digest, sent, received, xdp=None, attack=None):
-    if (sent.get("kind") != "protpen-table-client-sent" or
-            received.get("kind") != "protpen-table-client-received" or
-            sent.get("trial_id") != received.get("trial_id") or
-            sent.get("config_sha256") != digest or
-            received.get("config_sha256") != digest or received.get("unexpected") != 0):
+    if (
+        sent.get("kind") != "protpen-table-client-sent"
+        or received.get("kind") != "protpen-table-client-received"
+        or sent.get("trial_id") != received.get("trial_id")
+        or sent.get("config_sha256") != digest
+        or received.get("config_sha256") != digest
+        or received.get("unexpected") != 0
+    ):
         raise ValueError("client reports have different trials, configurations, or traffic")
     sources = {client["source"] for client in config["clients"]}
     if set(sent["counts"]) != sources or set(received["counts"]) != sources:
@@ -172,23 +195,40 @@ def compare(config, digest, sent, received, xdp=None, attack=None):
         source = client["source"]
         offered = sent["counts"].get(source)
         admitted = received["counts"].get(source)
-        if (type(offered) is not int or type(admitted) is not int or
-                offered < 1 or not 0 <= admitted <= offered):
+        if (
+            type(offered) is not int
+            or type(admitted) is not int
+            or offered < 1
+            or not 0 <= admitted <= offered
+        ):
             raise ValueError(f"invalid packet counts for {source}")
-        result.append({"source": source, "class": client["class"],
-                       "sent": offered, "received": admitted,
-                       "service_fraction": admitted / offered,
-                       "offered_pps": offered * 1e9 / elapsed_ns,
-                       "received_pps": admitted * 1e9 / elapsed_ns})
-    report = {"version": 1, "kind": "protpen-table-client-service",
-              "trial_id": sent["trial_id"], "clients": result}
+        result.append(
+            {
+                "source": source,
+                "class": client["class"],
+                "sent": offered,
+                "received": admitted,
+                "service_fraction": admitted / offered,
+                "offered_pps": offered * 1e9 / elapsed_ns,
+                "received_pps": admitted * 1e9 / elapsed_ns,
+            }
+        )
+    report = {
+        "version": 1,
+        "kind": "protpen-table-client-service",
+        "trial_id": sent["trial_id"],
+        "clients": result,
+    }
     attack_packets = 0
     if attack is not None:
-        if (attack.get("schema_version") != 2 or
-                attack.get("trial_id") != sent["trial_id"] or
-                attack.get("target_source") != "10.77.0.2" or
-                attack.get("chaff_profile") != "steered" or
-                attack.get("within_deadline") is not True or xdp is None):
+        if (
+            attack.get("schema_version") != 2
+            or attack.get("trial_id") != sent["trial_id"]
+            or attack.get("target_source") != "10.77.0.2"
+            or attack.get("chaff_profile") != "steered"
+            or attack.get("within_deadline") is not True
+            or xdp is None
+        ):
             raise ValueError("attack report does not match the client trial")
         for field in ("warmup_sent", "chaff_sent", "retry_sent"):
             value = attack.get(field)
@@ -201,17 +241,23 @@ def compare(config, digest, sent, received, xdp=None, attack=None):
     if xdp is not None:
         totals = xdp["totals"]
         observations = xdp["clients"]
-        if (xdp.get("kind") != "protpen-table-live-nic" or
-                totals["rx"] - totals["bypassed"] !=
-                sum(client["sent"] for client in result) + attack_packets or
-                set(observations) != sources):
+        if (
+            xdp.get("kind") != "protpen-table-live-nic"
+            or totals["rx"] - totals["bypassed"]
+            != sum(client["sent"] for client in result) + attack_packets
+            or set(observations) != sources
+        ):
             raise ValueError("sender, receiver, and XDP packet counts disagree")
         for client in result:
             observed = observations[client["source"]]
             passed, dropped = observed["passed"], observed["dropped"]
-            if (type(passed) is not int or type(dropped) is not int or
-                    passed < client["received"] or dropped < 0 or
-                    passed + dropped != client["sent"]):
+            if (
+                type(passed) is not int
+                or type(dropped) is not int
+                or passed < client["received"]
+                or dropped < 0
+                or passed + dropped != client["sent"]
+            ):
                 raise ValueError("client XDP decisions disagree with sender and receiver")
             client["xdp_passed"] = passed
             client["xdp_dropped"] = dropped
@@ -238,19 +284,26 @@ def main():
         if args.action == "compare":
             if not args.sent or not args.received:
                 raise ValueError("compare requires --sent and --received")
-            report = compare(config, digest,
-                             json.loads(args.sent.read_text(encoding="utf-8")),
-                             json.loads(args.received.read_text(encoding="utf-8")),
-                             json.loads(args.xdp_report.read_text(encoding="utf-8"))
-                             if args.xdp_report else None,
-                             json.loads(args.attack_summary.read_text(encoding="utf-8"))
-                             if args.attack_summary else None)
+            report = compare(
+                config,
+                digest,
+                json.loads(args.sent.read_text(encoding="utf-8")),
+                json.loads(args.received.read_text(encoding="utf-8")),
+                json.loads(args.xdp_report.read_text(encoding="utf-8"))
+                if args.xdp_report
+                else None,
+                json.loads(args.attack_summary.read_text(encoding="utf-8"))
+                if args.attack_summary
+                else None,
+            )
         else:
             if args.trial_id is None or not 0 < args.trial_id < 1 << 64:
                 raise ValueError("send and receive require a positive 64-bit trial ID")
-            report = (send(config, digest, args.trial_id, args.validate)
-                      if args.action == "send" else
-                      receive(config, digest, args.trial_id, args.ready_file))
+            report = (
+                send(config, digest, args.trial_id, args.validate)
+                if args.action == "send"
+                else receive(config, digest, args.trial_id, args.ready_file)
+            )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:

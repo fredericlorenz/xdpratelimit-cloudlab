@@ -29,19 +29,18 @@ class QuotientFitTests(unittest.TestCase):
             vectors.append((source << 16) | port)
         rng.shuffle(vectors)
 
-        fitted = fit_consensus(
-            vectors, attempts=3000, base_count=12, sample_size=34, seed=118)
+        fitted = fit_consensus(vectors, attempts=3000, base_count=12, sample_size=34, seed=118)
         self.assertGreaterEqual(len(fitted["support"]), 130)
         base = vectors[fitted["base_index"]]
-        self.assertTrue(all(
-            syndrome(vectors[index] ^ base, fitted["masks"]) == 0
-            for index in fitted["support"]
-        ))
+        self.assertTrue(
+            all(
+                syndrome(vectors[index] ^ base, fitted["masks"]) == 0 for index in fitted["support"]
+            )
+        )
 
     def test_fit_requires_distinct_vectors_and_enough_samples(self):
         with self.assertRaisesRegex(ValueError, "distinct tuples"):
-            fit_consensus([0] * 40, attempts=1, base_count=1,
-                          sample_size=30, seed=1)
+            fit_consensus([0] * 40, attempts=1, base_count=1, sample_size=30, seed=1)
 
 
 class ScheduleTests(unittest.TestCase):
@@ -49,8 +48,8 @@ class ScheduleTests(unittest.TestCase):
         network = ipaddress.IPv4Network("10.100.0.0/16")
         excluded = {"10.100.0.1", "10.100.0.2"}
         sources, schedules = make_schedules(
-            network, MASKS, excluded, count=8, repeats=2, seed=7,
-            destination_port=1235)
+            network, MASKS, excluded, count=8, repeats=2, seed=7, destination_port=1235
+        )
 
         self.assertEqual(len(sources), 8)
         self.assertFalse(set(sources) & excluded)
@@ -64,13 +63,19 @@ class ScheduleTests(unittest.TestCase):
         network = ipaddress.IPv4Network("10.100.0.0/16")
         with self.assertRaisesRegex(ValueError, "training pool"):
             make_schedules(
-                network, MASKS, {"10.100.0.3"}, count=1, repeats=1,
-                seed=1, destination_port=1235,
-                requested_sources=["10.100.0.3"])
+                network,
+                MASKS,
+                {"10.100.0.3"},
+                count=1,
+                repeats=1,
+                seed=1,
+                destination_port=1235,
+                requested_sources=["10.100.0.3"],
+            )
         with self.assertRaisesRegex(ValueError, "IPv4 /16"):
             make_schedules(
-                "10.100.0.0/24", MASKS, set(), count=1, repeats=1,
-                seed=1, destination_port=1235)
+                "10.100.0.0/24", MASKS, set(), count=1, repeats=1, seed=1, destination_port=1235
+            )
 
 
 if __name__ == "__main__":

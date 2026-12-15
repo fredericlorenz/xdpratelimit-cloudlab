@@ -33,7 +33,8 @@ class GroupCalibrationTests(unittest.TestCase):
         oracle = ThresholdOracle()
         records = []
         size, pilot = calibrate_group_size(
-            oracle, list(range(128)), random.Random(31), "test", records)
+            oracle, list(range(128)), random.Random(31), "test", records
+        )
         self.assertGreater(size, 25)
         self.assertLess(size, 80)
         self.assertEqual(len(pilot), 25)
@@ -84,8 +85,7 @@ class ModelValidationTests(unittest.TestCase):
 
             def trial(self, flows, _label):
                 classes = {
-                    syndrome(tuple_vector(asdict(flow), "10.100.0.0/16"), MASKS)
-                    for flow in flows
+                    syndrome(tuple_vector(asdict(flow), "10.100.0.0/16"), MASKS) for flow in flows
                 }
                 self.sent_packets += len(flows)
                 return classes == {2}
@@ -95,9 +95,17 @@ class ModelValidationTests(unittest.TestCase):
 
         excluded = {"10.100.0.1"}
         result, sequence = validate_model(
-            ClassOracle(), MASKS, "10.100.0.0/16", excluded,
-            count=8, seed=7, destination_port=1235, label="model",
-            blocks=4, replay_cycles=10)
+            ClassOracle(),
+            MASKS,
+            "10.100.0.0/16",
+            excluded,
+            count=8,
+            seed=7,
+            destination_port=1235,
+            label="model",
+            blocks=4,
+            replay_cycles=10,
+        )
         self.assertEqual(result["status"], "validated")
         self.assertEqual(result["active_class"], 2)
         self.assertEqual(len(sequence), 24)
@@ -105,8 +113,7 @@ class ModelValidationTests(unittest.TestCase):
 
     def test_mask_signature_does_not_depend_on_the_chosen_basis(self):
         first, second = MASKS
-        self.assertEqual(mask_signature((first, second)),
-                         mask_signature((second, first ^ second)))
+        self.assertEqual(mask_signature((first, second)), mask_signature((second, first ^ second)))
 
 
 class ParsingTests(unittest.TestCase):
@@ -116,13 +123,20 @@ class ParsingTests(unittest.TestCase):
             parse_counts("0,4")
 
     def test_class_model_cli_preserves_experiment_defaults(self):
-        args = parser().parse_args([
-            "--source-file", "pool.json",
-            "--source-network", "10.100.0.0/16",
-            "--output", "result.json",
-            "--model-output", "model.json",
-            "--schedule-output", "schedule.json",
-        ])
+        args = parser().parse_args(
+            [
+                "--source-file",
+                "pool.json",
+                "--source-network",
+                "10.100.0.0/16",
+                "--output",
+                "result.json",
+                "--model-output",
+                "model.json",
+                "--schedule-output",
+                "schedule.json",
+            ]
+        )
         self.assertEqual(20_000, args.fit_attempts)
         self.assertEqual(1_000, args.replay_cycles)
 

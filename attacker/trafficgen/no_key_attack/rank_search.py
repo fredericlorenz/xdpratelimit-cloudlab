@@ -1,6 +1,5 @@
 """Select calibration and evaluation sizes for admission-based candidate ranking."""
 
-
 AUTO = "auto"
 
 
@@ -25,8 +24,7 @@ def adaptive_calibration(pool_size, repeats, measure):
     def observe(size):
         if size not in outcomes:
             measured = list(measure(size))
-            if len(measured) != repeats or any(type(value) is not bool
-                                               for value in measured):
+            if len(measured) != repeats or any(type(value) is not bool for value in measured):
                 raise ValueError("calibration returned invalid observations")
             outcomes[size] = measured
         return sum(outcomes[size]) >= threshold
@@ -53,8 +51,11 @@ def adaptive_calibration(pool_size, repeats, measure):
         key=lambda size: (abs(sum(outcomes[size]) / repeats - 0.5), size),
     )
     ordered = {str(size): outcomes[size] for size in sorted(outcomes)}
-    search = {"largest_below_half": lower, "smallest_at_least_half": upper,
-              "selected_training_size": selected}
+    search = {
+        "largest_below_half": lower,
+        "smallest_at_least_half": upper,
+        "selected_training_size": selected,
+    }
     return ordered, selected, search
 
 
@@ -89,8 +90,7 @@ def adaptive_prefix(start, maximum, validate):
         else:
             lower = middle
 
-    return upper, {"largest_failed": lower, "smallest_passed": upper,
-                   "tested_sizes": list(tested)}
+    return upper, {"largest_failed": lower, "smallest_passed": upper, "tested_sizes": list(tested)}
 
 
 def prune_redundant(indices, measure, validate):
@@ -105,13 +105,14 @@ def prune_redundant(indices, measure, validate):
             isolated = list(measure(candidate))
             if not isolated or any(type(value) is not bool for value in isolated):
                 raise ValueError("pruning returned invalid isolated observations")
-            row = {"removed_index": removed,
-                   "candidate_size": len(candidate),
-                   "isolated_admissions": isolated}
+            row = {
+                "removed_index": removed,
+                "candidate_size": len(candidate),
+                "isolated_admissions": isolated,
+            }
             if all(isolated):
                 continuous = list(validate(candidate))
-                if (not continuous or
-                        any(type(value) is not bool for value in continuous)):
+                if not continuous or any(type(value) is not bool for value in continuous):
                     raise ValueError("pruning returned invalid continuous observations")
                 row["steady_state_admissions"] = continuous
                 if all(continuous):
@@ -121,30 +122,31 @@ def prune_redundant(indices, measure, validate):
         replacement = None
         combined = None
         if len(removable) == 1:
-            replacement = [index for index in selected
-                           if index != removable[0]]
+            replacement = [index for index in selected if index != removable[0]]
         elif removable:
-            combined_candidate = [index for index in selected
-                                  if index not in removable]
-            combined = {"removed_indices": removable,
-                        "candidate_size": len(combined_candidate)}
+            combined_candidate = [index for index in selected if index not in removable]
+            combined = {"removed_indices": removable, "candidate_size": len(combined_candidate)}
             if combined_candidate:
                 continuous = list(validate(combined_candidate))
-                if (not continuous or
-                        any(type(value) is not bool for value in continuous)):
+                if not continuous or any(type(value) is not bool for value in continuous):
                     raise ValueError("combined pruning returned invalid observations")
                 combined["steady_state_admissions"] = continuous
                 if all(continuous):
                     replacement = combined_candidate
             if replacement is None:
-                replacement = [index for index in selected
-                               if index != removable[0]]
+                replacement = [index for index in selected if index != removable[0]]
 
-        removed = ([] if replacement is None else
-                   [index for index in selected if index not in replacement])
-        rounds.append({"input_size": len(selected), "attempts": attempts,
-                       "combined_removal": combined,
-                       "removed_indices": removed})
+        removed = (
+            [] if replacement is None else [index for index in selected if index not in replacement]
+        )
+        rounds.append(
+            {
+                "input_size": len(selected),
+                "attempts": attempts,
+                "combined_removal": combined,
+                "removed_indices": removed,
+            }
+        )
         if not removed:
             break
         selected = replacement

@@ -39,9 +39,22 @@ def default_interface():
 
 
 def attach(interface):
-    privileged(str(BASE / "ratelimit"), "--interface", interface,
-               "--object", str(BASE / "ratelimit.bpf.o"), "--map-mode", "hash-shared",
-               "--entries", "4096", "--rate", "1000000", "--burst", "1000000", "--replace")
+    privileged(
+        str(BASE / "ratelimit"),
+        "--interface",
+        interface,
+        "--object",
+        str(BASE / "ratelimit.bpf.o"),
+        "--map-mode",
+        "hash-shared",
+        "--entries",
+        "4096",
+        "--rate",
+        "1000000",
+        "--burst",
+        "1000000",
+        "--replace",
+    )
 
 
 def save(path, text):
@@ -66,16 +79,16 @@ def read_counts(path):
 
 def queue_map_id(interface):
     """Resolve counters through the attached program, avoiding stale named maps."""
+
     def bpf(*args):
         return json.loads(privileged("bpftool", "-j", *map(str, args), capture=True).stdout)
 
     network = bpf("net", "show", "dev", interface)
     if isinstance(network, list):
-        matching = [entry for entry in network
-                    if entry.get("devname", interface) == interface]
+        matching = [entry for entry in network if entry.get("devname", interface) == interface]
         if len(matching) != 1:
             raise ValueError("expected exactly one bpftool network entry for interface")
-        network, = matching
+        (network,) = matching
     programs = network.get("xdp", [])
     if isinstance(programs, dict):
         programs = [programs]
@@ -83,12 +96,12 @@ def queue_map_id(interface):
         raise ValueError("expected exactly one attached XDP program")
     program = bpf("prog", "show", "id", programs[0]["id"])
     if isinstance(program, list):
-        program, = program
+        (program,) = program
     matches = []
     for map_id in program.get("map_ids", []):
         info = bpf("map", "show", "id", map_id)
         if isinstance(info, list):
-            info, = info
+            (info,) = info
         if info.get("name") == "rl_queue_stats":
             matches.append(map_id)
     if len(matches) != 1:
@@ -115,14 +128,16 @@ def compare(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--interface", default=os.environ.get("IFACE"))
-    parser.add_argument("--output-dir", type=Path,
-                        default=Path(os.environ.get("RSS_DIR", "/tmp/rss-check")))
+    parser.add_argument(
+        "--output-dir", type=Path, default=Path(os.environ.get("RSS_DIR", "/tmp/rss-check"))
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("prepare", "replace"):
         commands.add_parser(command)
     export = commands.add_parser("export")
-    export.add_argument("--input-transform",
-                        choices=("auto", "none", "symmetric-or-xor"), default="auto")
+    export.add_argument(
+        "--input-transform", choices=("auto", "none", "symmetric-or-xor"), default="auto"
+    )
     apply = commands.add_parser("apply", help="apply a queue-0, queue-1 or four-queue table")
     apply.add_argument("table", choices=("zero", "one", "balanced"))
     for command in ("before", "report", "compare"):
@@ -132,9 +147,13 @@ def main():
             sub.add_argument("--expected", type=int, default=256)
             sub.add_argument("--expected-queue", type=int)
     args = parser.parse_args()
-    if hasattr(args, "label") and (not args.label or
-            any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-                for c in args.label)):
+    if hasattr(args, "label") and (
+        not args.label
+        or any(
+            c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+            for c in args.label
+        )
+    ):
         parser.error("label must contain only letters, digits, underscores or hyphens")
     if hasattr(args, "expected") and args.expected < 1:
         parser.error("--expected must be positive")
@@ -163,22 +182,45 @@ def main():
             else:
                 print("VirtIO feature bits: not applicable to this NIC")
         elif args.command == "before":
-            save(args.output_dir / f"rss-{args.label}-table.txt",
-                 privileged("ethtool", "-x", args.interface, capture=True).stdout)
-            save(args.output_dir / f"rss-{args.label}-before.json",
-                 privileged("bpftool", "-j", "map", "dump", "id", str(queue_map_id(args.interface)),
-                            capture=True).stdout)
+            save(
+                args.output_dir / f"rss-{args.label}-table.txt",
+                privileged("ethtool", "-x", args.interface, capture=True).stdout,
+            )
+            save(
+                args.output_dir / f"rss-{args.label}-before.json",
+                privileged(
+                    "bpftool",
+                    "-j",
+                    "map",
+                    "dump",
+                    "id",
+                    str(queue_map_id(args.interface)),
+                    capture=True,
+                ).stdout,
+            )
         elif args.command == "report":
             time.sleep(1)
-            save(args.output_dir / f"rss-{args.label}-after.json",
-                 privileged("bpftool", "-j", "map", "dump", "id", str(queue_map_id(args.interface)),
-                            capture=True).stdout)
+            save(
+                args.output_dir / f"rss-{args.label}-after.json",
+                privileged(
+                    "bpftool",
+                    "-j",
+                    "map",
+                    "dump",
+                    "id",
+                    str(queue_map_id(args.interface)),
+                    capture=True,
+                ).stdout,
+            )
             compare(args)
         elif args.command == "compare":
             compare(args)
         elif args.command == "apply":
-            tables = {"zero": ["equal", "1"], "one": ["weight", "0", "1", "0", "0"],
-                      "balanced": ["equal", "4"]}
+            tables = {
+                "zero": ["equal", "1"],
+                "one": ["weight", "0", "1", "0", "0"],
+                "balanced": ["equal", "4"],
+            }
             privileged("ethtool", "-X", args.interface, *tables[args.table])
         elif args.command == "export":
             text = privileged("ethtool", "-x", args.interface, capture=True).stdout
@@ -186,8 +228,7 @@ def main():
             command = [sys.executable, str(extractor)]
             if args.input_transform != "auto":
                 command.extend(("--input-transform", args.input_transform))
-            result = subprocess.run(command, input=text,
-                                    check=True, text=True, capture_output=True)
+            result = subprocess.run(command, input=text, check=True, text=True, capture_output=True)
             save(args.output_dir / f"{args.interface}-rss.txt", text)
             save(args.output_dir / f"{args.interface}-rss.conf", result.stdout)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

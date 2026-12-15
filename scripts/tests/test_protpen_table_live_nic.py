@@ -14,18 +14,29 @@ class LiveNicTests(unittest.TestCase):
         self.assertEqual(live.load_config(path)["duration_seconds"], 60)
         limiter = root / "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml"
         expected = live.load_limiter_config(limiter, "table16")
-        report = {"settings": {"limiter": {"rate_pps": 10, "burst": 10,
-                                           "interval_ns": 100000000,
-                                           "tolerance_ns": 900000000,
-                                           "key_mode": 0, "map_mode": 1},
-                               "validation": {"enabled": 0},
-                               "table": {"buckets": 16, "ways": 4},
-                               "state_max_entries": 512,
-                               "client_sources": []},
-                  "memory": {"possible_cpus": 32,
-                             "maps": [{"name": "rl_state", "type": "lru_hash",
-                                       "flags": 2},
-                                      {"name": "rl_protpen_tbl", "max_entries": 16}]}}
+        report = {
+            "settings": {
+                "limiter": {
+                    "rate_pps": 10,
+                    "burst": 10,
+                    "interval_ns": 100000000,
+                    "tolerance_ns": 900000000,
+                    "key_mode": 0,
+                    "map_mode": 1,
+                },
+                "validation": {"enabled": 0},
+                "table": {"buckets": 16, "ways": 4},
+                "state_max_entries": 512,
+                "client_sources": [],
+            },
+            "memory": {
+                "possible_cpus": 32,
+                "maps": [
+                    {"name": "rl_state", "type": "lru_hash", "flags": 2},
+                    {"name": "rl_protpen_tbl", "max_entries": 16},
+                ],
+            },
+        }
         live.verify_limiter(report, expected)
         report["settings"]["table"]["buckets"] = 64
         with self.assertRaisesRegex(ValueError, "attached limiter differs"):
@@ -36,21 +47,34 @@ class LiveNicTests(unittest.TestCase):
         path = root / "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml"
         expected = live.load_limiter_config(path, "clients-sketch")
         self.assertEqual((expected["sketch_rows"], expected["sketch_columns"]), (3, 64))
-        report = {"settings": {"limiter": {"rate_pps": 10, "burst": 10,
-                                           "interval_ns": 100000000,
-                                           "tolerance_ns": 900000000,
-                                           "key_mode": 0, "map_mode": 1,
-                                           "sketch_rows": 3, "sketch_columns": 64,
-                                           "sketch_seed": 1},
-                               "validation": {"enabled": 0},
-                               "table": {"buckets": 0, "ways": 4},
-                               "state_max_entries": 512,
-                               "program_variant": "sketch",
-                               "client_sources": expected["client_sources"]},
-                  "memory": {"possible_cpus": 32,
-                             "maps": [{"name": "rl_state", "type": "lru_hash", "flags": 2},
-                                      {"name": "rl_sketch_tat", "max_entries": 192},
-                                      {"name": "rl_sketch_guard", "max_entries": 64}]}}
+        report = {
+            "settings": {
+                "limiter": {
+                    "rate_pps": 10,
+                    "burst": 10,
+                    "interval_ns": 100000000,
+                    "tolerance_ns": 900000000,
+                    "key_mode": 0,
+                    "map_mode": 1,
+                    "sketch_rows": 3,
+                    "sketch_columns": 64,
+                    "sketch_seed": 1,
+                },
+                "validation": {"enabled": 0},
+                "table": {"buckets": 0, "ways": 4},
+                "state_max_entries": 512,
+                "program_variant": "sketch",
+                "client_sources": expected["client_sources"],
+            },
+            "memory": {
+                "possible_cpus": 32,
+                "maps": [
+                    {"name": "rl_state", "type": "lru_hash", "flags": 2},
+                    {"name": "rl_sketch_tat", "max_entries": 192},
+                    {"name": "rl_sketch_guard", "max_entries": 64},
+                ],
+            },
+        }
         live.verify_limiter(report, expected)
         report["memory"]["maps"][1]["max_entries"] = 128
         with self.assertRaisesRegex(ValueError, "attached limiter differs"):
@@ -58,22 +82,31 @@ class LiveNicTests(unittest.TestCase):
 
     def test_passive_sample_checks_packet_accounting(self):
         def values(rx):
-            return {field: rx if field in ("rx", "passed") else 0
-                    for field in live.FIELDS}
+            return {field: rx if field in ("rx", "passed") else 0 for field in live.FIELDS}
 
-        before = {"rl_stats": {0: values(0)}, "rl_queue_stats": {0: values(0)},
-                  "rl_client_obs": {}}
-        after = {"rl_stats": {0: values(100)}, "rl_queue_stats": {0: values(100)},
-                 "rl_client_obs": {}}
-        document = {"version": 1, "kind": "protpen-table-live-nic",
-                    "victim_experiment_ip": "10.77.0.1", "duration_seconds": 1,
-                    "minimum_rx_packets": 100}
-        shared = {"program_id": 7, "interface": "eth1", "maps": {},
-                  "settings": {}, "memory": {}}
-        with patch.object(live, "capture_once", side_effect=[
-                    {**shared, "counters": before}, {**shared, "counters": after}]), \
-                patch.object(live.time, "sleep"), \
-                patch.object(live.time, "monotonic_ns", side_effect=[0, 1000000000]):
+        before = {"rl_stats": {0: values(0)}, "rl_queue_stats": {0: values(0)}, "rl_client_obs": {}}
+        after = {
+            "rl_stats": {0: values(100)},
+            "rl_queue_stats": {0: values(100)},
+            "rl_client_obs": {},
+        }
+        document = {
+            "version": 1,
+            "kind": "protpen-table-live-nic",
+            "victim_experiment_ip": "10.77.0.1",
+            "duration_seconds": 1,
+            "minimum_rx_packets": 100,
+        }
+        shared = {"program_id": 7, "interface": "eth1", "maps": {}, "settings": {}, "memory": {}}
+        with (
+            patch.object(
+                live,
+                "capture_once",
+                side_effect=[{**shared, "counters": before}, {**shared, "counters": after}],
+            ),
+            patch.object(live.time, "sleep"),
+            patch.object(live.time, "monotonic_ns", side_effect=[0, 1000000000]),
+        ):
             result = live.run(document)
         self.assertEqual(result["sample_window_rx_packets_per_second"], 100)
         self.assertEqual(result["totals"]["passed"], 100)

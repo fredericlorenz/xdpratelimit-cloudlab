@@ -76,10 +76,7 @@ def predict_port(model, source):
 
     source_delta = int(address) ^ ipv4_number(model["base_source"])
     port = int(model["base_source_port"])
-    basis = {
-        row["source_delta"].bit_length() - 1: row
-        for row in model["basis"]
-    }
+    basis = {row["source_delta"].bit_length() - 1: row for row in model["basis"]}
 
     while source_delta:
         pivot = source_delta.bit_length() - 1
@@ -125,9 +122,7 @@ def predicted_and_control_tuples(model, sources, seed):
 
 def select_holdout(model, count, seed, excluded_sources=()):
     pool = ipaddress.IPv4Network(model["source_network"])
-    occupied = {
-        item["source"] for item in model["training_tuples"]
-    } | set(excluded_sources)
+    occupied = {item["source"] for item in model["training_tuples"]} | set(excluded_sources)
     rng = random.Random(seed)
     offsets = list(range(1, pool.num_addresses - 1))
     rng.shuffle(offsets)
@@ -196,14 +191,15 @@ def load_model(args):
         if args.model_output is None:
             raise ValueError("fitting requires --model-output")
 
-        model = fit_source_projection(
-            result["selected_set"], args.source_network, args.destination)
+        model = fit_source_projection(result["selected_set"], args.source_network, args.destination)
         model["source_result"] = str(args.rank_result)
         return model
 
     model = json.loads(args.model_input.read_text(encoding="utf-8"))
-    if (model.get("schema_version") != 1 or
-            model.get("model_type") != "empirical_affine_rank_projection"):
+    if (
+        model.get("schema_version") != 1
+        or model.get("model_type") != "empirical_affine_rank_projection"
+    ):
         raise ValueError("unsupported rank-generalization model")
     return model
 
@@ -217,7 +213,8 @@ def main(argv=None):
         model = load_model(args)
         if args.source_address:
             predicted, controls = predicted_and_control_tuples(
-                model, args.source_address, args.seed)
+                model, args.source_address, args.seed
+            )
         else:
             predicted, controls = select_holdout(model, args.count, args.seed)
 

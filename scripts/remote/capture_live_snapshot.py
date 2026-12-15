@@ -16,8 +16,12 @@ def output(*command):
 
 def interface_for(address):
     links = json.loads(output("ip", "-j", "-4", "address", "show"))
-    matches = [link["ifname"] for link in links for info in link.get("addr_info", [])
-               if info.get("local") == address]
+    matches = [
+        link["ifname"]
+        for link in links
+        for info in link.get("addr_info", [])
+        if info.get("local") == address
+    ]
     if len(matches) != 1:
         raise ValueError(f"expected one interface for {address}, found {matches}")
     return matches[0]
@@ -34,8 +38,11 @@ def driver_stats(interface):
 
 def interface_stats(interface):
     root = Path("/sys/class/net") / interface / "statistics"
-    return {path.name: int(path.read_text(encoding="ascii"))
-            for path in root.iterdir() if path.is_file()}
+    return {
+        path.name: int(path.read_text(encoding="ascii"))
+        for path in root.iterdir()
+        if path.is_file()
+    }
 
 
 def attached_program_id(interface):
@@ -67,14 +74,17 @@ def main():
     if args.repository:
         sys.path.insert(0, str(args.repository / "victim/ratelimit"))
         from verify_attack import capture
+
         program_id = attached_program_id(interface)
         for attempt in range(3):
             try:
                 snapshot["xdp_evidence"] = capture(program_id)
                 break
             except ValueError as error:
-                if (str(error) != "configuration or traffic counters changed during capture"
-                        or attempt == 2):
+                if (
+                    str(error) != "configuration or traffic counters changed during capture"
+                    or attempt == 2
+                ):
                     raise
                 time.sleep(0.05)
     args.output.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")

@@ -51,7 +51,8 @@ def configuration():
 def controller_with_download(document):
     controller = Mock()
     controller.remote_command.return_value = SimpleNamespace(
-        returncode=0, stdout="stage output\n", stderr="")
+        returncode=0, stdout="stage output\n", stderr=""
+    )
 
     def download(_role, _remote_path, local_path, _label):
         Path(local_path).write_text(json.dumps(document), encoding="utf-8")
@@ -62,20 +63,24 @@ def controller_with_download(document):
 
 class NoKeyStageRunnerTests(unittest.TestCase):
     def test_archives_logs_and_validates_completed_stage(self):
-        controller = controller_with_download({
-            "status": "complete",
-            "replay_admissions": [True],
-        })
+        controller = controller_with_download(
+            {
+                "status": "complete",
+                "replay_admissions": [True],
+            }
+        )
 
         with tempfile.TemporaryDirectory() as directory:
             result_directory = Path(directory)
             records = {}
             execute_stage(
-                controller, configuration(), "/tmp/trial", result_directory,
-                "direct", records)
+                controller, configuration(), "/tmp/trial", result_directory, "direct", records
+            )
 
-            self.assertEqual("stage output\n", (
-                result_directory / "direct.stdout.log").read_text(encoding="utf-8"))
+            self.assertEqual(
+                "stage output\n",
+                (result_directory / "direct.stdout.log").read_text(encoding="utf-8"),
+            )
             self.assertEqual(["direct-replay.json"], records["direct"]["artifacts"])
 
     def test_accepts_validated_class_model_stage(self):
@@ -84,8 +89,8 @@ class NoKeyStageRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             records = {}
             execute_stage(
-                controller, configuration(), "/tmp/trial", Path(directory),
-                "class-model", records)
+                controller, configuration(), "/tmp/trial", Path(directory), "class-model", records
+            )
 
         self.assertEqual(3, len(records["class-model"]["artifacts"]))
 
@@ -95,7 +100,8 @@ class NoKeyStageRunnerTests(unittest.TestCase):
         def remote_command(_role, _command, label, **_options):
             if label == "no-key direct":
                 raise subprocess.TimeoutExpired(
-                    "ssh", 300, output=b"partial\n", stderr=b"delayed\n")
+                    "ssh", 300, output=b"partial\n", stderr=b"delayed\n"
+                )
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
         controller.remote_command.side_effect = remote_command
@@ -104,12 +110,13 @@ class NoKeyStageRunnerTests(unittest.TestCase):
             records = {}
             with self.assertRaisesRegex(TrialError, "partial output"):
                 execute_stage(
-                    controller, configuration(), "/tmp/trial", result_directory,
-                    "direct", records)
+                    controller, configuration(), "/tmp/trial", result_directory, "direct", records
+                )
 
             self.assertTrue(records["direct"]["timed_out"])
-            self.assertEqual("partial\n", (
-                result_directory / "direct.stdout.log").read_text(encoding="utf-8"))
+            self.assertEqual(
+                "partial\n", (result_directory / "direct.stdout.log").read_text(encoding="utf-8")
+            )
             self.assertTrue((result_directory / "direct-replay.json").is_file())
 
 

@@ -10,14 +10,15 @@ import sys
 from pathlib import Path
 
 from no_key_attack.network_oracle import NetworkOracle, addresses, candidates
-from no_key_attack.oracle_profile import (add_profile_options,
-                                          resolve_oracle_settings,
-                                          settings_document)
+from no_key_attack.oracle_profile import (
+    add_profile_options,
+    resolve_oracle_settings,
+    settings_document,
+)
 
 
 def identity_digest(flows):
-    text = "\n".join(f"{flow.source},{flow.source_port},{flow.destination_port}"
-                     for flow in flows)
+    text = "\n".join(f"{flow.source},{flow.source_port},{flow.destination_port}" for flow in flows)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -55,8 +56,7 @@ def validate_source_pools(args, settings):
     if source_network.overlaps(flush_network):
         raise ValueError("source and flush networks must not overlap")
 
-    endpoints = (ipaddress.ip_address(settings.source),
-                 ipaddress.ip_address(settings.destination))
+    endpoints = (ipaddress.ip_address(settings.source), ipaddress.ip_address(settings.destination))
     if any(address in source_network for address in endpoints):
         raise ValueError("source network must not contain either endpoint")
     if max(args.count) > source_network.num_addresses - 2:
@@ -87,20 +87,20 @@ def run_sweep(args, settings, oracle, result):
 
         for count in order:
             trial_seed = rng.getrandbits(64)
-            flows = candidates(
-                args.source_network, count, trial_seed, settings.chaff_port)
+            flows = candidates(args.source_network, count, trial_seed, settings.chaff_port)
             admitted = bool(oracle.trial(flows, f"blind-{count}"))
-            result["trials"].append({
-                "block": block,
-                "count": count,
-                "trial_seed": trial_seed,
-                "identity_sha256": identity_digest(flows),
-                "admitted": admitted,
-            })
+            result["trials"].append(
+                {
+                    "block": block,
+                    "count": count,
+                    "trial_seed": trial_seed,
+                    "identity_sha256": identity_digest(flows),
+                    "admitted": admitted,
+                }
+            )
 
         admissions = {
-            count: sum(row["admitted"] for row in result["trials"]
-                       if row["count"] == count)
+            count: sum(row["admitted"] for row in result["trials"] if row["count"] == count)
             for count in args.count
         }
         print(f"block {block}/{args.trials}: {admissions}", flush=True)

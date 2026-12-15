@@ -42,11 +42,13 @@ def validate_arguments(args):
 
 def load_schedule(path):
     document = json.loads(path.read_text(encoding="utf-8"))
-    if (document.get("schema_version") != 1 or
-            not isinstance(document.get("name"), str) or
-            not document["name"] or
-            not isinstance(document.get("packet_sequence"), list) or
-            not document["packet_sequence"]):
+    if (
+        document.get("schema_version") != 1
+        or not isinstance(document.get("name"), str)
+        or not document["name"]
+        or not isinstance(document.get("packet_sequence"), list)
+        or not document["packet_sequence"]
+    ):
         raise ValueError("packet schedule is incomplete or invalid")
 
     try:
@@ -96,23 +98,23 @@ def replay_cycles(oracle, sequence, result, measure_timing=False):
 
         if oracle.settings.settle_ms:
             time.sleep(oracle.settings.settle_ms / 1000)
-        admitted, retry_started = oracle.target_probe(
-            1, phase, oracle.settings.timeout_ms)
+        admitted, retry_started = oracle.target_probe(1, phase, oracle.settings.timeout_ms)
         phase += 1
 
         elapsed_ms = (retry_started - started) / 1_000_000
         result["admissions"].append(admitted)
         result["cycle_elapsed_ms"].append(round(elapsed_ms, 3))
         if measure_timing:
-            result["timing_samples"].append({
-                "pre_chaff_ms": round((chaff_started - started) / 1_000_000, 3),
-                "chaff_send_ms": round(
-                    (chaff_finished - chaff_started) / 1_000_000, 3),
-                "post_chaff_to_retry_ms": round(
-                    (retry_started - chaff_finished) / 1_000_000, 3),
-                "deadline_margin_ms": round(
-                    oracle.settings.deadline_ms - elapsed_ms, 3),
-            })
+            result["timing_samples"].append(
+                {
+                    "pre_chaff_ms": round((chaff_started - started) / 1_000_000, 3),
+                    "chaff_send_ms": round((chaff_finished - chaff_started) / 1_000_000, 3),
+                    "post_chaff_to_retry_ms": round(
+                        (retry_started - chaff_finished) / 1_000_000, 3
+                    ),
+                    "deadline_margin_ms": round(oracle.settings.deadline_ms - elapsed_ms, 3),
+                }
+            )
 
         if elapsed_ms >= oracle.settings.deadline_ms:
             raise OracleError("cycle exceeded recovery deadline")
@@ -121,10 +123,7 @@ def replay_cycles(oracle, sequence, result, measure_timing=False):
 
         first_admitted = retry_started
 
-    complete = (
-        len(result["admissions"]) == result["requested_cycles"] and
-        all(result["admissions"])
-    )
+    complete = len(result["admissions"]) == result["requested_cycles"] and all(result["admissions"])
     result["status"] = "complete" if complete else "failed"
 
 
@@ -138,8 +137,7 @@ def main(argv=None):
     except (OSError, ValueError, json.JSONDecodeError) as error:
         cli.error(str(error))
 
-    result = new_result(
-        document, sequence, settings, args.cycles, args.measure_timing)
+    result = new_result(document, sequence, settings, args.cycles, args.measure_timing)
     oracle = None
     try:
         oracle = NetworkOracle(settings)
@@ -152,13 +150,13 @@ def main(argv=None):
         if oracle is not None:
             result["total_packets_sent"] = oracle.sent_packets
             oracle.close()
-        args.output.write_text(
-            json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
     print(
         f"{result['schedule']}: {sum(result['admissions'])}/"
         f"{len(result['admissions'])} admitted, "
-        f"{result['chaff_packets_per_cycle']} chaff packets/cycle")
+        f"{result['chaff_packets_per_cycle']} chaff packets/cycle"
+    )
     return 0 if result["status"] == "complete" else 1
 
 

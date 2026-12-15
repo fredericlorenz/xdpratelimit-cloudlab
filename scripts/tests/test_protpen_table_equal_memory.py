@@ -17,16 +17,33 @@ class EqualMemoryTests(unittest.TestCase):
 
     def test_capture_counts_every_program_map(self):
         maps = {
-            3: {"id": 3, "name": "rl_state", "type": "lru_hash", "flags": 2,
-                "max_entries": 64, "bytes_key": 16, "bytes_value": 32,
-                "bytes_memlock": 4096},
-            4: {"id": 4, "name": "rl_protpen_tbl", "type": "array", "flags": 0,
-                "max_entries": 1, "bytes_key": 4, "bytes_value": 136,
-                "bytes_memlock": 256},
+            3: {
+                "id": 3,
+                "name": "rl_state",
+                "type": "lru_hash",
+                "flags": 2,
+                "max_entries": 64,
+                "bytes_key": 16,
+                "bytes_value": 32,
+                "bytes_memlock": 4096,
+            },
+            4: {
+                "id": 4,
+                "name": "rl_protpen_tbl",
+                "type": "array",
+                "flags": 0,
+                "max_entries": 1,
+                "bytes_key": 4,
+                "bytes_value": 136,
+                "bytes_memlock": 256,
+            },
         }
-        with patch.object(memory, "bpftool", side_effect=[
-                {"id": 2, "map_ids": [3, 4]}, maps[3], maps[4]]), \
-                patch.object(memory, "possible_cpu_count", return_value=4):
+        with (
+            patch.object(
+                memory, "bpftool", side_effect=[{"id": 2, "map_ids": [3, 4]}, maps[3], maps[4]]
+            ),
+            patch.object(memory, "possible_cpu_count", return_value=4),
+        ):
             report = memory.capture(2)
         self.assertEqual(report["total_bytes_memlock"], 4352)
         self.assertEqual(len(report["maps"]), 2)
@@ -35,17 +52,35 @@ class EqualMemoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, charge in (("lru", 1000), ("table", 1050)):
-                (root / f"{name}.json").write_text(json.dumps({
-                    "version": 1, "kind": "bpf-map-memory", "program_id": 2,
-                    "possible_cpus": 4, "total_bytes_memlock": charge,
-                    "maps": [{"id": 3, "name": "rl_state", "flags": 2,
-                              "max_entries": 64, "bytes_memlock": charge}],
-                }))
-            document = {"version": 1, "kind": "protpen-table-equal-memory",
-                        "maximum_deviation_percent": 5,
-                        "conditions": [
-                            {"name": name, "report": f"{name}.json", "active_cpus": 2}
-                            for name in ("lru", "table")]}
+                (root / f"{name}.json").write_text(
+                    json.dumps(
+                        {
+                            "version": 1,
+                            "kind": "bpf-map-memory",
+                            "program_id": 2,
+                            "possible_cpus": 4,
+                            "total_bytes_memlock": charge,
+                            "maps": [
+                                {
+                                    "id": 3,
+                                    "name": "rl_state",
+                                    "flags": 2,
+                                    "max_entries": 64,
+                                    "bytes_memlock": charge,
+                                }
+                            ],
+                        }
+                    )
+                )
+            document = {
+                "version": 1,
+                "kind": "protpen-table-equal-memory",
+                "maximum_deviation_percent": 5,
+                "conditions": [
+                    {"name": name, "report": f"{name}.json", "active_cpus": 2}
+                    for name in ("lru", "table")
+                ],
+            }
             report = memory.compare(document, root)
             self.assertTrue(report["within_budget"])
             self.assertEqual(report["conditions"][0]["effective_active_capacity"], 32)
