@@ -69,6 +69,16 @@ class TimingConfigurationTests(unittest.TestCase):
         experiment_config.validate_trial(trial)
         self.assertEqual(100_000, trial["network"]["netem"]["attacker_ingress"]["limit_packets"])
 
+    def test_background_load_routes_its_sources(self):
+        trial = timing_trial(blind_candidates=True, seed=805, background_pps=100_000)
+        experiment_config.validate_trial(trial)
+        self.assertEqual(["10.101.0.0/16", "10.200.0.0/16"], trial["network"]["blackhole_routes"])
+
+        trial = timing_trial(blind_candidates=True, seed=805, background_pps=100_000)
+        trial["network"]["blackhole_routes"] = ["10.100.0.0/14"]
+        with self.assertRaisesRegex(ValueError, "do not cover background sources"):
+            experiment_config.validate_trial(trial)
+
 
 if __name__ == "__main__":
     unittest.main()

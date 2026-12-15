@@ -1,6 +1,8 @@
 """Validate RTT timing trial settings."""
 
 import ipaddress
+import math
+import re
 
 from config_checks import fail, require_bool, require_fraction, require_int
 
@@ -9,6 +11,9 @@ PROBE_PLACEMENTS = {"middle", "end"}
 # Blind candidates and prefill keys share one seeded /16, as in trafficgen
 MAX_BLIND_CANDIDATES = 65_534
 MAX_FRESH_KEYS = 10_223_615
+# trafficgen's collateral profile draws background sources from this network
+BACKGROUND_NETWORK = ipaddress.ip_network("10.200.0.0/16")
+IDLE_STATE_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 TIMING_MATRIX_NAME_KEYS = {
     "traffic.keys": "keys",
@@ -23,6 +28,9 @@ TIMING_MATRIX_NAME_KEYS = {
     "timing.passes": "passes",
     "timing.adjacent_passes": "adjacent",
     "timing.loaded_probes": "probes-per-trial",
+    "timing.attach_limiter": "limiter",
+    "timing.disabled_idle_states": "idle-off",
+    "timing.background_pps": "background-pps",
 }
 
 TIMING_SECTIONS = {
@@ -47,6 +55,11 @@ TIMING_SECTIONS = {
         "passes",
         "adjacent_passes",
         "loaded_probes",
+        "attach_limiter",
+        "disabled_idle_states",
+        "background_pps",
+        "background_sources",
+        "background_seconds",
     },
 }
 
@@ -61,11 +74,16 @@ TIMING_OPTIONAL_FIELDS = {
         "passes",
         "adjacent_passes",
         "loaded_probes",
+        "attach_limiter",
+        "disabled_idle_states",
+        "background_pps",
+        "background_sources",
+        "background_seconds",
     },
 }
 
 
-def validate_timing(timing, traffic):
+def validate_timing(timing, traffic, network):
     timing.setdefault("paired_trials", False)
     timing.setdefault("blind_candidates", False)
     timing.setdefault("order_seed", 0)
@@ -75,6 +93,11 @@ def validate_timing(timing, traffic):
     timing.setdefault("passes", 1)
     timing.setdefault("adjacent_passes", False)
     timing.setdefault("loaded_probes", 1)
+    timing.setdefault("attach_limiter", True)
+    timing.setdefault("disabled_idle_states", [])
+    timing.setdefault("background_pps", 0)
+    timing.setdefault("background_sources", 1024)
+    timing.setdefault("background_seconds", 10)
 
     for key, minimum, maximum in (
         ("trials", 2, 1_000_000),
@@ -88,6 +111,9 @@ def validate_timing(timing, traffic):
         ("prefill_keys", 0, MAX_BLIND_CANDIDATES),
         ("passes", 1, 100),
         ("loaded_probes", 1, 16),
+        ("background_pps", 0, 2_000_000),
+        ("background_sources", 1, BACKGROUND_NETWORK.num_addresses - 1),
+        ("background_seconds", 1, 600),
     ):
         require_int(timing[key], f"timing.{key}", minimum, maximum)
 
@@ -97,6 +123,7 @@ def validate_timing(timing, traffic):
         "paired_trials",
         "blind_candidates",
         "adjacent_passes",
+        "attach_limiter",
     ):
         require_bool(timing[key], f"timing.{key}")
 
@@ -149,6 +176,28 @@ def validate_timing(timing, traffic):
             fail("timing.blind_candidates exceeds its seeded /16 source network")
     if timing["fresh_keys"] and traffic["keys"] * timing["trials"] > MAX_FRESH_KEYS:
         fail("fresh timing keys exhaust the generated source-address range")
+
+    states = timing["disabled_idle_states"]
+    if not isinstance(states, list) or not all(
+        isinstance(state, str) and IDLE_STATE_NAME.fullmatch(state) for state in states
+    ):
+        fail("timing.disabled_idle_states must be a list of cpuidle state names")
+    if len(set(states)) != len(states):
+        fail("timing.disabled_idle_states must be distinct")
+    # The states are disabled on the CPUs that serve the receive queues
+    if states and not network["irq_affinity"]["enabled"]:
+        fail("timing.disabled_idle_states requires network.irq_affinity")
+
+
+def background_packets_per_source(timing):
+    """Return how many packets each background source sends to cover the configured duration."""
+    packets = timing["background_pps"] * timing["background_seconds"]
+    return math.ceil(packets / timing["background_sources"])
+
+
+def background_routes(timing):
+    """Return the blackhole routes the victim needs for its replies to background sources."""
+    return [str(BACKGROUND_NETWORK)] if timing["background_pps"] else []
 
 
 def timing_sources(timing, traffic):

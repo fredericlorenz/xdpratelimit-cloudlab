@@ -28,6 +28,9 @@ REMOTE_HELPERS = [
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
     "scripts/remote/run_timing.sh",
+    "scripts/remote/background_load.sh",
+    "scripts/remote/cpu_idle.sh",
+    "scripts/remote/timing_snapshot.py",
     "scripts/remote/stop_trial_senders.sh",
     "scripts/remote/run_live_contention.sh",
     "scripts/remote/capture_live_snapshot.py",
@@ -386,6 +389,7 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
         limiter.get("sketch_columns", 4096),
         "" if limiter.get("sketch_seed") is None else limiter["sketch_seed"],
         limiter.get("program_variant", "sketch" if limiter.get("sketch_rows") else "table"),
+        int(settings.get("timing", {}).get("attach_limiter", True)),
     ]
     controller.remote_command("victim", command, "attach limiter and export RSS")
 

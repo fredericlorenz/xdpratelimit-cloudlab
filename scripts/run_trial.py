@@ -29,7 +29,12 @@ from run_trial_sender_validation import (
     run_validation_trial,
     validate_sender,
 )
-from run_trial_timing import execute_timing, verify_timing_trial
+from run_trial_timing import (
+    control_idle_states,
+    execute_timing,
+    receive_cpus,
+    verify_timing_trial,
+)
 from trial_remote import (
     REPOSITORY_ROOT,
     RemoteController,
@@ -271,6 +276,14 @@ def cleanup_trial(controller, settings, trial_id, remote_dir, acquired):
         except (OSError, TrialError, subprocess.SubprocessError) as error:
             cleanup_errors.append(f"stop validation endpoint: {error}")
 
+    if "idle-states" in acquired:
+        try:
+            result = control_idle_states(controller, settings, remote_dir, "stop", check=False)
+            if result.returncode:
+                cleanup_errors.append(f"restore idle states exited with {result.returncode}")
+        except (OSError, TrialError, subprocess.SubprocessError) as error:
+            cleanup_errors.append(f"restore idle states: {error}")
+
     if "attached" in acquired and settings["cleanup"]["detach"]:
         try:
             result = detach(
@@ -376,10 +389,16 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             acquired.add(f"netem-{point}")
             control_netem(controller, settings, remote_dir, point, "start")
 
+        # Every timing trial also refuses idle states left disabled by an uncleaned trial
+        if "timing" in settings and receive_cpus(settings):
+            acquired.add("idle-states")
+            control_idle_states(controller, settings, remote_dir, "start")
+
         attach_and_export(
             controller, settings, trial_id, remote_dir, capacity["derived_max_entries"]
         )
-        acquired.add("attached")
+        if settings.get("timing", {}).get("attach_limiter", True):
+            acquired.add("attached")
 
         if live_contention:
             prepare_live_contention(controller, settings)
@@ -415,7 +434,8 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             timing_local, evidence_local = execute_timing(
                 controller, settings, remote_dir, rss_remote_path, work_dir
             )
-            check_attack_evidence(settings, evidence_local, capacity)
+            if evidence_local is not None:
+                check_attack_evidence(settings, evidence_local, capacity)
             manifest.update(
                 verify_timing_trial(controller, settings, timing_local, evidence_local, work_dir)
             )

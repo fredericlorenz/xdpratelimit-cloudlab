@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_trial
-from run_trial_timing import timing_arguments
+from run_trial_timing import idle_state_report, timing_arguments
 from test_run_trial import defaults
 
 
@@ -83,6 +83,38 @@ class TimingCommandTests(unittest.TestCase):
         self.assertEqual(expected, {name: values[name] for name in expected})
 
 
+def snapshot(usage):
+    """A victim snapshot of CPU 0 with C3 disabled and both states at the given usage."""
+    states = [
+        {"cpu": 0, "state": "state3", "name": "C3", "disabled": True, "usage": usage, "time_us": 0},
+        {
+            "cpu": 0,
+            "state": "state4",
+            "name": "C6",
+            "disabled": False,
+            "usage": usage,
+            "time_us": 9,
+        },
+    ]
+    return json.dumps({"interface": "eth1", "rx_queue_packets": {}, "idle_states": states})
+
+
+class IdleStateTests(unittest.TestCase):
+    def test_a_disabled_idle_state_must_not_be_entered_during_the_run(self):
+        settings = timing_defaults()
+        settings["timing"]["disabled_idle_states"] = ["C3"]
+        with tempfile.TemporaryDirectory() as directory:
+            work_dir = Path(directory)
+            (work_dir / "victim-snapshot-before.json").write_text(snapshot(5))
+            (work_dir / "victim-snapshot-after.json").write_text(snapshot(5))
+            report = idle_state_report(settings, work_dir)
+            self.assertEqual([0, 0], [state["usage"] for state in report])
+
+            (work_dir / "victim-snapshot-after.json").write_text(snapshot(7))
+            with self.assertRaisesRegex(run_trial.TrialError, "disabled idle state C3"):
+                idle_state_report(settings, work_dir)
+
+
 class TimingTrialTests(unittest.TestCase):
     @patch("run_trial.cleanup_remote_trial")
     @patch("run_trial.time.sleep")
@@ -96,6 +128,7 @@ class TimingTrialTests(unittest.TestCase):
     @patch("run_trial.transfer_setup_files", return_value="/tmp/rss.conf")
     @patch("run_trial.control_echo_endpoint", return_value=SimpleNamespace(returncode=0))
     @patch("run_trial.attach_and_export")
+    @patch("run_trial.control_idle_states", return_value=SimpleNamespace(returncode=0))
     @patch("run_trial.prepare_nodes")
     @patch("run_trial.require_no_leftover_netem")
     @patch("run_trial.check_victim_routes")
@@ -104,6 +137,7 @@ class TimingTrialTests(unittest.TestCase):
         _routes,
         _netem,
         _prepare,
+        _idle,
         _attach,
         echo,
         _transfer,
@@ -139,6 +173,60 @@ class TimingTrialTests(unittest.TestCase):
         check.assert_called_once()
         self.assertTrue(manifest["placement_verification"]["valid"])
         self.assertFalse(manifest["timing_analysis"]["effect_detected"])
+
+    @patch("run_trial.cleanup_remote_trial")
+    @patch("run_trial.time.sleep")
+    @patch("run_trial.remove_victim_routes", return_value=[])
+    @patch("run_trial.stop_trial_senders", return_value=SimpleNamespace(returncode=0))
+    @patch("run_trial.detach")
+    @patch("run_trial.verify_timing_trial", return_value={})
+    @patch("run_trial.check_attack_evidence")
+    @patch("run_trial.execute_timing", return_value=(Path("timing.json"), None))
+    @patch("run_trial.require_victim_blackholes")
+    @patch("run_trial.transfer_setup_files", return_value="/tmp/rss.conf")
+    @patch("run_trial.control_echo_endpoint", return_value=SimpleNamespace(returncode=0))
+    @patch("run_trial.attach_and_export")
+    @patch("run_trial.control_idle_states", return_value=SimpleNamespace(returncode=0))
+    @patch("run_trial.prepare_nodes")
+    @patch("run_trial.require_no_leftover_netem")
+    @patch("run_trial.check_victim_routes")
+    def test_control_without_xdp_skips_the_limiter_and_restores_idle_states(
+        self,
+        _routes,
+        _netem,
+        _prepare,
+        idle,
+        _attach,
+        _echo,
+        _transfer,
+        _blackholes,
+        _execute,
+        check,
+        _verify,
+        detach,
+        *_cleanup,
+    ):
+        settings = timing_defaults()
+        settings["timing"].update(attach_limiter=False, disabled_idle_states=["C3", "C6"])
+        controller = SimpleNamespace(
+            hosts={"victim": "victim", "attacker": "attacker"},
+            settings={"remote_trial_root": "/tmp/xdp-rss-trials"},
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            passed, _ = run_trial.run_one_trial(
+                controller,
+                {"name": "no-xdp", "settings": settings},
+                "commit",
+                {},
+                32,
+                Path(directory),
+            )
+
+        self.assertTrue(passed)
+        self.assertEqual(["start", "stop"], [call.args[3] for call in idle.call_args_list])
+        check.assert_not_called()
+        detach.assert_not_called()
 
 
 if __name__ == "__main__":

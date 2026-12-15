@@ -28,7 +28,13 @@ sketch_rows=${21:-0}
 sketch_columns=${22:-4096}
 sketch_seed=${23:-}
 program_variant=${24:-table}
+# 0 leaves XDP off for a control run that still exports the same RSS setup
+attach_program=${25:-1}
 
+if [[ $attach_program != 0 && $attach_program != 1 ]]; then
+    echo "attach_program must be 0 or 1" >&2
+    exit 2
+fi
 if [[ $validate_senders != 0 && $validate_senders != 1 ]]; then
     echo "validate_senders must be 0 or 1" >&2
     exit 2
@@ -94,20 +100,29 @@ rollback_attachment() {
 }
 trap rollback_attachment EXIT
 
-sudo ./ratelimit \
-    --interface "$iface" \
-    --rate "$rate_pps" \
-    --burst "$burst" \
-    --entries "$max_entries" \
-    --key "$key_mode" \
-    --map-mode "$map_mode" \
-    --target-source "$target_source" \
-    --trial-id "$trial_id" \
-    "${program_args[@]}" \
-    "${validation_args[@]}" \
-    "${protpen_table_args[@]}" \
-    "${sketch_args[@]}"
-attached_here=1
+if [[ $attach_program == 1 ]]; then
+    sudo ./ratelimit \
+        --interface "$iface" \
+        --rate "$rate_pps" \
+        --burst "$burst" \
+        --entries "$max_entries" \
+        --key "$key_mode" \
+        --map-mode "$map_mode" \
+        --target-source "$target_source" \
+        --trial-id "$trial_id" \
+        "${program_args[@]}" \
+        "${validation_args[@]}" \
+        "${protpen_table_args[@]}" \
+        "${sketch_args[@]}"
+    attached_here=1
+else
+    # A leftover program would turn the control into a limiter run
+    link=$(sudo ip -details link show dev "$iface")
+    if [[ $link == *prog/xdp* ]]; then
+        echo "an XDP program is already attached to $iface" >&2
+        exit 1
+    fi
+fi
 
 # RSS cannot steer packets while receive hashing is disabled. Check it after
 # attaching XDP because attachment can change the effective NIC configuration.

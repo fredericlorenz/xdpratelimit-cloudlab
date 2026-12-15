@@ -117,6 +117,43 @@ class TimingVerificationTests(unittest.TestCase):
         document["samples"][2]["candidate_index"] = 1
         self.assertIn(message, evaluate(document, evidence(BLIND_PACKETS))["failures"])
 
+    def test_background_load_adds_its_packets_to_each_queue(self):
+        # Three background sources with four packets each, two of them on queue 2
+        background = {
+            "flows": 3,
+            "packets_per_flow": 4,
+            "predicted_queues": [2, 0, 2],
+            "intended": 12,
+            "sent": 12,
+        }
+        counts = {0: 6, 1: 33, 2: 26, 3: 16}
+
+        report = evaluate(blind_summary(), evidence(counts), background)
+
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual(12, report["background_packets"])
+
+    def test_nic_counters_allow_unrelated_frames_but_not_a_short_queue(self):
+        before = {"interface": "eth1", "rx_queue_packets": {str(q): 100 for q in range(4)}}
+
+        def after(counts):
+            packets = {str(queue): 100 + counts.get(queue, 0) for queue in range(4)}
+            return {"interface": "eth1", "rx_queue_packets": packets}
+
+        # Two ARP frames on queue 0 come on top of the timing traffic
+        counts = {**BLIND_PACKETS, 0: BLIND_PACKETS[0] + 2}
+        report = evaluate(blind_summary(), nic=(before, after(counts)))
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual("nic", report["packet_counters"])
+
+        # A candidate burst counted on queue 2 instead of queue 1
+        counts = {**BLIND_PACKETS, 1: BLIND_PACKETS[1] - 16, 2: BLIND_PACKETS[2] + 16}
+        report = evaluate(blind_summary(), nic=(before, after(counts)))
+        self.assertIn(
+            "a predicted queue received fewer packets than the timing sender sent",
+            report["failures"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

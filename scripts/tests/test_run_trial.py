@@ -124,7 +124,7 @@ class CommandTests(unittest.TestCase):
         )
         run_trial.attach_and_export(controller, settings, 123, "/tmp/trials/123", 512)
         loader = controller.remote_command.call_args.args[1]
-        self.assertEqual([3, 4096, 123456789, "sketch"], loader[-4:])
+        self.assertEqual([3, 4096, 123456789, "sketch"], loader[-5:-1])
 
     def test_prepare_command_passes_expected_nic(self):
         settings = defaults()

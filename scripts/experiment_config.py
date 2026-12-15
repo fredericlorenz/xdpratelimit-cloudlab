@@ -34,9 +34,11 @@ from experiment_config_sender_validation import (
     validate_sender_validation_limiter,
 )
 from experiment_config_timing import (
+    BACKGROUND_NETWORK,
     TIMING_MATRIX_NAME_KEYS,
     TIMING_OPTIONAL_FIELDS,
     TIMING_SECTIONS,
+    background_routes,
     timing_sources,
     validate_timing,
 )
@@ -235,6 +237,8 @@ def dotted_set(mapping, path, value):
 
 
 def safe_name(value):
+    if value == []:
+        return "none"
     name = re.sub(r"[^A-Za-z0-9-]+", "-", str(value)).strip("-")
     return name[:120] or "trial"
 
@@ -483,18 +487,28 @@ def validate_trial(trial):
         validate_verification(trial["verification"], traffic, rss)
         routes = validate_blackhole_routes(network, traffic)
     else:
-        validate_timing(timing, traffic)
+        validate_timing(timing, traffic, network)
         other_workloads = {"validation", "benchmark", "live_contention"} & set(trial)
         if limiter["validate_senders"] or other_workloads:
             fail("timing trials cannot use sender validation or protected-state workloads")
 
         keys, base = timing_sources(timing, traffic)
+        if "blackhole_routes" not in network:
+            network["blackhole_routes"] = derive_blackhole_routes(
+                traffic, keys, base
+            ) + background_routes(timing)
         routes = validate_blackhole_routes(network, traffic, keys, base)
         # Blind candidates move with the seed. A victim reply to an uncovered candidate would
         # leave through the default route.
         for subnet in map(ipaddress.ip_network, derive_blackhole_routes(traffic, keys, base)):
             if not any(subnet.subnet_of(route) for route in routes):
                 fail(f"network.blackhole_routes do not cover generated sources in {subnet}")
+        if timing["background_pps"] and not any(
+            BACKGROUND_NETWORK.subnet_of(route) for route in routes
+        ):
+            fail(
+                f"network.blackhole_routes do not cover background sources in {BACKGROUND_NETWORK}"
+            )
 
         # A reply delayed past the timeout would count as lost
         bound = emulated_rtt_bound_ms(network)

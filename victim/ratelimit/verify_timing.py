@@ -10,6 +10,10 @@ from verify_attack import packet_counts
 
 # The sender marks a blind run, which has no preselected comparison queue, with UINT32_MAX
 NO_COMPARISON_QUEUE = 0xFFFFFFFF
+# trafficgen marks a tuple without an RSS prediction with the same value
+UNKNOWN_QUEUE = 0xFFFFFFFF
+# Without XDP the NIC also counts frames such as ARP or IPv6 neighbour discovery
+NIC_UNRELATED_FRAME_LIMIT = 64
 
 
 def observed_queue_counts(evidence):
@@ -27,6 +31,43 @@ def observed_queue_counts(evidence):
         queue_cpus.setdefault(queue, []).append(cpu)
 
     return queue_cpu_counts, global_counts, actual_queues, queue_cpus
+
+
+def nic_queue_counts(before, after, require):
+    """Packets each receive queue counted between two victim snapshots."""
+    first = before.get("rx_queue_packets")
+    last = after.get("rx_queue_packets")
+    valid = (
+        isinstance(first, dict)
+        and isinstance(last, dict)
+        and bool(last)
+        and set(first) == set(last)
+        and before.get("interface") == after.get("interface")
+        and all(queue.isdigit() and last[queue] >= first[queue] for queue in last)
+    )
+    require(valid, "invalid victim NIC queue counters")
+    if not valid:
+        return {}
+    return {int(queue): last[queue] - first[queue] for queue in last if last[queue] > first[queue]}
+
+
+def background_queue_packets(background, require):
+    """Packets the background sender sent, by predicted queue."""
+    flows = background.get("flows")
+    packets_per_flow = background.get("packets_per_flow")
+    queues = background.get("predicted_queues")
+    valid = (
+        type(flows) is int
+        and type(packets_per_flow) is int
+        and isinstance(queues, list)
+        and len(queues) == flows
+        and all(type(queue) is int and queue != UNKNOWN_QUEUE for queue in queues)
+        and background.get("sent") == background.get("intended") == flows * packets_per_flow
+    )
+    require(valid, "invalid background load accounting")
+    if not valid:
+        return {}
+    return {queue: count * packets_per_flow for queue, count in Counter(queues).items()}
 
 
 def expected_queue_counts(summary, samples, require):
@@ -145,7 +186,12 @@ def prefill_queue_packets(summary, require):
     return {int(queue): packets for queue, packets in by_queue.items()}
 
 
-def evaluate(summary, evidence):
+def evaluate(summary, evidence=None, background=None, nic=None):
+    """Check the victim's packet counts against the timing sender.
+
+    The counts come from the limiter's evidence or, for a run without XDP, from the NIC
+    snapshots in nic (before, after). Background load adds its own packets to each queue.
+    """
     failures = []
 
     def require(condition, message):
@@ -154,7 +200,8 @@ def evaluate(summary, evidence):
 
     require(summary.get("schema_version") in (1, 2, 3, 4), "unsupported timing summary schema")
     require(summary.get("mode", "rtt") == "rtt", "only RTT timing is supported")
-    require(evidence.get("schema_version") == 2, "unsupported evidence schema")
+    if nic is None:
+        require(evidence.get("schema_version") == 2, "unsupported evidence schema")
     samples = summary.get("samples")
     require(isinstance(samples, list), "timing samples are missing")
     if not isinstance(samples, list):
@@ -215,42 +262,64 @@ def evaluate(summary, evidence):
     )
 
     expected_queues = {}
+    background_packets = 0
     if not failures:
         expected_queues = expected_queue_counts(summary, samples, require)
+        if background is not None:
+            for queue, packets in background_queue_packets(background, require).items():
+                expected_queues[queue] = expected_queues.get(queue, 0) + packets
+                background_packets += packets
 
-    queue_cpu_counts, global_counts, actual_queues, queue_cpus = observed_queue_counts(evidence)
+    if nic is None:
+        queue_cpu_counts, global_counts, actual_queues, queue_cpus = observed_queue_counts(evidence)
+    else:
+        queue_cpu_counts, queue_cpus = {}, {}
+        actual_queues = nic_queue_counts(*nic, require)
 
     expected_total = sum(expected_queues.values()) if expected_queues else None
     actual_total = sum(actual_queues.values())
     missing_total = expected_total - actual_total if expected_total is not None else 0
     ingress_loss_rate = missing_total / expected_total if expected_total else None
-    require(
-        expected_total is not None and actual_total == expected_total,
-        "victim packet count differs from the timing sender",
-    )
-    require(
-        sum(global_counts.values()) == actual_total, "global and queue packet counters disagree"
-    )
-
-    unexpected_queues = set(actual_queues) - set(expected_queues)
-    excess_packets = any(
-        actual_queues.get(queue, 0) > expected for queue, expected in expected_queues.items()
-    )
-    require(
-        not unexpected_queues and not excess_packets,
-        "observed packets reached a queue not predicted by the timing labels",
-    )
-    require(
-        all(len(cpus) == 1 for cpus in queue_cpus.values()),
-        "a timing queue executed on more than one CPU",
-    )
-
     missing_by_queue = {
         queue: expected - actual_queues.get(queue, 0) for queue, expected in expected_queues.items()
     }
+
+    if nic is None:
+        require(
+            expected_total is not None and actual_total == expected_total,
+            "victim packet count differs from the timing sender",
+        )
+        require(
+            sum(global_counts.values()) == actual_total,
+            "global and queue packet counters disagree",
+        )
+        unexpected_queues = set(actual_queues) - set(expected_queues)
+        excess_packets = any(missing < 0 for missing in missing_by_queue.values())
+        require(
+            not unexpected_queues and not excess_packets,
+            "observed packets reached a queue not predicted by the timing labels",
+        )
+        require(
+            all(len(cpus) == 1 for cpus in queue_cpus.values()),
+            "a timing queue executed on more than one CPU",
+        )
+    else:
+        # A packet on the wrong queue leaves its predicted queue short
+        require(
+            expected_total is not None
+            and all(missing <= 0 for missing in missing_by_queue.values()),
+            "a predicted queue received fewer packets than the timing sender sent",
+        )
+        require(
+            -missing_total <= NIC_UNRELATED_FRAME_LIMIT,
+            "the victim NIC received more frames than the timing traffic explains",
+        )
+
     return {
         "valid": not failures,
         "failures": failures,
+        "packet_counters": "xdp" if nic is None else "nic",
+        "background_packets": background_packets,
         "expected_ipv4_packets": expected_total,
         "observed_ipv4_packets": actual_total,
         "sender_to_xdp_loss_packets": missing_total,
@@ -272,14 +341,26 @@ def evaluate(summary, evidence):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summary", required=True, type=Path)
-    parser.add_argument("--evidence", required=True, type=Path)
+    counters = parser.add_mutually_exclusive_group(required=True)
+    counters.add_argument("--evidence", type=Path, help="limiter evidence")
+    counters.add_argument(
+        "--nic-before", type=Path, help="victim snapshot before a run without XDP"
+    )
+    parser.add_argument("--nic-after", type=Path, help="victim snapshot after a run without XDP")
+    parser.add_argument("--background", type=Path, help="background load summary")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if (args.nic_before is None) != (args.nic_after is None):
+        parser.error("--nic-before and --nic-after go together")
+
+    def load(path):
+        return None if path is None else json.loads(path.read_text(encoding="utf-8"))
 
     try:
-        summary = json.loads(args.summary.read_text(encoding="utf-8"))
-        evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
-        report = evaluate(summary, evidence)
+        nic = None
+        if args.nic_before is not None:
+            nic = (load(args.nic_before), load(args.nic_after))
+        report = evaluate(load(args.summary), load(args.evidence), load(args.background), nic)
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
         report = {"valid": False, "failures": [str(error)]}
 
