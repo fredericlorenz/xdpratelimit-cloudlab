@@ -82,9 +82,9 @@ class LiveContentionTests(unittest.TestCase):
                   "predicted_queues": [0, 1, 2, 3]}
         before = snapshot(100, 50, [])
         rows = [(queue, queue, value(rx=250, passed=250)) for queue in range(4)]
-        after = snapshot(1100, 50, rows)
+        after = snapshot(1100, 50, rows, {"tx_errors": 2})
         attacker_before = snapshot(0, 10, [])
-        attacker_after = snapshot(0, 1010, [])
+        attacker_after = snapshot(0, 1010, [], {"rx_steer_missed_packets": 4})
 
         report = verify_live_contention.evaluate(
             settings, sender, before, after, attacker_before, attacker_after)
@@ -92,6 +92,20 @@ class LiveContentionTests(unittest.TestCase):
         self.assertTrue(report["valid"], report["failures"])
         self.assertEqual(0, report["sketch_busy_drop"])
         self.assertEqual([0, 1, 2, 3], report["active_queues"])
+        self.assertEqual(4, report["nic_loss"]["attacker_driver"]["rx_steer_missed_packets"])
+
+    def test_sender_tx_loss_is_invalid(self):
+        settings = self.settings()
+        sender = {"kind": "workload", "profile": "source-flows", "interleaved": True,
+                  "flows": 4, "flow_seed": 7, "intended": 1000, "sent": 1000,
+                  "rate_pps": 1000, "duration_ns": 1_000_000_000,
+                  "predicted_queues": [0, 1, 2, 3]}
+        rows = [(queue, queue, value(rx=250, passed=250)) for queue in range(4)]
+        report = verify_live_contention.evaluate(
+            settings, sender, snapshot(0, 0, []), snapshot(1000, 0, rows),
+            snapshot(0, 0, []), snapshot(0, 1000, [], {"tx_errors": 1}))
+        self.assertFalse(report["valid"])
+        self.assertIn("driver counters report packet loss or errors", report["failures"])
 
     def test_missing_queue_spread_is_invalid(self):
         settings = self.settings()

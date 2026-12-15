@@ -150,6 +150,12 @@ def nic_losses(before, after, direction):
     }
 
 
+def relevant_losses(losses, direction):
+    opposite = "rx_" if direction == "tx" else "tx_"
+    return {name: value for name, value in losses.items()
+            if not name.lower().startswith(opposite)}
+
+
 def evaluate(settings, sender, before_victim, after_victim,
              before_attacker, after_attacker):
     study = settings["live_contention"]
@@ -228,8 +234,10 @@ def evaluate(settings, sender, before_victim, after_victim,
             "sketch rate drops show that the matched allowance was insufficient")
     require(attacker_loss["link"] == 0 and victim_loss["link"] == 0,
             "link counters report packet loss or errors")
-    require(not attacker_loss["driver"] and not victim_loss["driver"] and
-            not attacker_loss["interface"] and not victim_loss["interface"],
+    require(not relevant_losses(attacker_loss["driver"], "tx") and
+            not relevant_losses(victim_loss["driver"], "rx") and
+            not relevant_losses(attacker_loss["interface"], "tx") and
+            not relevant_losses(victim_loss["interface"], "rx"),
             "driver counters report packet loss or errors")
     if not limiter["sketch_rows"]:
         require(totals.get("sketch_busy_drop", 0) == 0 and
