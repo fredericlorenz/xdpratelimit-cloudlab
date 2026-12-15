@@ -12,8 +12,8 @@ from run_protpen_table_live_nic import FIELDS
 class LiveWorkloadTests(unittest.TestCase):
     def test_checked_in_workloads_load(self):
         root = Path(__file__).resolve().parents[2]
-        for name in ("cold-live-paced", "cold-live-burst", "penalty-live",
-                     "hot-live", "hot-live-8", "hot-live-16"):
+        for name in ("cold-live-paced", "cold-live-burst", "client-pressure",
+                     "penalty-live", "hot-live", "hot-live-8", "hot-live-16"):
             path = root / f"configs/cloudlab/mlx5/mitigations/protpen-table-{name}.yaml"
             with self.subTest(name=name):
                 self.assertEqual(live.load_config(path)["victim_ip"], "10.77.0.1")

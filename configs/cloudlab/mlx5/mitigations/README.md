@@ -56,6 +56,11 @@ python3 scripts/run_protpen_table_live_workload.py \
 
 Run the same workload on a fresh `sketch64` attachment, saving `sketch.json`; then check the pair with `python3 scripts/compare_protpen_hot_live.py table.json sketch.json --output pair.json`. Alternate order across repetitions. This verifies matched offered load, queue distribution and memory, and gives a hot-source XDP ingress floor, not maximum XDP throughput. The cold paced/burst workloads test distinct-source guard behavior; the penalty workload tests table placement failures. Blackhole `10.100.0.0/16` on the victim during distinct-source workloads to suppress replies, then remove the route.
 
-For benign service, `protpen-table-clients.yaml` defines four clients: 5 packets/s, 10 packets/s, bursts of five, and bursts of 20. Use `clients-lru`, `clients-table`, or `clients-sketch`, each with validation off/on and fresh maps. On the sender, add aliases with `bash scripts/remote/sender_aliases.sh add 10.77.0.2 10.77.0.3 10.77.0.4 10.77.0.5 10.77.0.6`; remove them afterward with `remove`.
+For client service, `protpen-table-clients.yaml` defines four sources: 5 packets/s, 10 packets/s, bursts of five, and bursts of 20. Run each of `clients-lru`, `clients-table`, `clients-sketch` and their `-validation` variants on fresh maps:
 
-Attach with four `--client-source` observers, then start `scripts/protpen_table_clients.py receive` and `scripts/run_protpen_table_live_nic.py` on the victim. During their 30-second window, run `protpen_table_clients.py send` and the bounded RSS trial; use `protpen_table_clients.py compare` with sender, receiver, NIC and attack reports. The 16-bucket table and 3×64-cell sketch differ by under 0.1% measured map charge on the lab host. This workflow is manually synchronized; archive every report and verify packet accounting before using it for fairness claims. The strict eviction verifier does not accept concurrent client traffic, so use a separate matched trial to establish eviction protection.
+```sh
+python3 scripts/run_protpen_client_study.py --condition clients-table \
+  --output-dir results/manual/clients-table-r1
+```
+
+The runner checks matching public commits, attaches the selected limiter, runs the clients for 30 seconds, and sends the existing paced 20,000-source workload around second 10. It saves one-second client service, actual pressure timing, XDP packet accounting, and measured map memory, then cleans up XDP, aliases, and the reply blackhole route. Use several repetitions with varied arm order. Table16 and sketch64 have nearly equal map charge; the LRU arm uses less memory. This study measures service during new-source pressure; use the separate matched-memory eviction trials to establish penalty protection.
