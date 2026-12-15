@@ -8,7 +8,7 @@
 
 #include "ratelimit.h"
 
-#define IPV4_FRAGMENT_OFFSET_MASK 0x1fff
+#define IPV4_FRAGMENT_MASK 0x3fff // More-fragments flag and fragment offset
 #define GCRA_CAS_RETRIES 8
 
 // The ELF default is the vulnerable organization studied by the PoC. The
@@ -71,6 +71,7 @@ struct l4_ports {
 enum parse_result {
 	PARSE_OK = 0,
 	PARSE_BYPASS = 1,
+	PARSE_DROP = 2,
 };
 
 enum limit_result {

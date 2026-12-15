@@ -1,6 +1,6 @@
 # XDP GCRA rate limiter
 
-This native-XDP limiter runs before the Linux network stack. It tracks sources by IPv4 address or five-tuple and applies GCRA rate/burst limits. Attach only to the isolated experiment NIC; attaching to the management NIC may cut off SSH.
+This native-XDP limiter runs before the Linux network stack. It tracks sources by IPv4 address or five-tuple and applies GCRA rate/burst limits. Non-initial IPv4 fragments carry no ports, so five-tuple mode drops every fragment, including the first. Source-address mode limits every fragment under its source key. Attach only to the isolated experiment NIC; attaching to the management NIC may cut off SSH.
 
 ## State maps
 

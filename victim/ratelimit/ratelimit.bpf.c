@@ -67,7 +67,12 @@ int xdp_ratelimit(struct xdp_md *ctx) {
 		return auth->enabled ? XDP_DROP : XDP_PASS;
 	}
 
-	if (parse_key(ctx, config->key_mode, &key) != PARSE_OK) {
+	result = parse_key(ctx, config->key_mode, &key);
+	if (result == PARSE_DROP) {
+		STATS_INC(global, queue, dropped);
+		return XDP_DROP;
+	}
+	if (result != PARSE_OK) {
 		STATS_INC(global, queue, bypassed);
 		return XDP_PASS;
 	}

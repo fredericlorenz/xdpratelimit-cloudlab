@@ -57,9 +57,11 @@ static __always_inline int parse_key(struct xdp_md *ctx, __u32 key_mode, struct 
 	key->daddr = ip->daddr;
 	key->proto = ip->protocol;
 
-	// Non-initial fragments do not contain transport-layer ports
-	if (bpf_ntohs(ip->frag_off) & IPV4_FRAGMENT_OFFSET_MASK)
-		return PARSE_BYPASS;
+	// Non-initial fragments carry no transport ports, so they have no five-tuple key and passing
+	// them unlimited would bypass the limiter. The first fragment is dropped too, because its
+	// datagram can never be reassembled.
+	if (bpf_ntohs(ip->frag_off) & IPV4_FRAGMENT_MASK)
+		return PARSE_DROP;
 
 	if (ip->protocol == IPPROTO_TCP || ip->protocol == IPPROTO_UDP) {
 		struct l4_ports *ports = (void *)ip + ihl_len;

@@ -216,7 +216,7 @@ struct rl_target_event {
 // Counters are kept per CPU, rl_queue_stats also indexes them by RX queue
 struct rl_stats {
 	__u64 rx;          // Non-validation packets seen by the program
-	__u64 bypassed;    // Non-IPv4, malformed or unkeyable packets
+	__u64 bypassed;    // Non-IPv4 or malformed packets
 	__u64 passed;
 	__u64 dropped;
 	__u64 new_entries; // Newly initialized CPU-local rate buckets
