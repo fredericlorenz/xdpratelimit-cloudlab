@@ -11,7 +11,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-from stats import counters, number
+from stats import counters, decode, number, one
+from verify_attack_protected_state import (
+    SKETCH_CONFIG_FIELDS,
+    check_protpen_table,
+    check_sketch_config,
+    protpen_table_evidence,
+    retry_sketch_busy,
+    retry_sketch_protected,
+    retry_table_protected,
+    retry_table_retained,
+    sketch_diagnostics,
+    valid_table_warmup_drops,
+)
+from verify_attack_sender_validation import admission_diagnostics, admission_evidence
 
 CONFIG_FIELDS = (
     "interval_ns",
@@ -24,7 +37,6 @@ CONFIG_FIELDS = (
     "target_enabled",
     "trial_id",
 )
-SKETCH_CONFIG_FIELDS = ("sketch_rows", "sketch_columns", "sketch_seed")
 FIELDS = (
     "first_created_ns",
     "latest_created_ns",
@@ -40,20 +52,7 @@ FIELDS = (
     "event_overflow",
 )
 EVENT_FIELDS = ("observed_ns", "prior_tat_ns", "created_ns", "cpu", "queue", "action", "inserted")
-AUTH_CONFIG_FIELDS = ("interval_ns", "tolerance_ns", "daddr", "port", "enabled")
-AUTH_STATS_FIELDS = ("control_passed", "control_dropped", "new_key_rejected", "permission_consumed")
-PROTPEN_TABLE_CONFIG_FIELDS = ("buckets", "ways", "seed", "seed_high")
-PROTPEN_TABLE_STATS_FIELDS = (
-    "protected_pass",
-    "protected_drop",
-    "promotions",
-    "promotion_full",
-    "promotion_busy",
-    "guard_busy_drop",
-    "cold_miss_attempts",
-    "reused_recovered",
-    "errors",
-)
+
 MAP_MODES = (
     "shared-global",
     "shared-local",
@@ -73,15 +72,6 @@ def result_name(value):
     return value
 
 
-def decode(value, fields, fmt):
-    if isinstance(value, dict):
-        return {field: number(value[field]) for field in fields}
-    raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
-    if len(raw) != struct.calcsize(fmt):
-        raise ValueError(f"incompatible audit ABI: {len(raw)} bytes for {fmt}")
-    return dict(zip(fields, struct.unpack(fmt, raw)))
-
-
 def decode_target_stats(value):
     return decode(value, FIELDS, "=QQQQQQIIIIQQ")
 
@@ -93,19 +83,12 @@ def bpf(*args):
     return json.loads(result.stdout)
 
 
-def one(value):
-    if isinstance(value, list):
-        if len(value) != 1:
-            raise ValueError("expected exactly one BPF object")
-        return value[0]
-    return value
-
-
 def capture(program_id):
     # Resolve IDs through the selected program; never select by ambiguous map names.
     program = one(bpf("prog", "show", "id", program_id))
     maps = {}
     charges = []
+
     for map_id in program["map_ids"]:
         info = one(bpf("map", "show", "id", map_id))
         charges.append(info.get("bytes_memlock"))
@@ -129,11 +112,13 @@ def capture(program_id):
             if name in maps:
                 raise ValueError(f"duplicate map {name}")
             maps[name] = {"info": info}
+
     for name in ("rl_config", "rl_target_stats", "rl_events", "rl_stats", "rl_queue_stats"):
         maps[name]["entries"] = bpf("map", "dump", "id", maps[name]["info"]["id"])
     for name in ("rl_auth_cfg", "rl_auth_stats", "rl_protpen_tcfg", "rl_protpen_tst"):
         if name in maps:
             maps[name]["entries"] = bpf("map", "dump", "id", maps[name]["info"]["id"])
+
     # All trial traffic must have stopped before capture.
     for name in ("rl_config", "rl_target_stats", "rl_stats", "rl_queue_stats"):
         if bpf("map", "dump", "id", maps[name]["info"]["id"]) != maps[name]["entries"]:
@@ -144,6 +129,7 @@ def capture(program_id):
             and bpf("map", "dump", "id", maps[name]["info"]["id"]) != maps[name]["entries"]
         ):
             raise ValueError("sender-validation configuration or counters changed during capture")
+
     return {
         "schema_version": 2,
         "program": program,
@@ -203,73 +189,7 @@ def packet_counts(entries):
     return counts
 
 
-def admission_evidence(maps):
-    config = maps.get("rl_auth_cfg")
-    if config is None:
-        return None
-    entry = one(config["entries"])
-    if number(entry["key"]) != 0:
-        raise ValueError("unexpected rl_auth_cfg key")
-    value = entry["value"]
-    enabled = (
-        number(value["enabled"])
-        if isinstance(value, dict)
-        else decode(value, AUTH_CONFIG_FIELDS, "=QQIHH")["enabled"]
-    )
-    if enabled not in (0, 1):
-        raise ValueError("invalid sender-validation setting")
-    if enabled == 0:
-        return None
-
-    entry = one(maps["rl_auth_stats"]["entries"])
-    if number(entry["key"]) != 0:
-        raise ValueError("unexpected rl_auth_stats key")
-    totals = dict.fromkeys(AUTH_STATS_FIELDS, 0)
-    for cpu in entry["values"]:
-        for field, value in decode(cpu["value"], AUTH_STATS_FIELDS, "=QQQQ").items():
-            totals[field] += value
-    return totals
-
-
-def protpen_table_evidence(maps):
-    config_map = maps.get("rl_protpen_tcfg")
-    if config_map is None:
-        return None
-    entry = one(config_map["entries"])
-    if number(entry["key"]) != 0:
-        raise ValueError("unexpected rl_protpen_tcfg key")
-    config = decode(entry["value"], PROTPEN_TABLE_CONFIG_FIELDS, "=IIQQ")
-    if config["buckets"] == 0:
-        return None
-    buckets, ways = config["buckets"], config["ways"]
-    if buckets > 65536 or buckets & (buckets - 1) or not 1 <= ways <= 8:
-        raise ValueError("invalid protected penalty table dimensions")
-    table_info = maps["rl_protpen_tbl"]["info"]
-    if number(table_info["max_entries"]) != buckets:
-        raise ValueError("protected penalty table size differs from configuration")
-    entry = one(maps["rl_protpen_tst"]["entries"])
-    if number(entry["key"]) != 0:
-        raise ValueError("unexpected rl_protpen_tst key")
-    totals = dict.fromkeys(PROTPEN_TABLE_STATS_FIELDS, 0)
-    for cpu in entry["values"]:
-        for field, value in decode(cpu["value"], PROTPEN_TABLE_STATS_FIELDS, "=9Q").items():
-            totals[field] += value
-    return {
-        "config": config,
-        "stats": totals,
-        "raw_table_bytes": buckets * number(table_info["bytes_value"]),
-    }
-
-
-def evaluate(summary, evidence, expect="either"):
-    """Separate invalid trials from limiter outcomes and RSS steering outcomes."""
-    config, stats, events = unpack_evidence(evidence)
-    failures = []
-
-    def require(condition, message):
-        if not condition:
-            failures.append(message)
-
+def check_configuration(summary, config, require):
     require(summary["schema_version"] == 2, "unsupported sender schema")
     require(
         summary.get("chaff_profile") in ("random", "steered"), "missing or invalid chaff profile"
@@ -282,9 +202,11 @@ def evaluate(summary, evidence, expect="either"):
         config["target_enabled"] == 1 and config["key_mode"] == 0,
         "verification requires an audited source-address key",
     )
+
     source = int.from_bytes(socket.inet_aton(summary["target_source"]), sys.byteorder)
     require(config["target_saddr"] == source, "audited source differs from sender target")
     require(0 <= config["map_mode"] < len(MAP_MODES), "invalid map mode")
+
     require(
         config["rate_pps"] > 0 and config["interval_ns"] > 0 and config["burst"] > 0,
         "invalid limiter configuration",
@@ -298,30 +220,16 @@ def evaluate(summary, evidence, expect="either"):
         config["tolerance_ns"] == (config["burst"] - 1) * config["interval_ns"],
         "invalid GCRA tolerance",
     )
-    sketch_enabled = config["sketch_rows"] > 0
-    if sketch_enabled:
-        require(
-            config["map_mode"] == 1
-            and 1 <= config["sketch_rows"] <= 4
-            and 16 <= config["sketch_columns"] <= 65536
-            and not config["sketch_columns"] & (config["sketch_columns"] - 1),
-            "invalid penalty-sketch configuration",
-        )
-        for name, size in (
-            ("rl_sketch_tat", config["sketch_rows"] * config["sketch_columns"]),
-            ("rl_sketch_guard", config["sketch_columns"]),
-        ):
-            require(
-                name in evidence["maps"]
-                and evidence["maps"].get(name, {}).get("info", {}).get("max_entries") == size,
-                f"{name} size differs from penalty-sketch configuration",
-            )
+
+
+def check_sender_phases(summary, config, events, require):
     for phase in ("warmup", "chaff", "retry"):
         require(
             summary[f"{phase}_sent"] == summary[f"{phase}_intended"],
             f"{phase} transmission was incomplete",
         )
     require(summary["within_deadline"] is True, "sender exceeded its diagnostic deadline")
+
     times = [summary[k] for k in ("start_ns", "warmup_end_ns", "chaff_end_ns", "retry_end_ns")]
     require(times[0] > 0 and times == sorted(times), "invalid sender phase timestamps")
     require(times[-1] - times[1] <= summary["deadline_ns"], "inconsistent sender deadline")
@@ -331,24 +239,19 @@ def evaluate(summary, evidence, expect="either"):
         len(events) == warmup_count + retry_count,
         "missing or extra target packets; phase assignment is ambiguous",
     )
-    expected_packets = warmup_count + summary["chaff_sent"] + retry_count
-    global_counts = packet_counts(evidence["maps"]["rl_stats"]["entries"])
-    queue_counts = packet_counts(evidence["maps"]["rl_queue_stats"]["entries"])
-    admission = admission_evidence(evidence["maps"])
-    protpen_table = protpen_table_evidence(evidence["maps"])
-    require(
-        not (sketch_enabled and protpen_table is not None),
-        "sketch and protected table cannot both be enabled",
-    )
-    diagnostics = {
-        "expected_target_packets": warmup_count + retry_count,
+    return warmup_count, retry_count
+
+
+def packet_diagnostics(maps, events, target_packets, expected_packets, global_counts, queue_counts):
+    return {
+        "expected_target_packets": target_packets,
         "observed_target_packets": len(events),
         "expected_ipv4_packets": expected_packets,
         "observed_ipv4_packets": sum(global_counts.values()),
         "observed_queue_ipv4_packets": sum(queue_counts.values()),
         "state_insert_failures": sum(
             counters(cpu["value"])["insert_fail"]
-            for entry in evidence["maps"]["rl_stats"]["entries"]
+            for entry in maps["rl_stats"]["entries"]
             for cpu in entry["values"]
         ),
         "victim_packets_by_queue_cpu": [
@@ -357,30 +260,9 @@ def evaluate(summary, evidence, expect="either"):
             if count
         ],
     }
-    if sketch_enabled:
-        sketch_fields = (
-            "sketch_misses",
-            "sketch_inherited",
-            "sketch_rate_drop",
-            "sketch_busy_drop",
-            "sketch_fail_drop",
-        )
-        diagnostics["sketch_stats"] = {
-            field: sum(
-                counters(cpu["value"])[field]
-                for entry in evidence["maps"]["rl_stats"]["entries"]
-                for cpu in entry["values"]
-            )
-            for field in sketch_fields
-        }
-        target_sketch_drops = sum(event["action"] == 13 for event in events)
-        require(
-            diagnostics["sketch_stats"]["sketch_rate_drop"] >= target_sketch_drops,
-            "sketch drop counters are below target events",
-        )
-        diagnostics["sketch_chaff_rate_drops"] = (
-            diagnostics["sketch_stats"]["sketch_rate_drop"] - target_sketch_drops
-        )
+
+
+def check_packet_counts(global_counts, queue_counts, expected_packets, require):
     require(
         sum(global_counts.values()) == expected_packets
         and sum(queue_counts.values()) == expected_packets,
@@ -393,58 +275,10 @@ def evaluate(summary, evidence, expect="either"):
         ),
         "victim global and queue counters disagree by CPU",
     )
-    if admission is not None:
-        state_inserts = sum(
-            counters(cpu["value"])["map_inserts"]
-            for entry in evidence["maps"]["rl_stats"]["entries"]
-            for cpu in entry["values"]
-        )
-        diagnostics["admission_stats"] = admission
-        diagnostics["state_map_insertions"] = state_inserts
-        require(
-            admission["new_key_rejected"] == summary["chaff_sent"],
-            "validation did not reject every chaff packet",
-        )
-        require(
-            admission["permission_consumed"] == 1,
-            "validation did not consume exactly one target permit",
-        )
-        require(state_inserts == 1, "validation allowed unexpected limiter state insertions")
-    if protpen_table is not None:
-        diagnostics["protpen_table"] = protpen_table
-        require(config["map_mode"] == 1, "protected penalty table requires shared-local mode")
-        target_actions = Counter(event["action"] for event in events)
-        table_stats = protpen_table["stats"]
-        for field, action in (
-            ("promotions", 6),
-            ("protected_pass", 7),
-            ("protected_drop", 8),
-            ("promotion_full", 9),
-            ("errors", 11),
-            ("guard_busy_drop", 12),
-        ):
-            require(
-                table_stats[field] >= target_actions[action],
-                f"protected penalty table {field} is below audited target events",
-            )
-        require(
-            table_stats["promotion_busy"] + table_stats["guard_busy_drop"] >= target_actions[10],
-            "protected penalty table busy count is incomplete",
-        )
-    if failures:
-        return {"valid": False, "outcome": "invalid", "failures": failures, **diagnostics}
-    warmup, retry = events[:warmup_count], events[warmup_count:]
-    first = warmup[0]
-    require(
-        first["action"] == (16 if sketch_enabled else 3) and first["inserted"] == 1,
-        "target did not start with a fresh global insertion",
-    )
-    require(
-        all(e["cpu"] == first["cpu"] and e["queue"] == first["queue"] for e in events),
-        "target moved CPU or RX queue",
-    )
-    if expect != "missteered":
-        require(first["queue"] == summary["target_queue"], "target RSS prediction was incorrect")
+
+
+def check_steering(summary, events, queue_counts, expected_packets, expect, require):
+    first = events[0]
     target_counts = Counter((event["queue"], event["cpu"]) for event in events)
     chaff_by_queue = Counter()
     for (queue, cpu), count in queue_counts.items():
@@ -460,6 +294,7 @@ def evaluate(summary, evidence, expect="either"):
         sum(chaff_by_queue.values()) == summary["chaff_sent"],
         "queue counters do not account for all chaff packets",
     )
+
     chaff_on_target_queue = chaff_by_queue[first["queue"]]
     steering_outcome = "not-applicable"
     if summary["chaff_profile"] == "steered":
@@ -477,6 +312,11 @@ def evaluate(summary, evidence, expect="either"):
             )
     elif expect == "missteered":
         require(False, "missteered expectation requires steered chaff")
+    return chaff_by_queue, steering_outcome
+
+
+def check_warmup(config, events, warmup, sketch_enabled, protpen_table, require):
+    first = warmup[0]
     require(
         all(e["observed_ns"] > 0 for e in events)
         and all(a["observed_ns"] <= b["observed_ns"] for a, b in zip(events, events[1:])),
@@ -491,38 +331,39 @@ def evaluate(summary, evidence, expect="either"):
         ),
         "target state changed during warmup",
     )
+
     warmup_actions = [e["action"] for e in warmup]
     expected_prefix = [16 if sketch_enabled else 3] + [0] * (config["burst"] - 1)
     if protpen_table is None:
         require(
-            warmup_actions == expected_prefix + [1] * (warmup_count - config["burst"]),
+            warmup_actions == expected_prefix + [1] * (len(warmup) - config["burst"]),
             "warmup did not show exactly one burst followed by rate drops",
         )
     else:
-        drops = warmup_actions[config["burst"] :]
-        promoted_at = next((i for i, action in enumerate(drops) if action == 6), None)
-        valid_drops = (
-            all(action in (1, 9, 10, 11) for action in drops)
-            if promoted_at is None
-            else all(action in (1, 9, 10, 11) for action in drops[:promoted_at])
-            and all(action == 8 for action in drops[promoted_at + 1 :])
-        )
         require(
-            warmup_actions[: config["burst"]] == expected_prefix and valid_drops,
+            warmup_actions[: config["burst"]] == expected_prefix
+            and valid_table_warmup_drops(warmup_actions[config["burst"] :]),
             "warmup did not show one burst followed by table rate drops",
         )
+
+
+def recovery_bound(config, warmup, retry, require):
     blocked = warmup[-1]
     # A full burst's final pass reserves one interval; a later drop exposes its TAT.
     recover_at = max(
         0,
         blocked["prior_tat_ns"]
-        + (config["interval_ns"] if warmup_count == config["burst"] else 0)
+        + (config["interval_ns"] if len(warmup) == config["burst"] else 0)
         - config["tolerance_ns"],
     )
     require(blocked["observed_ns"] < recover_at, "warmup lacks a future recovery bound")
     margin = recover_at - max(e["observed_ns"] for e in retry)
     require(margin > 0, "retry reached victim at or after natural recovery")
-    inits = [e for e in events if e["action"] in (3, 16)]
+    return recover_at, margin
+
+
+def check_aggregate_stats(stats, events, inits, require):
+    first = events[0]
     require(
         stats["initializations"] == len(inits)
         and stats["map_insertions"] == sum(e["inserted"] for e in inits),
@@ -534,6 +375,7 @@ def evaluate(summary, evidence, expect="either"):
         == sum(e["action"] in (1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15) for e in events),
         "aggregate decisions disagree with packet evidence",
     )
+
     require(
         stats["first_created_ns"] == first["created_ns"]
         and stats["latest_created_ns"] == inits[-1]["created_ns"]
@@ -541,6 +383,11 @@ def evaluate(summary, evidence, expect="either"):
         and stats["first_queue"] == stats["latest_queue"] == first["queue"],
         "aggregate placement or creation audit disagrees with packet evidence",
     )
+
+
+def classify_retry(config, warmup, retry, inits, sketch_enabled, protpen_table, require):
+    first, blocked = warmup[0], warmup[-1]
+    warmup_actions = [e["action"] for e in warmup]
     reset = (
         retry[0]["action"] in (3, 16)
         and retry[0]["inserted"] == 1
@@ -550,47 +397,21 @@ def evaluate(summary, evidence, expect="either"):
         )
         and len(inits) == 2
     )
-    sketch_protected = (
-        sketch_enabled
-        and any(e["action"] == 13 for e in retry)
-        and all(
-            e["action"] in (13, 14)
-            and e["created_ns"] == 0
-            and (e["action"] == 14 or e["prior_tat_ns"] >= blocked["prior_tat_ns"])
-            for e in retry
-        )
-        and len(inits) == 1
-    )
-    busy = (
-        sketch_enabled
-        and all(e["action"] == 14 and e["created_ns"] == 0 for e in retry)
-        and len(inits) == 1
-    )
-    table_protected = (
-        protpen_table is not None
-        and 6 in warmup_actions
-        and all(e["action"] == 8 and e["created_ns"] == 0 for e in retry)
-        and len(inits) == 1
+
+    sketch_protected = sketch_enabled and retry_sketch_protected(retry, blocked, inits)
+    busy = sketch_enabled and retry_sketch_busy(retry, inits)
+    table_protected = protpen_table is not None and retry_table_protected(
+        warmup_actions, retry, inits
     )
     protected = sketch_protected or table_protected
+
     if protpen_table is None:
         retained = len(inits) == 1 and all(
             e["action"] == 1 and e["created_ns"] == first["created_ns"] for e in retry
         )
     else:
-        retained = (
-            len(inits) == 1
-            and retry[0]["action"] in (1, 6, 9, 10)
-            and all(
-                (e["action"] in (1, 6, 9, 10) and e["created_ns"] == first["created_ns"])
-                or (
-                    e["action"] == 8
-                    and e["created_ns"] == 0
-                    and any(prior["action"] == 6 for prior in retry[:i])
-                )
-                for i, e in enumerate(retry)
-            )
-        )
+        retained = retry_table_retained(retry, first, inits)
+
     internal_error = any(e["action"] == 11 for e in retry)
     guard_busy = any(
         e["action"] == 12 or (e["action"] == 10 and e["created_ns"] == 0) for e in retry
@@ -601,19 +422,88 @@ def evaluate(summary, evidence, expect="either"):
     )
     if config["map_mode"] in (4, 5):
         require(not reset, "unexpected reinsertion in non-evicting control")
+
     if internal_error:
-        limiter_outcome = "internal_error"
-    elif guard_busy:
-        limiter_outcome = "guard_busy"
-    elif busy:
-        limiter_outcome = "busy"
-    else:
-        limiter_outcome = "protected" if protected else "reset" if reset else "retained"
+        return "internal_error"
+    if guard_busy:
+        return "guard_busy"
+    if busy:
+        return "busy"
+    return "protected" if protected else "reset" if reset else "retained"
+
+
+def evaluate(summary, evidence, expect="either"):
+    """Separate invalid trials from limiter outcomes and RSS steering outcomes."""
+    config, stats, events = unpack_evidence(evidence)
+    maps = evidence["maps"]
+    failures = []
+
+    def require(condition, message):
+        if not condition:
+            failures.append(message)
+
+    check_configuration(summary, config, require)
+    sketch_enabled = config["sketch_rows"] > 0
+    if sketch_enabled:
+        check_sketch_config(config, maps, require)
+    warmup_count, retry_count = check_sender_phases(summary, config, events, require)
+
+    expected_packets = warmup_count + summary["chaff_sent"] + retry_count
+    global_counts = packet_counts(maps["rl_stats"]["entries"])
+    queue_counts = packet_counts(maps["rl_queue_stats"]["entries"])
+    admission = admission_evidence(maps)
+    protpen_table = protpen_table_evidence(maps)
+    require(
+        not (sketch_enabled and protpen_table is not None),
+        "sketch and protected table cannot both be enabled",
+    )
+
+    diagnostics = packet_diagnostics(
+        maps, events, warmup_count + retry_count, expected_packets, global_counts, queue_counts
+    )
+    if sketch_enabled:
+        diagnostics.update(sketch_diagnostics(maps, events, require))
+    check_packet_counts(global_counts, queue_counts, expected_packets, require)
+
+    if admission is not None:
+        diagnostics.update(admission_diagnostics(admission, maps, summary, require))
+    if protpen_table is not None:
+        diagnostics["protpen_table"] = protpen_table
+        check_protpen_table(protpen_table, config, events, require)
+
+    if failures:
+        return {"valid": False, "outcome": "invalid", "failures": failures, **diagnostics}
+
+    warmup, retry = events[:warmup_count], events[warmup_count:]
+    first = warmup[0]
+    require(
+        first["action"] == (16 if sketch_enabled else 3) and first["inserted"] == 1,
+        "target did not start with a fresh global insertion",
+    )
+    require(
+        all(e["cpu"] == first["cpu"] and e["queue"] == first["queue"] for e in events),
+        "target moved CPU or RX queue",
+    )
+    if expect != "missteered":
+        require(first["queue"] == summary["target_queue"], "target RSS prediction was incorrect")
+
+    chaff_by_queue, steering_outcome = check_steering(
+        summary, events, queue_counts, expected_packets, expect, require
+    )
+    check_warmup(config, events, warmup, sketch_enabled, protpen_table, require)
+    recover_at, margin = recovery_bound(config, warmup, retry, require)
+
+    inits = [e for e in events if e["action"] in (3, 16)]
+    check_aggregate_stats(stats, events, inits, require)
+    limiter_outcome = classify_retry(
+        config, warmup, retry, inits, sketch_enabled, protpen_table, require
+    )
     outcome = (
         "missteered"
         if expect == "missteered" and steering_outcome == "missteered"
         else limiter_outcome
     )
+
     return {
         "valid": not failures,
         "outcome": "invalid" if failures else outcome,

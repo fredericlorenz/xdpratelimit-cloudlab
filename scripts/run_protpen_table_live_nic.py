@@ -15,15 +15,14 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "victim/ratelimit"))
-from stats import FIELDS, counters, map_entries, number  # noqa: E402
-from verify_attack import (
-    AUTH_CONFIG_FIELDS,
-    CONFIG_FIELDS,
-    SKETCH_CONFIG_FIELDS,  # noqa: E402
+from stats import FIELDS, counters, decode, map_entries, number  # noqa: E402
+from verify_attack import CONFIG_FIELDS  # noqa: E402
+from verify_attack_protected_state import (  # noqa: E402
     PROTPEN_TABLE_CONFIG_FIELDS,
     PROTPEN_TABLE_STATS_FIELDS,
-    decode,
+    SKETCH_CONFIG_FIELDS,
 )
+from verify_attack_sender_validation import AUTH_CONFIG_FIELDS  # noqa: E402
 from protpen_table_equal_memory import capture as capture_memory  # noqa: E402
 
 
@@ -52,10 +51,12 @@ def load_config(path):
         raise ValueError("invalid live-NIC configuration fields")
     if document["version"] != 1 or document["kind"] != "protpen-table-live-nic":
         raise ValueError("unsupported live-NIC configuration")
+
     try:
         IPv4Address(document["victim_experiment_ip"])
     except (ValueError, TypeError) as error:
         raise ValueError("victim_experiment_ip must be IPv4") from error
+
     duration = document["duration_seconds"]
     if type(duration) not in (int, float) or not 1 <= duration <= 3600:
         raise ValueError("duration_seconds must be 1..3600")
@@ -86,6 +87,7 @@ def attached_maps(interface):
         raise ValueError("expected one attached XDP program")
     program_id = programs[0]["id"]
     program = one(command("bpftool", "-j", "prog", "show", "id", str(program_id)))
+
     maps = {}
     for map_id in program.get("map_ids", []):
         info = one(command("bpftool", "-j", "map", "show", "id", str(map_id)))
@@ -101,6 +103,7 @@ def attached_maps(interface):
             if info["name"] in maps:
                 raise ValueError("duplicate limiter counter map")
             maps[info["name"]] = map_id
+
     if (
         not {
             "rl_stats",
@@ -128,6 +131,7 @@ def snapshot(maps):
                     totals[field] += count
             per_key[number(entry["key"])] = totals
         snapshots[name] = per_key
+
     if "rl_protpen_tst" in maps:
         entries = map_entries(
             command("bpftool", "-j", "map", "dump", "id", str(maps["rl_protpen_tst"]))
@@ -139,12 +143,14 @@ def snapshot(maps):
             for field, count in decode(value["value"], PROTPEN_TABLE_STATS_FIELDS, "=9Q").items():
                 totals[field] += count
         snapshots["rl_protpen_tst"] = {0: totals}
+
     entries = map_entries(command("bpftool", "-j", "map", "dump", "id", str(maps["rl_client_obs"])))
     if len(entries) != 1 or number(entries[0]["key"]) != 0:
         raise ValueError("unexpected client observation keys")
     raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in entries[0]["value"])
     if len(raw) != 4 * struct.calcsize("=IIQQ"):
         raise ValueError("invalid client observation ABI")
+
     clients = {}
     for source, _, passed, dropped in struct.iter_unpack("=IIQQ", raw):
         if source:
@@ -197,6 +203,7 @@ def load_limiter_config(path, condition):
         or condition not in document["conditions"]
     ):
         raise ValueError("invalid expected limiter condition")
+
     selected = document["conditions"][condition]
     required = {"validate_senders", "buckets", "ways", "client_sources"}
     optional = {"sketch_rows", "sketch_columns", "sketch_seed", "program_variant"}
@@ -206,6 +213,7 @@ def load_limiter_config(path, condition):
         or set(selected) - required - optional
     ):
         raise ValueError("invalid expected limiter settings")
+
     config = {
         **{key: document[key] for key in ("rate_pps", "burst", "entries_per_lru")},
         **selected,
@@ -214,6 +222,7 @@ def load_limiter_config(path, condition):
     config.setdefault("sketch_columns", 4096)
     config.setdefault("sketch_seed", None)
     config.setdefault("program_variant", "sketch" if config["sketch_rows"] else "table")
+
     if (
         any(
             type(config[key]) is not int or config[key] < 1
@@ -245,6 +254,7 @@ def load_limiter_config(path, condition):
         or (config["buckets"] and config["program_variant"] != "table")
     ):
         raise ValueError("invalid expected limiter values")
+
     for source in config["client_sources"]:
         IPv4Address(source)
     return config
@@ -261,6 +271,7 @@ def verify_limiter(report, expected):
     actual = report["settings"]
     limiter, table = actual["limiter"], actual["table"]
     maps = {item["name"]: item for item in report["memory"]["maps"]}
+
     checks = (
         limiter["rate_pps"] == expected["rate_pps"]
         and limiter["burst"] == expected["burst"]
@@ -294,6 +305,7 @@ def verify_limiter(report, expected):
         == expected["entries_per_lru"] * report["memory"]["possible_cpus"]
         and actual["client_sources"] == expected["client_sources"]
     )
+
     if not checks:
         raise ValueError("attached limiter differs from expected configuration")
 
@@ -316,6 +328,7 @@ def run(document, expected=None, ready_file=None):
     before = capture_once(document)
     if expected:
         verify_limiter(before, expected)
+
     start = time.monotonic_ns()
     if ready_file:
         ready_file.write_text(str(before["program_id"]), encoding="utf-8")
@@ -333,6 +346,7 @@ def run(document, expected=None, ready_file=None):
         or after["memory"] != before["memory"]
     ):
         raise ValueError("XDP attachment changed during sample")
+
     prior, current = before["counters"], after["counters"]
     global_delta = difference(prior["rl_stats"], current["rl_stats"])
     queue_delta = difference(prior["rl_queue_stats"], current["rl_queue_stats"])
@@ -346,6 +360,7 @@ def run(document, expected=None, ready_file=None):
     client_delta = difference(
         prior["rl_client_obs"], current["rl_client_obs"], ("passed", "dropped")
     )
+
     if len(global_delta) != 1 or 0 not in global_delta:
         raise ValueError("expected one global counter key")
     totals = global_delta[0]
@@ -355,6 +370,7 @@ def run(document, expected=None, ready_file=None):
         or totals["passed"] + totals["dropped"] + totals["bypassed"] != totals["rx"]
     ):
         raise ValueError("incomplete or inconsistent XDP packet accounting")
+
     return {
         "version": 1,
         "kind": document["kind"],
@@ -395,6 +411,7 @@ def main():
     parser.add_argument("--ready-file", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+
     try:
         document = load_config(args.configuration)
         if bool(args.limiter_config) != bool(args.condition):
@@ -404,11 +421,13 @@ def main():
             if args.limiter_config
             else None
         )
+
         report = (
             capture_once(document) if args.snapshot else run(document, expected, args.ready_file)
         )
         if expected:
             verify_limiter(report, expected)
+
         output = json.dumps(report, indent=2) + "\n"
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)

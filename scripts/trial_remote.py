@@ -178,6 +178,7 @@ def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
     network = settings["network"]
     affinity = network["irq_affinity"]
     expected_nic = network.get("expected_nic", {})
+
     victim_command = [
         "bash",
         f"{repo}/scripts/remote/prepare_victim.sh",
@@ -194,6 +195,7 @@ def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
         expected_nic.get("model", ""),
         expected_nic.get("link_speed_mbps", ""),
     ]
+
     attacker_command = [
         "bash",
         f"{repo}/scripts/remote/prepare_attacker.sh",
@@ -201,6 +203,7 @@ def prepare_nodes(controller, settings, remote_dir, install_blackholes=True):
         network["attacker_experiment_ip"],
         network["victim_experiment_ip"],
     ]
+
     controller.remote_command("victim", victim_command, "prepare victim network")
     controller.remote_command("attacker", attacker_command, "prepare attacker network")
     if install_blackholes:

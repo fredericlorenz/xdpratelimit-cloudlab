@@ -106,6 +106,7 @@ class CookieTests(unittest.TestCase):
                 b"RSST" + b"x" * 12, ("10.77.0.2", 50000), "10.77.0.1", 1234, self.secret, admission
             )
         )
+
         self.assertIsNone(
             auth.handle_packet(
                 self.response[:-1] + b"x",
@@ -116,6 +117,7 @@ class CookieTests(unittest.TestCase):
                 admission,
             )
         )
+
         with patch.object(auth.time, "monotonic_ns", return_value=self.issued + 1):
             self.assertEqual(
                 auth.ACK + b"n" * 12,
@@ -126,6 +128,7 @@ class CookieTests(unittest.TestCase):
         admission.authorize.assert_called_once_with(
             "10.77.0.2", self.issued + auth.COOKIE_LIFETIME_NS
         )
+
         admission.authorize.side_effect = OSError("map unavailable")
         with patch.object(auth.time, "monotonic_ns", return_value=self.issued + 1):
             with self.assertLogs(level="ERROR"):

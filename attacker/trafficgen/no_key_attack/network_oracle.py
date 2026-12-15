@@ -103,12 +103,14 @@ class NetworkOracle:
         self.trials = []
         self.retry_events = []
         self.sequence = 1
+
         self.raw = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
         try:
             self.raw.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
             self.raw.setsockopt(
                 socket.SOL_SOCKET, socket.SO_BINDTODEVICE, settings.interface.encode() + b"\0"
             )
+
             self.probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
                 self.probe.setsockopt(

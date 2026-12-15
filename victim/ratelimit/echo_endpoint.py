@@ -55,16 +55,19 @@ def main(argv=None):
                 server.setsockopt(
                     socket.SOL_SOCKET, socket.SO_BINDTODEVICE, args.interface.encode() + b"\0"
                 )
+
             server.bind((args.bind, args.port))
             server.settimeout(0.5)
             if args.ready_file:
                 args.ready_file.write_text(f"{args.bind}:{args.port}\n", encoding="utf-8")
+
             try:
                 while running:
                     try:
                         payload, peer = server.recvfrom(2048)
                     except socket.timeout:
                         continue
+
                     if admission_map is not None:
                         response = handle_packet(
                             payload,
@@ -81,6 +84,7 @@ def main(argv=None):
                             except OSError:
                                 pass  # A spoofed source may have no return route.
                             continue
+
                     if len(payload) == 16 and payload.startswith(PROBE_MAGIC):
                         try:
                             server.sendto(payload, peer)

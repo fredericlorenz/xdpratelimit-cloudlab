@@ -27,6 +27,7 @@ def run(args):
         or args.keys * args.packets_per_key * args.workers > 200000
     ):
         raise ValueError("workload exceeds the bounded CloudLab profile")
+
     processes = []
     started = time.monotonic_ns()
     try:
@@ -56,9 +57,11 @@ def run(args):
                 "--sport",
                 str(50000 + 997 * worker),
             ]
+
             processes.append(
                 subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             )
+
         samples = []
         for process in processes:
             output, error = process.communicate(timeout=150)
@@ -79,6 +82,7 @@ def run(args):
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=5)
+
     ended = time.monotonic_ns()
     return {
         "sent": sum(item["sent"] for item in samples),

@@ -129,16 +129,19 @@ class ModelExperiment:
             second_count,
         )
         checkpoint["fits"] = fitted
+
         candidates = [
             candidate
             for candidate in eligible
             if self.attempted_masks.get(mask_signature(candidate["masks"]), 0) < 2
         ]
+
         for candidate in candidates[: self.args.max_models_per_checkpoint]:
             signature = mask_signature(candidate["masks"])
             self.attempted_masks[signature] = self.attempted_masks.get(signature, 0) + 1
             validation_seed = self.rng.randrange(1 << 31)
             destination_port = batch[0].destination_port
+
             evidence, sequence = validate_model(
                 self.oracle,
                 candidate["masks"],
@@ -151,6 +154,7 @@ class ModelExperiment:
                 self.args.confirm_blocks,
                 self.args.replay_cycles,
             )
+
             evidence.update(
                 {
                     "selected_keys": candidate["selected_keys"],
@@ -160,6 +164,7 @@ class ModelExperiment:
                 }
             )
             checkpoint["model_checks"].append(evidence)
+
             print(
                 f"model {candidate['support']}/{candidate['selected_keys']}: {evidence['status']}",
                 flush=True,
@@ -226,6 +231,7 @@ class ModelExperiment:
             subset_size,
             "second-training",
         )
+
         checkpoint = {
             "trials": second_count,
             "admissions": admissions,
@@ -238,6 +244,7 @@ class ModelExperiment:
             f"first {first_count}, second {second_count}: {admissions} admissions",
             flush=True,
         )
+
         try:
             validated = self.validate_candidates(
                 batch, row["training"], checkpoint, first_count, second_count

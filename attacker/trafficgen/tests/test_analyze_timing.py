@@ -100,6 +100,7 @@ class TimingAnalysisTests(unittest.TestCase):
                 if label == "same"
                 else [110_000, 120_000, 115_000, 118_000]
             )
+
             row = sample(
                 trial, label, 100_000, next((value for value in loaded if value is not None), None)
             )
@@ -108,6 +109,7 @@ class TimingAnalysisTests(unittest.TestCase):
                 for index, value in enumerate(loaded)
             ]
             samples.append(row)
+
         report = analyze_timing.analyze(
             {
                 "schema_version": 3,
@@ -121,6 +123,7 @@ class TimingAnalysisTests(unittest.TestCase):
             permutations=999,
             seed=1,
         )
+
         self.assertEqual(80, report["same_queue"]["loaded_probes"])
         self.assertEqual(0.25, report["same_queue"]["loaded_loss_rate"])
         self.assertEqual(1.0, report["auc_same_greater"])

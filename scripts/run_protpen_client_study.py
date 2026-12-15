@@ -14,12 +14,24 @@ from protpen_table_clients import compare
 from protpen_table_clients import load_config as load_clients
 from run_protpen_table_live_nic import load_limiter_config
 from run_protpen_table_live_workload import load_config as load_pressure
+from trial_remote import text_sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/cloudlab/mlx5/mitigations"
 REPO = "/local/repository"
 REMOTE_CONFIG = f"{REPO}/configs/cloudlab/mlx5/mitigations"
 ARMS = ("clients-lru", "clients-table", "clients-sketch")
+STUDY_FILES = (
+    "scripts/run_protpen_client_study.py",
+    "scripts/protpen_table_clients.py",
+    "scripts/run_protpen_table_live_nic.py",
+    "scripts/run_protpen_table_live_workload.py",
+    "scripts/remote/protpen_table_sender.py",
+    "configs/cloudlab/mlx5/mitigations/protpen-table-clients.yaml",
+    "configs/cloudlab/mlx5/mitigations/protpen-table-client-pressure.yaml",
+    "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml",
+    "configs/cloudlab/mlx5/mitigations/protpen-table-live-nic.yaml",
+)
 
 
 def ssh(host, *arguments, check=True, timeout=180, cwd=None):
@@ -82,30 +94,29 @@ def possible_cpus():
     return sum(int(part.split("-")[-1]) - int(part.split("-")[0]) + 1 for part in value.split(","))
 
 
-def require_matching_commits():
-    for path in (
-        "scripts/run_protpen_client_study.py",
-        "scripts/protpen_table_clients.py",
-        "scripts/run_protpen_table_live_nic.py",
-        "scripts/remote/protpen_table_sender.py",
-        "configs/cloudlab/mlx5/mitigations/protpen-table-client-pressure.yaml",
-    ):
-        public = ROOT / "cloudlab-public" / path
-        if not public.exists() or (ROOT / path).read_bytes() != public.read_bytes():
-            raise ValueError("mirror client-study scripts to cloudlab-public first")
-    expected = subprocess.run(
-        ["git", "-C", str(ROOT / "cloudlab-public"), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+def require_matching_sources():
+    local = {path: text_sha256(ROOT / path) for path in STUDY_FILES}
+    commits = set()
     for host in ("cl-victim", "cl-sender"):
-        actual = ssh(host, "git", "-C", REPO, "rev-parse", "HEAD").stdout.strip()
         dirty = ssh(
             host, "git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"
         ).stdout.strip()
-        if actual != expected or dirty:
-            raise ValueError(f"{host} must have clean public commit {expected}")
+        if dirty:
+            raise ValueError(f"{host} has uncommitted changes in {REPO}")
+        commits.add(ssh(host, "git", "-C", REPO, "rev-parse", "HEAD").stdout.strip())
+
+        # Nodes check out LF files and text_sha256 hashes CRLF as LF, so plain sha256sum matches
+        remote = {}
+        for line in ssh(host, "sha256sum", *STUDY_FILES, cwd=REPO).stdout.splitlines():
+            digest, path = line.split(maxsplit=1)
+            remote[path] = digest
+        for path in STUDY_FILES:
+            if remote.get(path) != local[path]:
+                raise ValueError(f"controller and {host} differ: {path}")
+
+    if len(commits) != 1:
+        raise ValueError("cl-victim and cl-sender run different commits")
+    return commits.pop()
 
 
 def limiter_arguments(expected, clients, victim_if, aliases, pin, validation):
@@ -125,6 +136,7 @@ def limiter_arguments(expected, clients, victim_if, aliases, pin, validation):
         "--map-mode",
         "shared-local",
     ]
+
     for source in aliases:
         arguments += ["--client-source", source]
     if expected["buckets"]:
@@ -165,6 +177,7 @@ def send_pressure(pressure, sender_if, client_start, trial_id, sender):
     )
     if sender.poll() is not None:
         finish(sender)
+
     tx = json.loads(
         ssh(
             "cl-sender",
@@ -193,6 +206,7 @@ def send_pressure(pressure, sender_if, client_start, trial_id, sender):
             1,
         ).stdout
     )
+
     return {
         "kind": "protpen-table-paced-pressure",
         "trial_id": trial_id,
@@ -204,8 +218,7 @@ def send_pressure(pressure, sender_if, client_start, trial_id, sender):
     }
 
 
-def run(condition, output_dir):
-    validation = condition.endswith("-validation")
+def load_workload(condition):
     if condition.removesuffix("-validation") not in ARMS:
         raise ValueError("unsupported client condition")
     expected = load_limiter_config(CONFIG / "protpen-table-live-limiter.yaml", condition)
@@ -222,7 +235,148 @@ def run(condition, output_dir):
         or clients["duration_seconds"] != 30
     ):
         raise ValueError("unexpected lab workload")
-    require_matching_commits()
+    return expected, clients, digest, pressure
+
+
+def start_measurement(condition, trial_id, remote_dir, validation, processes):
+    nic = start(
+        "cl-victim",
+        "sudo",
+        "python3",
+        f"{REPO}/scripts/run_protpen_table_live_nic.py",
+        f"{REMOTE_CONFIG}/protpen-table-live-nic.yaml",
+        "--limiter-config",
+        f"{REMOTE_CONFIG}/protpen-table-live-limiter.yaml",
+        "--condition",
+        condition,
+        "--ready-file",
+        f"{remote_dir}/nic.ready",
+        "--output",
+        f"{remote_dir}/nic.json",
+    )
+    processes.append(nic)
+    ready("cl-victim", f"{remote_dir}/nic.ready", nic)
+
+    receiver = start(
+        "cl-victim",
+        "python3",
+        f"{REPO}/scripts/protpen_table_clients.py",
+        "receive",
+        f"{REMOTE_CONFIG}/protpen-table-clients.yaml",
+        "--trial-id",
+        trial_id,
+        "--ready-file",
+        f"{remote_dir}/receiver.ready",
+        "--output",
+        f"{remote_dir}/received.json",
+    )
+    processes.append(receiver)
+    ready("cl-victim", f"{remote_dir}/receiver.ready", receiver)
+
+    sender_args = [
+        "python3",
+        f"{REPO}/scripts/protpen_table_clients.py",
+        "send",
+        f"{REMOTE_CONFIG}/protpen-table-clients.yaml",
+        "--trial-id",
+        trial_id,
+        "--ready-file",
+        f"{remote_dir}/sender.ready",
+        "--output",
+        f"{remote_dir}/sent.json",
+    ]
+    if validation:
+        sender_args.append("--validate")
+    sender = start("cl-sender", *sender_args)
+    processes.append(sender)
+    ready("cl-sender", f"{remote_dir}/sender.ready", sender)
+    return nic, receiver, sender
+
+
+def collect_reports(remote_dir, output_dir):
+    reports = {
+        "sent": ("cl-sender", "cat"),
+        "received": ("cl-victim", "cat"),
+        "nic": ("cl-victim", "sudo cat"),
+    }
+    data = {}
+    for name, (host, command) in reports.items():
+        arguments = command.split() + [f"{remote_dir}/{name}.json"]
+        document = json.loads(ssh(host, *arguments).stdout)
+        (output_dir / f"{name}.json").write_text(json.dumps(document, indent=2) + "\n")
+        data[name] = document
+    return data
+
+
+def stop_processes(processes):
+    for process in processes:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+
+
+def cleanup_lab(clients, pressure, aliases, victim_if, pin, remote_dir, acquired):
+    cleanup_errors = []
+
+    def cleanup(host, *arguments, **options):
+        try:
+            result = ssh(host, *arguments, check=False, **options)
+            if result.returncode:
+                cleanup_errors.append(f"{host}: {result.stderr.strip()}")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            cleanup_errors.append(f"{host}: {error}")
+
+    if "endpoint" in acquired:
+        cleanup(
+            "cl-victim",
+            "bash",
+            f"{REPO}/scripts/remote/echo_endpoint.sh",
+            "stop",
+            REPO,
+            remote_dir,
+            clients["victim_ip"],
+            clients["validation_port"],
+        )
+    if "attached" in acquired:
+        cleanup(
+            "cl-victim",
+            "sudo",
+            "./ratelimit",
+            "--interface",
+            victim_if,
+            "--detach",
+            cwd=f"{REPO}/victim/ratelimit",
+        )
+    if "pin" in acquired:
+        cleanup("cl-victim", "sudo", "rm", "-f", pin)
+
+    if "aliases" in acquired:
+        cleanup(
+            "cl-sender",
+            "bash",
+            f"{REPO}/scripts/remote/sender_aliases.sh",
+            "remove",
+            pressure["sender_ip"],
+            *aliases,
+        )
+    if "route" in acquired:
+        cleanup("cl-victim", "sudo", "ip", "route", "del", "blackhole", "10.100.0.0/16")
+
+    if cleanup_errors:
+        message = "cleanup failed: " + "; ".join(cleanup_errors)
+        if sys.exc_info()[0] is None:
+            raise RuntimeError(message)
+        print(message, file=sys.stderr)
+
+
+def run(condition, output_dir):
+    validation = condition.endswith("-validation")
+    expected, clients, digest, pressure = load_workload(condition)
+    commit = require_matching_sources()
     victim_if = interface("cl-victim", clients["victim_ip"])
     sender_if = interface("cl-sender", pressure["sender_ip"])
     trial_id = secrets.randbits(63) or 1
@@ -233,12 +387,14 @@ def run(condition, output_dir):
     ssh("cl-sender", "mkdir", remote_dir)
     aliases = [client["source"] for client in clients["clients"]]
     processes = []
-    alias_added = route_added = attached = endpoint_started = False
+    acquired = set()
+
     try:
         if ssh("cl-victim", "ip", "-o", "route", "show", "exact", "10.100.0.0/16").stdout.strip():
             raise ValueError("victim already has a route for 10.100.0.0/16")
         ssh("cl-victim", "sudo", "ip", "route", "add", "blackhole", "10.100.0.0/16")
-        route_added = True
+        acquired.add("route")
+
         ssh(
             "cl-sender",
             "bash",
@@ -247,11 +403,13 @@ def run(condition, output_dir):
             pressure["sender_ip"],
             *aliases,
         )
-        alias_added = True
+        acquired.add("aliases")
+
         arguments = limiter_arguments(expected, clients, victim_if, aliases, pin, validation)
         ssh("cl-victim", *arguments, cwd=f"{REPO}/victim/ratelimit")
-        attached = True
+        acquired.add("attached")
         if validation:
+            acquired.add("pin")
             ssh(
                 "cl-victim",
                 "bash",
@@ -263,138 +421,29 @@ def run(condition, output_dir):
                 clients["validation_port"],
                 pin,
             )
-            endpoint_started = True
+            acquired.add("endpoint")
 
-        nic = start(
-            "cl-victim",
-            "sudo",
-            "python3",
-            f"{REPO}/scripts/run_protpen_table_live_nic.py",
-            f"{REMOTE_CONFIG}/protpen-table-live-nic.yaml",
-            "--limiter-config",
-            f"{REMOTE_CONFIG}/protpen-table-live-limiter.yaml",
-            "--condition",
-            condition,
-            "--ready-file",
-            f"{remote_dir}/nic.ready",
-            "--output",
-            f"{remote_dir}/nic.json",
+        nic, receiver, sender = start_measurement(
+            condition, trial_id, remote_dir, validation, processes
         )
-        processes.append(nic)
-        ready("cl-victim", f"{remote_dir}/nic.ready", nic)
-        receiver = start(
-            "cl-victim",
-            "python3",
-            f"{REPO}/scripts/protpen_table_clients.py",
-            "receive",
-            f"{REMOTE_CONFIG}/protpen-table-clients.yaml",
-            "--trial-id",
-            trial_id,
-            "--ready-file",
-            f"{remote_dir}/receiver.ready",
-            "--output",
-            f"{remote_dir}/received.json",
-        )
-        processes.append(receiver)
-        ready("cl-victim", f"{remote_dir}/receiver.ready", receiver)
-        sender_args = [
-            "python3",
-            f"{REPO}/scripts/protpen_table_clients.py",
-            "send",
-            f"{REMOTE_CONFIG}/protpen-table-clients.yaml",
-            "--trial-id",
-            trial_id,
-            "--ready-file",
-            f"{remote_dir}/sender.ready",
-            "--output",
-            f"{remote_dir}/sent.json",
-        ]
-        if validation:
-            sender_args.append("--validate")
-        sender = start("cl-sender", *sender_args)
-        processes.append(sender)
-        ready("cl-sender", f"{remote_dir}/sender.ready", sender)
         client_start = int(ssh("cl-sender", "cat", f"{remote_dir}/sender.ready").stdout)
         pressure_report = send_pressure(pressure, sender_if, client_start, trial_id, sender)
         for process in (sender, receiver, nic):
             finish(process)
-        reports = {
-            "sent": ("cl-sender", "cat"),
-            "received": ("cl-victim", "cat"),
-            "nic": ("cl-victim", "sudo cat"),
-        }
-        data = {}
-        for name, (host, command) in reports.items():
-            arguments = command.split() + [f"{remote_dir}/{name}.json"]
-            document = json.loads(ssh(host, *arguments).stdout)
-            (output_dir / f"{name}.json").write_text(json.dumps(document, indent=2) + "\n")
-            data[name] = document
+
+        data = collect_reports(remote_dir, output_dir)
         (output_dir / "pressure.json").write_text(json.dumps(pressure_report, indent=2) + "\n")
         result = compare(
             clients, digest, data["sent"], data["received"], data["nic"], pressure=pressure_report
         )
         result["condition"] = condition
+        result["repository_commit"] = commit
         result["map_bytes"] = data["nic"]["memory"]["total_bytes_memlock"]
         (output_dir / "service.json").write_text(json.dumps(result, indent=2) + "\n")
         return result
     finally:
-        for process in processes:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.communicate(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.communicate()
-        cleanup_errors = []
-
-        def cleanup(host, *arguments, **options):
-            try:
-                result = ssh(host, *arguments, check=False, **options)
-                if result.returncode:
-                    cleanup_errors.append(f"{host}: {result.stderr.strip()}")
-            except (OSError, subprocess.TimeoutExpired) as error:
-                cleanup_errors.append(f"{host}: {error}")
-
-        if endpoint_started:
-            cleanup(
-                "cl-victim",
-                "bash",
-                f"{REPO}/scripts/remote/echo_endpoint.sh",
-                "stop",
-                REPO,
-                remote_dir,
-                clients["victim_ip"],
-                clients["validation_port"],
-            )
-        if attached:
-            cleanup(
-                "cl-victim",
-                "sudo",
-                "./ratelimit",
-                "--interface",
-                victim_if,
-                "--detach",
-                cwd=f"{REPO}/victim/ratelimit",
-            )
-        if validation and attached:
-            cleanup("cl-victim", "sudo", "rm", "-f", pin)
-        if alias_added:
-            cleanup(
-                "cl-sender",
-                "bash",
-                f"{REPO}/scripts/remote/sender_aliases.sh",
-                "remove",
-                pressure["sender_ip"],
-                *aliases,
-            )
-        if route_added:
-            cleanup("cl-victim", "sudo", "ip", "route", "del", "blackhole", "10.100.0.0/16")
-        if cleanup_errors:
-            message = "cleanup failed: " + "; ".join(cleanup_errors)
-            if sys.exc_info()[0] is None:
-                raise RuntimeError(message)
-            print(message, file=sys.stderr)
+        stop_processes(processes)
+        cleanup_lab(clients, pressure, aliases, victim_if, pin, remote_dir, acquired)
 
 
 def main():
@@ -416,7 +465,6 @@ def main():
         RuntimeError,
         TimeoutError,
         KeyError,
-        subprocess.CalledProcessError,
     ) as error:
         parser.exit(1, f"client study failed: {error}\n")
 

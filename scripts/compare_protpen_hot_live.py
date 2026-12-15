@@ -63,6 +63,7 @@ def compare(table, sketch):
         and workload["keys"] == 1,
         "reports must use the same hot-source workload",
     )
+
     memory = check_settings(table, sketch)
     require(
         table["sent"]
@@ -70,6 +71,7 @@ def compare(table, sketch):
         == workload["keys"] * workload["packets_per_key"] * workload["workers"],
         "offered packet counts differ",
     )
+
     stats = table["protpen_table_stats"]
     require(
         stats
@@ -79,6 +81,7 @@ def compare(table, sketch):
         and sketch["totals"]["passed"] > 0,
         "both penalty paths must be active",
     )
+
     table_queues, sketch_queues = check_traffic(table), check_traffic(sketch)
     require(
         table_queues.keys() == sketch_queues.keys()
@@ -88,8 +91,10 @@ def compare(table, sketch):
         ),
         "RX queue distribution differs between reports",
     )
+
     rates = [report["sender_pps"] for report in (table, sketch)]
     require(max(rates) <= 1.1 * min(rates), "offered packet rates differ by more than 10%")
+
     return {
         "kind": "paired-protpen-hot-live",
         "workload": workload,

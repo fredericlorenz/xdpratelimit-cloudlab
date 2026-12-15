@@ -105,11 +105,13 @@ def handle_packet(
         return make_challenge(secret, source, destination, port, payload)
     if not payload.startswith(RESPONSE):
         return None
+
     expires_ns = response_expiry(
         secret, source, destination, port, payload, lifetime_ns=lifetime_ns
     )
     if expires_ns is None:
         return None
+
     try:
         admission_map.authorize(source, expires_ns)
     except OSError as error:
@@ -122,6 +124,7 @@ def validate_client(source, destination, port, interface=None):
     nonce = secrets.token_bytes(12)
     request = REQUEST + nonce + secrets.token_bytes(24)
     peer = (destination, port)
+
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
         if interface:
             client.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
@@ -140,6 +143,7 @@ def validate_client(source, destination, port, interface=None):
                 or reply[12:24] != nonce
             ):
                 continue
+
             client.sendto(RESPONSE + reply[4:], peer)
             try:
                 acknowledgement, sender = client.recvfrom(2048)
@@ -147,6 +151,7 @@ def validate_client(source, destination, port, interface=None):
                 continue
             if sender == peer and acknowledgement == ACK + nonce:
                 return
+
     raise TimeoutError("sender validation did not complete")
 
 

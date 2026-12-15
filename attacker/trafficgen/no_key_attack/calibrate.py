@@ -102,6 +102,7 @@ def parser():
 def validate_arguments(args):
     if args.flush_keys is None:
         args.flush_keys = args.max_keys if args.probe_eviction else 512
+
     positive = (
         "quiet_ms",
         "rounds",
@@ -122,6 +123,7 @@ def validate_arguments(args):
     )
     if any(getattr(args, name) < 1 for name in positive):
         raise ValueError("counts and time bounds must be positive")
+
     if args.rounds < 2:
         raise ValueError("calibration requires at least two rounds")
     if args.quiet_ms > args.max_quiet_ms:
@@ -216,6 +218,7 @@ def discover_eviction(oracle, settings, args, result):
         )
         replay = discovery["replay_admissions"]
         discovery["status"] = "complete"
+
         if args.set_output:
             configuration = settings_document(settings)
             configuration["candidate_network"] = args.candidate_network
@@ -231,6 +234,7 @@ def discover_eviction(oracle, settings, args, result):
                 "total_packets_sent": oracle.sent_packets - started,
                 "source_profile": str(args.output),
             }
+
             with args.set_output.open("x", encoding="utf-8") as target:
                 json.dump(document, target, indent=2)
                 target.write("\n")
@@ -313,6 +317,7 @@ def main(argv=None):
             for key, value in settings_document(settings).items()
             if key not in TARGET_FIELDS
         }
+
         result["calibration"]["recovery_ms_range"] = recovery
         result["calibration"]["estimated_rate_pps"] = round(1000 / min(recovery), 3)
         result["status"] = "complete"
@@ -327,6 +332,7 @@ def main(argv=None):
             result["calibration"].setdefault("packets_sent", oracle.sent_packets)
             result["total_packets_sent"] = oracle.sent_packets
             oracle.close()
+
         try:
             with args.output.open("x", encoding="utf-8") as target:
                 json.dump(result, target, indent=2)

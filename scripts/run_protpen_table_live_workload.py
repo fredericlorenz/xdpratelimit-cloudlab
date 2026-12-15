@@ -31,6 +31,7 @@ def load_config(path):
         "rate_pps",
         "destination_port",
     }
+
     if (
         not isinstance(config, dict)
         or not required <= set(config)
@@ -43,6 +44,7 @@ def load_config(path):
         raise ValueError("workload is restricted to the CloudLab experiment link")
     if config["profile"] not in ("random", "probe"):
         raise ValueError("profile must be random or probe")
+
     config.setdefault("workers", 1)
     if (
         type(config["workers"]) is not int
@@ -50,6 +52,7 @@ def load_config(path):
         or (config["profile"] == "random" and config["workers"] != 1)
     ):
         raise ValueError("invalid worker count")
+
     for field, minimum, maximum in (
         ("keys", 1, 200000),
         ("packets_per_key", 1, 200000),
@@ -59,6 +62,7 @@ def load_config(path):
         value = config[field]
         if type(value) is not int or not minimum <= value <= maximum:
             raise ValueError(f"invalid {field}")
+
     if config["keys"] * config["packets_per_key"] * config["workers"] > 200000:
         raise ValueError("workload exceeds 200000 packets")
     if config["rate_pps"] and (
@@ -101,6 +105,7 @@ def run(config, expected, victim, sender, repository):
     interface = sender_interface(sender, config["sender_ip"])
     before = capture()
     verify_limiter(before, expected)
+
     command = [
         "sudo",
         "python3",
@@ -126,10 +131,12 @@ def run(config, expected, victim, sender, repository):
         "--workers",
         config["workers"],
     ]
+
     start = time.monotonic_ns()
     tx = json.loads(remote(sender, command))
     elapsed_ns = time.monotonic_ns() - start
     after = capture()
+
     sent, duration_ms = tx["sent"], tx["duration_ms"]
     if (
         type(sent) is not int
@@ -147,6 +154,7 @@ def run(config, expected, victim, sender, repository):
         )
     ):
         raise ValueError("sender did not transmit every packet")
+
     if (
         before["program_id"] != after["program_id"]
         or before["maps"] != after["maps"]
@@ -154,6 +162,7 @@ def run(config, expected, victim, sender, repository):
         or before["memory"] != after["memory"]
     ):
         raise ValueError("XDP attachment or limiter configuration changed")
+
     prior, current = before["counters"], after["counters"]
     global_delta = difference(prior["rl_stats"], current["rl_stats"])["0"]
     queue_delta = difference(prior["rl_queue_stats"], current["rl_queue_stats"])
@@ -167,6 +176,7 @@ def run(config, expected, victim, sender, repository):
     client_delta = difference(
         prior["rl_client_obs"], current["rl_client_obs"], ("passed", "dropped")
     )
+
     if (
         sum(item["rx"] for item in queue_delta.values()) != global_delta["rx"]
         or sum(global_delta[field] for field in ("passed", "dropped", "bypassed"))
@@ -174,6 +184,7 @@ def run(config, expected, victim, sender, repository):
         or global_delta["rx"] - global_delta["bypassed"] > sent
     ):
         raise ValueError("XDP accounting contains unmatched traffic")
+
     cold = table_delta["cold_miss_attempts"] if table_delta else 0
     return {
         "version": 1,
@@ -208,6 +219,7 @@ def main():
     parser.add_argument("--remote-repository", default="/local/repository")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+
     try:
         report = run(
             load_config(args.configuration),
@@ -216,6 +228,7 @@ def main():
             args.sender,
             args.remote_repository,
         )
+
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     except (

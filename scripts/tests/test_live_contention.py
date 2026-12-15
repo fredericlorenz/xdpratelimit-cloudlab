@@ -329,9 +329,11 @@ class LiveContentionTests(unittest.TestCase):
                 "limiter_rate_pps": 5000,
                 "limiter_burst": 1000,
             }
+
             for enabled, rate in ((False, 1000), (True, 700)):
                 trial = root / str(enabled)
                 trial.mkdir()
+
                 (trial / "verification.json").write_text(
                     json.dumps(
                         {
@@ -346,6 +348,7 @@ class LiveContentionTests(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
+
             output = root / "summary.json"
             sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
             import summarize_live_contention

@@ -15,6 +15,7 @@ class LiveNicTests(unittest.TestCase):
         self.assertEqual(live.load_config(path)["duration_seconds"], 60)
         limiter = root / "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml"
         expected = live.load_limiter_config(limiter, "table16")
+
         report = {
             "settings": {
                 "limiter": {
@@ -38,6 +39,7 @@ class LiveNicTests(unittest.TestCase):
                 ],
             },
         }
+
         live.verify_limiter(report, expected)
         report["settings"]["table"]["buckets"] = 64
         with self.assertRaisesRegex(ValueError, "attached limiter differs"):
@@ -48,6 +50,7 @@ class LiveNicTests(unittest.TestCase):
         path = root / "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml"
         expected = live.load_limiter_config(path, "clients-sketch")
         self.assertEqual((expected["sketch_rows"], expected["sketch_columns"]), (3, 64))
+
         report = {
             "settings": {
                 "limiter": {
@@ -76,6 +79,7 @@ class LiveNicTests(unittest.TestCase):
                 ],
             },
         }
+
         live.verify_limiter(report, expected)
         report["memory"]["maps"][1]["max_entries"] = 128
         with self.assertRaisesRegex(ValueError, "attached limiter differs"):

@@ -104,6 +104,7 @@ def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
         masks = nullspace_two([value for _, value in sample])
         if masks is None:
             continue
+
         support = [
             index for index, value in enumerate(vectors) if syndrome(value ^ base, masks) == 0
         ]
@@ -116,6 +117,7 @@ def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
             }
             if len(support) == len(vectors):
                 break
+
     if best is None:
         raise ValueError("no two-bit consensus class model found")
     return best
@@ -185,6 +187,7 @@ def make_schedules(
                 raise ValueError("requested source appeared in the training pool")
             continue
         sources.append(source)
+
         for class_index in range(4):
             port = choose_port(offset, class_index, masks, basis, rng)
             flow = {

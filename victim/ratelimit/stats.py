@@ -51,6 +51,23 @@ def counters(value):
     return {field: values.get(field, 0) for field in FIELDS}
 
 
+def decode(value, fields, fmt):
+    if isinstance(value, dict):
+        return {field: number(value[field]) for field in fields}
+    raw = bytes(int(byte, 16) if isinstance(byte, str) else byte for byte in value)
+    if len(raw) != struct.calcsize(fmt):
+        raise ValueError(f"incompatible audit ABI: {len(raw)} bytes for {fmt}")
+    return dict(zip(fields, struct.unpack(fmt, raw)))
+
+
+def one(value):
+    if isinstance(value, list):
+        if len(value) != 1:
+            raise ValueError("expected exactly one BPF object")
+        return value[0]
+    return value
+
+
 def format_row(slot, cpu, values):
     fields = " ".join(f"{name}={values[name]}" for name in FIELDS)
     return f"slot={slot} cpu={cpu} {fields}"
@@ -69,6 +86,7 @@ def map_entries(dump):
                 "program (bpftool -j map dump id MAP_ID)"
             )
         dump = dump[0]["elements"]
+
     if not isinstance(dump, list) or any(
         not isinstance(entry, dict) or "key" not in entry for entry in dump
     ):

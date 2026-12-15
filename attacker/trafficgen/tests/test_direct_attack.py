@@ -82,6 +82,7 @@ class ReplaySetTests(unittest.TestCase):
             "chaff_port": 1235,
             "candidate_network": "10.100.0.0/16",
         }
+
         document = {
             "schema_version": 1,
             "status": "complete",
@@ -95,6 +96,7 @@ class ReplaySetTests(unittest.TestCase):
                 }
             ],
         }
+
         settings = types.SimpleNamespace(
             **{
                 field: configuration[field]
@@ -103,10 +105,12 @@ class ReplaySetTests(unittest.TestCase):
             }
         )
         args = types.SimpleNamespace(candidate_network="10.100.0.0/16")
+
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "set.json"
             path.write_text(json.dumps(document), encoding="utf-8")
             self.assertEqual(len(load_set(path, args, settings)), 1)
+
             settings.source_port = 50001
             with self.assertRaisesRegex(ValueError, "source_port differs"):
                 load_set(path, args, settings)

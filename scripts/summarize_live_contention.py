@@ -14,6 +14,7 @@ def main(argv=None):
     parser.add_argument("--maximum-rate-difference", type=float, default=0.1)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
+
     groups = defaultdict(dict)
     invalid = []
     for path in args.results.glob("*/verification.json"):
@@ -23,6 +24,7 @@ def main(argv=None):
         if not report.get("valid"):
             invalid.append(str(path.parent))
             continue
+
         condition = report["condition"]
         key = (
             condition["queue_count"],
@@ -46,6 +48,7 @@ def main(argv=None):
         if rate_difference > args.maximum_rate_difference:
             invalid.append(f"non-comparable received rates for {key}")
             continue
+
         pairs.append(
             {
                 "condition": {
@@ -70,6 +73,7 @@ def main(argv=None):
                 ),
             }
         )
+
     grouped = defaultdict(list)
     for pair in pairs:
         condition = pair["condition"]
@@ -82,6 +86,7 @@ def main(argv=None):
             condition["limiter_burst"],
         )
         grouped[key].append(pair)
+
     variation = []
     for key, repetitions in sorted(grouped.items()):
         busy = [pair["busy_drop_delta"] for pair in repetitions]
@@ -110,6 +115,7 @@ def main(argv=None):
                 },
             }
         )
+
     report = {
         "valid": bool(pairs) and not invalid,
         "failures": invalid,

@@ -33,6 +33,7 @@ class LiveWorkloadTests(unittest.TestCase):
         expected = live.load_limiter_config(
             root / "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml", "table16"
         )
+
         stats = {field: 0 for field in live.PROTPEN_TABLE_STATS_FIELDS}
         before = {
             "program_id": 7,
@@ -66,6 +67,7 @@ class LiveWorkloadTests(unittest.TestCase):
                 "rl_client_obs": {},
             },
         }
+
         counts = dict.fromkeys(FIELDS, 0)
         counts.update(rx=20000, passed=19801, dropped=199, new_entries=19801, map_inserts=19801)
         after = {
@@ -79,6 +81,7 @@ class LiveWorkloadTests(unittest.TestCase):
                 "rl_client_obs": {},
             },
         }
+
         tx = json.dumps(
             {"sent": 20000, "duration_ms": 2000, "workers": [{"sent": 20000, "duration_ms": 2000}]}
         )
@@ -87,9 +90,11 @@ class LiveWorkloadTests(unittest.TestCase):
             patch.object(live, "remote", side_effect=[json.dumps(before), tx, json.dumps(after)]),
         ):
             report = live.run(config, expected, "victim", "sender", "/tmp/repository")
+
         self.assertEqual(report["xdp_ingress"], 20000)
         self.assertEqual(report["cold_guard_drop_fraction"], 199 / 20000)
         self.assertEqual(report["settings"]["table"]["buckets"], 16)
+
         with (
             patch.object(live, "sender_interface", return_value="eth2"),
             patch.object(live, "remote", return_value=json.dumps(before)) as remote,
@@ -97,6 +102,7 @@ class LiveWorkloadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "attached limiter differs"):
                 live.run(config, {**expected, "buckets": 64}, "victim", "sender", "/tmp/repository")
             self.assertEqual(remote.call_count, 1)
+
         incomplete = json.dumps({"sent": 20000, "duration_ms": 2000, "workers": []})
         with (
             patch.object(live, "sender_interface", return_value="eth2"),

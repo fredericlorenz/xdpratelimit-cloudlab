@@ -33,6 +33,7 @@ def load_config(path):
         raise ValueError("invalid client-workload fields")
     if config["version"] != 1 or config["kind"] != "protpen-table-clients":
         raise ValueError("unsupported client workload")
+
     victim = ipaddress.IPv4Address(config["victim_ip"])
     if not victim.is_private:
         raise ValueError("victim_ip must be a lab-private IPv4 address")
@@ -41,12 +42,14 @@ def load_config(path):
             raise ValueError(f"{field} must be 1024..65535")
     if config["service_port"] == config["validation_port"]:
         raise ValueError("service and validation ports must differ")
+
     duration = config["duration_seconds"]
     if type(duration) is not int or not 1 <= duration <= 120:
         raise ValueError("duration_seconds must be 1..120")
     clients = config["clients"]
     if not isinstance(clients, list) or not 1 <= len(clients) <= 8:
         raise ValueError("clients must contain 1..8 sources")
+
     sources = set()
     total_packets = 0
     for client in clients:
@@ -57,10 +60,12 @@ def load_config(path):
             "packets_per_period",
         }:
             raise ValueError("each client needs source, class, period_ms, packets_per_period")
+
         source = ipaddress.IPv4Address(client["source"])
         if source == victim or not source.is_private or str(source) in sources:
             raise ValueError("client sources must be distinct private addresses")
         sources.add(str(source))
+
         if client["class"] not in ("normal", "over-limit"):
             raise ValueError("client class must be normal or over-limit")
         if (
@@ -71,6 +76,7 @@ def load_config(path):
         ):
             raise ValueError("invalid client period or packet count")
         total_packets += (duration * 1000 // client["period_ms"] + 1) * client["packets_per_period"]
+
     if total_packets > 100000:
         raise ValueError("workload exceeds 100000 packets")
     return config, hashlib.sha256(raw).hexdigest()
@@ -98,6 +104,7 @@ def send(config, digest, trial_id, validate, ready_file=None):
                 sock.bind((source, 0))
                 period = client["period_ms"] / 1000
                 rounds = int(config["duration_seconds"] / period)
+
                 for step in range(rounds):
                     delay = start + step * period - time.monotonic()
                     if delay > 0:
@@ -123,6 +130,7 @@ def send(config, digest, trial_id, validate, ready_file=None):
     threads = [threading.Thread(target=worker, args=(client,)) for client in config["clients"]]
     if ready_file:
         ready_file.write_text(str(started), encoding="utf-8")
+
     try:
         for thread in threads:
             thread.start()
@@ -136,6 +144,7 @@ def send(config, digest, trial_id, validate, ready_file=None):
     finally:
         if ready_file:
             ready_file.unlink(missing_ok=True)
+
     return {
         "version": 2,
         "kind": "protpen-table-client-sent",
@@ -153,12 +162,14 @@ def receive(config, digest, trial_id, ready_file):
     seen = {source: set() for source in sources}
     by_second = {source: [0] * config["duration_seconds"] for source in sources}
     unexpected = 0
+
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
         sock.bind((config["victim_ip"], config["service_port"]))
         sock.settimeout(0.2)
         if ready_file:
             ready_file.write_text(str(trial_id), encoding="utf-8")
+
         try:
             startup_deadline = time.monotonic() + 30
             deadline = None
@@ -170,6 +181,7 @@ def receive(config, digest, trial_id, ready_file):
                 if len(payload) != PACKET.size:
                     unexpected += 1
                     continue
+
                 magic, observed_trial, sequence, second = PACKET.unpack(payload)
                 if (
                     magic != MAGIC
@@ -187,6 +199,7 @@ def receive(config, digest, trial_id, ready_file):
         finally:
             if ready_file:
                 ready_file.unlink(missing_ok=True)
+
     if deadline is None:
         raise ValueError("no client packets received")
     return {
@@ -200,7 +213,7 @@ def receive(config, digest, trial_id, ready_file):
     }
 
 
-def compare(config, digest, sent, received, xdp=None, attack=None, pressure=None):
+def check_reports(config, digest, sent, received):
     if (
         sent.get("kind") != "protpen-table-client-sent"
         or received.get("kind") != "protpen-table-client-received"
@@ -210,13 +223,14 @@ def compare(config, digest, sent, received, xdp=None, attack=None, pressure=None
         or received.get("unexpected") != 0
     ):
         raise ValueError("client reports have different trials, configurations, or traffic")
+
     sources = {client["source"] for client in config["clients"]}
     if set(sent["counts"]) != sources or set(received["counts"]) != sources:
         raise ValueError("client reports do not cover the configured sources")
     elapsed_ns = sent.get("elapsed_ns")
     if type(elapsed_ns) is not int or elapsed_ns <= 0:
         raise ValueError("sender elapsed time is missing")
-    result = []
+
     timed = (
         sent.get("version") == 2
         or received.get("version") == 2
@@ -230,6 +244,11 @@ def compare(config, digest, sent, received, xdp=None, attack=None, pressure=None
         or set(received.get("by_second", {})) != sources
     ):
         raise ValueError("client time bins are incomplete")
+    return sources, elapsed_ns, timed
+
+
+def client_service(config, sent, received, elapsed_ns, timed):
+    result = []
     for client in config["clients"]:
         source = client["source"]
         offered = sent["counts"].get(source)
@@ -241,6 +260,7 @@ def compare(config, digest, sent, received, xdp=None, attack=None, pressure=None
             or not 0 <= admitted <= offered
         ):
             raise ValueError(f"invalid packet counts for {source}")
+
         result.append(
             {
                 "source": source,
@@ -252,6 +272,7 @@ def compare(config, digest, sent, received, xdp=None, attack=None, pressure=None
                 "received_pps": admitted * 1e9 / elapsed_ns,
             }
         )
+
         if timed:
             sent_bins = sent["by_second"][source]
             received_bins = received["by_second"][source]
@@ -268,116 +289,145 @@ def compare(config, digest, sent, received, xdp=None, attack=None, pressure=None
                 raise ValueError(f"client time bins disagree for {source}")
             result[-1]["sent_by_second"] = sent_bins
             result[-1]["received_by_second"] = received_bins
+    return result
+
+
+def pressure_windows(config, sent, pressure, result):
+    workload = pressure.get("configuration", {})
+    start = pressure.get("start_monotonic_ns")
+    end = pressure.get("end_monotonic_ns")
+    client_start = sent.get("start_monotonic_ns")
+
+    if (
+        not isinstance(workload, dict)
+        or pressure.get("kind") != "protpen-table-paced-pressure"
+        or pressure.get("trial_id") != sent["trial_id"]
+        or workload.get("profile") != "random"
+        or workload.get("victim_ip") != config["victim_ip"]
+        or workload.get("sender_ip") != "10.77.0.2"
+        or workload.get("keys") != 20000
+        or workload.get("packets_per_key") != 1
+        or workload.get("rate_pps") != 10000
+        or workload.get("destination_port") != 12346
+        or workload.get("workers") != 1
+        or type(pressure.get("sent")) is not int
+        or pressure["sent"] != 20000
+        or type(client_start) is not int
+        or type(start) is not int
+        or type(end) is not int
+        or not client_start + 5_000_000_000
+        <= start
+        < end
+        <= client_start + (config["duration_seconds"] - 5) * 1_000_000_000
+    ):
+        raise ValueError("paced pressure is unmatched or outside client window")
+
+    first = (start - client_start) // 1_000_000_000
+    last = (end - client_start - 1) // 1_000_000_000
+    windows = {
+        "before": range(first),
+        "overlap": range(first, last + 1),
+        "after": range(last + 1, config["duration_seconds"]),
+    }
+    for client in result:
+        client["windows"] = {}
+        for name, seconds in windows.items():
+            offered = sum(client["sent_by_second"][i] for i in seconds)
+            admitted = sum(client["received_by_second"][i] for i in seconds)
+            client["windows"][name] = {
+                "sent": offered,
+                "received": admitted,
+                "service_fraction": admitted / offered if offered else None,
+            }
+
+    return {
+        "sent": pressure["sent"],
+        "start_after_client_ms": (start - client_start) / 1e6,
+        "end_after_client_ms": (end - client_start) / 1e6,
+        "overlapping_seconds": list(range(first, last + 1)),
+    }
+
+
+def attack_packet_count(sent, attack, xdp):
+    if (
+        attack.get("schema_version") != 2
+        or attack.get("trial_id") != sent["trial_id"]
+        or attack.get("target_source") != "10.77.0.2"
+        or attack.get("chaff_profile") != "steered"
+        or attack.get("within_deadline") is not True
+        or xdp is None
+    ):
+        raise ValueError("attack report does not match the client trial")
+
+    attack_packets = 0
+    for field in ("warmup_sent", "chaff_sent", "retry_sent"):
+        value = attack.get(field)
+        if type(value) is not int or value < 0:
+            raise ValueError("attack report lacks packet counts")
+        attack_packets += value
+    if attack_packets == 0:
+        raise ValueError("attack report has no packets")
+    return attack_packets
+
+
+def check_xdp_accounting(report, result, sources, xdp, attack_packets, pressure):
+    totals = xdp["totals"]
+    observations = xdp["clients"]
+    if (
+        xdp.get("kind") != "protpen-table-live-nic"
+        or totals["rx"] - totals["bypassed"]
+        != sum(client["sent"] for client in result) + attack_packets
+        or set(observations) != sources
+    ):
+        raise ValueError("sender, receiver, and XDP packet counts disagree")
+
+    for client in result:
+        observed = observations[client["source"]]
+        passed, dropped = observed["passed"], observed["dropped"]
+        if (
+            type(passed) is not int
+            or type(dropped) is not int
+            or passed < client["received"]
+            or dropped < 0
+            or passed + dropped != client["sent"]
+        ):
+            raise ValueError("client XDP decisions disagree with sender and receiver")
+
+        client["xdp_passed"] = passed
+        client["xdp_dropped"] = dropped
+        client["post_xdp_loss"] = passed - client["received"]
+
+    if pressure is not None:
+        passed = totals["passed"] - sum(client["xdp_passed"] for client in result)
+        dropped = totals["dropped"] - sum(client["xdp_dropped"] for client in result)
+        if passed < 0 or dropped < 0 or passed + dropped != pressure["sent"]:
+            raise ValueError("paced pressure XDP decisions disagree with sender")
+        report["pressure"].update(xdp_passed=passed, xdp_dropped=dropped)
+    report["xdp_packet_accounting"] = "matched"
+
+
+def compare(config, digest, sent, received, xdp=None, attack=None, pressure=None):
+    sources, elapsed_ns, timed = check_reports(config, digest, sent, received)
+    result = client_service(config, sent, received, elapsed_ns, timed)
     report = {
         "version": 2 if timed else 1,
         "kind": "protpen-table-client-service",
         "trial_id": sent["trial_id"],
         "clients": result,
     }
+
     attack_packets = 0
     if pressure is not None:
         if attack is not None or not timed or xdp is None:
             raise ValueError("paced pressure requires timed clients and XDP evidence")
-        workload = pressure.get("configuration", {})
-        start = pressure.get("start_monotonic_ns")
-        end = pressure.get("end_monotonic_ns")
-        client_start = sent.get("start_monotonic_ns")
-        if (
-            not isinstance(workload, dict)
-            or pressure.get("kind") != "protpen-table-paced-pressure"
-            or pressure.get("trial_id") != sent["trial_id"]
-            or workload.get("profile") != "random"
-            or workload.get("victim_ip") != config["victim_ip"]
-            or workload.get("sender_ip") != "10.77.0.2"
-            or workload.get("keys") != 20000
-            or workload.get("packets_per_key") != 1
-            or workload.get("rate_pps") != 10000
-            or workload.get("destination_port") != 12346
-            or workload.get("workers") != 1
-            or type(pressure.get("sent")) is not int
-            or pressure["sent"] != 20000
-            or type(client_start) is not int
-            or type(start) is not int
-            or type(end) is not int
-            or not client_start + 5_000_000_000
-            <= start
-            < end
-            <= client_start + (config["duration_seconds"] - 5) * 1_000_000_000
-        ):
-            raise ValueError("paced pressure is unmatched or outside client window")
-        first = (start - client_start) // 1_000_000_000
-        last = (end - client_start - 1) // 1_000_000_000
-        report["pressure"] = {
-            "sent": pressure["sent"],
-            "start_after_client_ms": (start - client_start) / 1e6,
-            "end_after_client_ms": (end - client_start) / 1e6,
-            "overlapping_seconds": list(range(first, last + 1)),
-        }
-        windows = {
-            "before": range(first),
-            "overlap": range(first, last + 1),
-            "after": range(last + 1, config["duration_seconds"]),
-        }
-        for client in result:
-            client["windows"] = {}
-            for name, seconds in windows.items():
-                offered = sum(client["sent_by_second"][i] for i in seconds)
-                admitted = sum(client["received_by_second"][i] for i in seconds)
-                client["windows"][name] = {
-                    "sent": offered,
-                    "received": admitted,
-                    "service_fraction": admitted / offered if offered else None,
-                }
+        report["pressure"] = pressure_windows(config, sent, pressure, result)
         attack_packets = pressure["sent"]
     if attack is not None:
-        if (
-            attack.get("schema_version") != 2
-            or attack.get("trial_id") != sent["trial_id"]
-            or attack.get("target_source") != "10.77.0.2"
-            or attack.get("chaff_profile") != "steered"
-            or attack.get("within_deadline") is not True
-            or xdp is None
-        ):
-            raise ValueError("attack report does not match the client trial")
-        for field in ("warmup_sent", "chaff_sent", "retry_sent"):
-            value = attack.get(field)
-            if type(value) is not int or value < 0:
-                raise ValueError("attack report lacks packet counts")
-            attack_packets += value
-        if attack_packets == 0:
-            raise ValueError("attack report has no packets")
+        attack_packets = attack_packet_count(sent, attack, xdp)
         report["attack_packets"] = attack_packets
+
     if xdp is not None:
-        totals = xdp["totals"]
-        observations = xdp["clients"]
-        if (
-            xdp.get("kind") != "protpen-table-live-nic"
-            or totals["rx"] - totals["bypassed"]
-            != sum(client["sent"] for client in result) + attack_packets
-            or set(observations) != sources
-        ):
-            raise ValueError("sender, receiver, and XDP packet counts disagree")
-        for client in result:
-            observed = observations[client["source"]]
-            passed, dropped = observed["passed"], observed["dropped"]
-            if (
-                type(passed) is not int
-                or type(dropped) is not int
-                or passed < client["received"]
-                or dropped < 0
-                or passed + dropped != client["sent"]
-            ):
-                raise ValueError("client XDP decisions disagree with sender and receiver")
-            client["xdp_passed"] = passed
-            client["xdp_dropped"] = dropped
-            client["post_xdp_loss"] = passed - client["received"]
-        if pressure is not None:
-            passed = totals["passed"] - sum(client["xdp_passed"] for client in result)
-            dropped = totals["dropped"] - sum(client["xdp_dropped"] for client in result)
-            if passed < 0 or dropped < 0 or passed + dropped != pressure["sent"]:
-                raise ValueError("paced pressure XDP decisions disagree with sender")
-            report["pressure"].update(xdp_passed=passed, xdp_dropped=dropped)
-        report["xdp_packet_accounting"] = "matched"
+        check_xdp_accounting(report, result, sources, xdp, attack_packets, pressure)
     return report
 
 
@@ -395,8 +445,10 @@ def main():
     parser.add_argument("--pressure-report", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+
     try:
         config, digest = load_config(args.configuration)
+
         if args.action == "compare":
             if not args.sent or not args.received:
                 raise ValueError("compare requires --sent and --received")
@@ -423,6 +475,7 @@ def main():
                 if args.action == "send"
                 else receive(config, digest, args.trial_id, args.ready_file)
             )
+
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:

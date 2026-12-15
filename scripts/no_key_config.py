@@ -7,11 +7,7 @@ import re
 
 import yaml
 
-from experiment_config import (
-    IRQ_MATCH_MODES,
-    LOCAL_LRU_MODES,
-    MAP_MODES,
-    TRANSFORMS,
+from config_checks import (
     fail,
     require_bool,
     require_int,
@@ -19,6 +15,7 @@ from experiment_config import (
     require_mapping,
     require_string,
 )
+from experiment_config import IRQ_MATCH_MODES, LOCAL_LRU_MODES, MAP_MODES, TRANSFORMS
 
 WORKFLOW_MODES = {
     "direct",
@@ -46,6 +43,7 @@ WORKFLOW_COMMON_FIELDS = (
     "chaff_packets_per_key",
     "max_online_packets",
 )
+
 PROFILE_FIELDS = {
     "quiet_ms": "quiet_ms",
     "rounds": "rounds",
@@ -84,6 +82,7 @@ STAGE_FIELDS = {
     },
     "blind": {"blind": {"sizes": "blind_sizes", "trials": "blind_trials"}},
 }
+
 RANK_DEFAULTS = {
     "rank_trials": 500,
     "rank_subset_size": 64,

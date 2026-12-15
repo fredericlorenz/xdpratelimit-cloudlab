@@ -47,11 +47,13 @@ def capture(program_id):
     program = bpftool("prog", "show", "id", program_id)
     if program.get("id") != program_id or not program.get("map_ids"):
         raise ValueError("program ID or map list is missing")
+
     maps = []
     for map_id in program["map_ids"]:
         info = bpftool("map", "show", "id", map_id)
         if info.get("id") != map_id or not isinstance(info.get("bytes_memlock"), int):
             raise ValueError(f"map {map_id} lacks a measured memory charge")
+
         maps.append(
             {
                 key: info[key]
@@ -67,6 +69,7 @@ def capture(program_id):
                 )
             }
         )
+
     if len({item["id"] for item in maps}) != len(maps):
         raise ValueError("duplicate map IDs in program")
     return {
@@ -90,16 +93,19 @@ def load_config(path):
         raise ValueError("expected version, kind, maximum_deviation_percent, conditions")
     if document["version"] != 1 or document["kind"] != "protpen-table-equal-memory":
         raise ValueError("unsupported comparison configuration")
+
     deviation = document["maximum_deviation_percent"]
     if type(deviation) not in (int, float) or not 0 <= deviation <= 100:
         raise ValueError("maximum_deviation_percent must be 0..100")
     conditions = document["conditions"]
     if not isinstance(conditions, list) or len(conditions) < 2:
         raise ValueError("at least two conditions are required")
+
     names = set()
     for condition in conditions:
         if not isinstance(condition, dict) or set(condition) != {"name", "report", "active_cpus"}:
             raise ValueError("each condition needs name, report, active_cpus")
+
         name, report = condition["name"], condition["report"]
         if (
             not isinstance(name, str)
@@ -123,6 +129,7 @@ def compare(document, config_dir):
         maps = report.get("maps")
         if report.get("kind") != "bpf-map-memory" or not isinstance(maps, list):
             raise ValueError(f"invalid memory report for {item['name']}")
+
         possible_cpus = report.get("possible_cpus")
         if (
             type(possible_cpus) is not int
@@ -130,6 +137,7 @@ def compare(document, config_dir):
             or item["active_cpus"] > possible_cpus
         ):
             raise ValueError(f"invalid CPU counts for {item['name']}")
+
         if (
             not maps
             or len({entry["id"] for entry in maps}) != len(maps)
@@ -139,9 +147,11 @@ def compare(document, config_dir):
             )
         ):
             raise ValueError(f"invalid map charges for {item['name']}")
+
         total = sum(entry["bytes_memlock"] for entry in maps)
         if total <= 0 or report.get("total_bytes_memlock") != total:
             raise ValueError(f"memory total mismatch for {item['name']}")
+
         state = [entry for entry in maps if entry.get("name") == "rl_state"]
         if len(state) != 1:
             raise ValueError(f"expected one rl_state map for {item['name']}")
@@ -149,10 +159,12 @@ def compare(document, config_dir):
         flags = state[0].get("flags")
         if type(capacity) is not int or capacity < 1 or type(flags) is not int:
             raise ValueError(f"invalid state capacity for {item['name']}")
+
         local_lru = bool(flags & 2)  # BPF_F_NO_COMMON_LRU
         if local_lru and capacity % possible_cpus:
             raise ValueError(f"local LRU size is not CPU-aligned for {item['name']}")
         effective = capacity // possible_cpus * item["active_cpus"] if local_lru else capacity
+
         conditions.append(
             {
                 "name": item["name"],
@@ -164,6 +176,7 @@ def compare(document, config_dir):
                 "active_cpus": item["active_cpus"],
             }
         )
+
     totals = [item["bytes_memlock"] for item in conditions]
     deviation = 100 * (max(totals) - min(totals)) / min(totals)
     return {
@@ -185,6 +198,7 @@ def main():
     compare_parser.add_argument("configuration", type=Path)
     compare_parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+
     try:
         if args.action == "capture":
             if args.program_id < 1:
@@ -193,12 +207,14 @@ def main():
         else:
             document = load_config(args.configuration)
             report = compare(document, ROOT)
+
         output = json.dumps(report, indent=2) + "\n"
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(output, encoding="utf-8")
         else:
             sys.stdout.write(output)
+
         if args.action == "compare" and not report["within_budget"]:
             return 1
         return 0

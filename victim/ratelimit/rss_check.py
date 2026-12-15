@@ -89,14 +89,17 @@ def queue_map_id(interface):
         if len(matching) != 1:
             raise ValueError("expected exactly one bpftool network entry for interface")
         (network,) = matching
+
     programs = network.get("xdp", [])
     if isinstance(programs, dict):
         programs = [programs]
     if len(programs) != 1:
         raise ValueError("expected exactly one attached XDP program")
+
     program = bpf("prog", "show", "id", programs[0]["id"])
     if isinstance(program, list):
         (program,) = program
+
     matches = []
     for map_id in program.get("map_ids", []):
         info = bpf("map", "show", "id", map_id)
@@ -131,6 +134,7 @@ def main():
     parser.add_argument(
         "--output-dir", type=Path, default=Path(os.environ.get("RSS_DIR", "/tmp/rss-check"))
     )
+
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("prepare", "replace"):
         commands.add_parser(command)
@@ -140,12 +144,14 @@ def main():
     )
     apply = commands.add_parser("apply", help="apply a queue-0, queue-1 or four-queue table")
     apply.add_argument("table", choices=("zero", "one", "balanced"))
+
     for command in ("before", "report", "compare"):
         sub = commands.add_parser(command)
         sub.add_argument("label")
         if command != "before":
             sub.add_argument("--expected", type=int, default=256)
             sub.add_argument("--expected-queue", type=int)
+
     args = parser.parse_args()
     if hasattr(args, "label") and (
         not args.label
@@ -163,16 +169,19 @@ def main():
     try:
         if args.command != "compare" and args.interface is None:
             args.interface = default_interface()
+
         if args.command == "prepare":
             run(["git", "-C", str(BASE), "rev-parse", "HEAD"])
             run(["make", "-B", "-C", str(BASE)])
         if args.command in ("prepare", "replace"):
             attach(args.interface)
+
         if args.command == "prepare":
             privileged("bpftool", "net", "show", "dev", args.interface)
             for option in ("-i", "-l", "-k"):
                 privileged("ethtool", option, args.interface)
             privileged("ethtool", "-n", args.interface, "rx-flow-hash", "udp4")
+
             feature_file = Path("/sys/class/net") / args.interface / "device/features"
             if feature_file.is_file():
                 bits = feature_file.read_text().strip()
@@ -186,6 +195,7 @@ def main():
                 args.output_dir / f"rss-{args.label}-table.txt",
                 privileged("ethtool", "-x", args.interface, capture=True).stdout,
             )
+
             save(
                 args.output_dir / f"rss-{args.label}-before.json",
                 privileged(

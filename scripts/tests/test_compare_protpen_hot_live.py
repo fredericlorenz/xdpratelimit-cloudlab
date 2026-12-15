@@ -18,6 +18,7 @@ def pair():
         "map_mode": 1,
         "sketch_rows": 0,
     }
+
     base = {
         "kind": "protpen-table-live-workload",
         "configuration": workload,
@@ -44,6 +45,7 @@ def pair():
         },
         "protpen_table_stats": {"promotions": 1, "protected_pass": 0, "protected_drop": 199989},
     }
+
     table, sketch = base, copy.deepcopy(base)
     sketch["settings"]["program_variant"] = "sketch"
     sketch["settings"]["table"]["buckets"] = 0

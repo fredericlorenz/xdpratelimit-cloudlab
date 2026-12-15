@@ -97,6 +97,7 @@ def prune_redundant(indices, measure, validate):
     """Remove tuples whose absence preserves strict continuous eviction."""
     selected = list(indices)
     rounds = []
+
     while len(selected) > 1:
         attempts = []
         removable = []
@@ -110,6 +111,7 @@ def prune_redundant(indices, measure, validate):
                 "candidate_size": len(candidate),
                 "isolated_admissions": isolated,
             }
+
             if all(isolated):
                 continuous = list(validate(candidate))
                 if not continuous or any(type(value) is not bool for value in continuous):

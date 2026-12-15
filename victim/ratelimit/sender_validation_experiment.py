@@ -160,6 +160,7 @@ def run_budget(args):
 def run_handshake(args):
     samples = []
     admission = None
+
     for index in range(args.samples):
         client = Client(
             args.sources[0], args.destination, args.port, args.interface, args.timeout_ms
@@ -170,6 +171,7 @@ def run_handshake(args):
             accepted, response_ns = client.response(cookie)
             handshake_ns = time.monotonic_ns() - handshake_started
             application_reply, application_ns = client.probe()
+
             samples.append(
                 {
                     "application_reply_received": application_reply,
@@ -180,6 +182,7 @@ def run_handshake(args):
                     "ack_received": accepted,
                 }
             )
+
             if admission is None:
                 admission = {
                     "source": args.sources[0],
@@ -192,6 +195,7 @@ def run_handshake(args):
                 }
         finally:
             client.close()
+
         if index + 1 < args.samples:
             time.sleep(args.pace_ms / 1000)
 

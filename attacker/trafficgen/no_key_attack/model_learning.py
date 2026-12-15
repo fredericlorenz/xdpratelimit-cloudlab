@@ -77,6 +77,7 @@ def calibrate_group_size(oracle, pool, rng, label, rows, pilot_count=25):
             test_random_group(oracle, pool, size, rng, f"{label}-bracket-{size}") for _ in range(6)
         ]
         passed = sum(row["admitted"] for row in outcomes)
+
         rows.append(
             {
                 "phase": "bracket",
@@ -85,6 +86,7 @@ def calibrate_group_size(oracle, pool, rng, label, rows, pilot_count=25):
                 "trials": len(outcomes),
             }
         )
+
         if 2 <= passed <= 4:
             center = size
             break
@@ -158,6 +160,7 @@ def confirmed_batch(oracle, pool, ranking, sizes, label):
             raise ValueError("confirmation size exceeds the ranking")
         indices = sorted(index for index, _ in ranking[:size])
         flows = [pool[index] for index in indices]
+
         isolated = [
             bool(observed_call(oracle, oracle.trial, flows, f"{label}-{size}-isolated"))
             for _ in range(3)
@@ -172,6 +175,7 @@ def confirmed_batch(oracle, pool, ranking, sizes, label):
             if all(isolated)
             else []
         )
+
         checks.append(
             {
                 "size": size,
@@ -199,6 +203,7 @@ def fit_candidates(
         selected = [batch[index] for index, _ in ranking[:count]]
         vectors = [tuple_vector(asdict(flow), network) for flow in selected]
         fit_seed = seed ^ (first_count << 16) ^ (second_count << 8) ^ count
+
         try:
             fit = fit_consensus(
                 vectors, attempts=attempts, base_count=12, sample_size=34, seed=fit_seed
@@ -206,6 +211,7 @@ def fit_candidates(
         except ValueError as error:
             fitted.append({"selected_keys": count, "error": str(error)})
             continue
+
         support = len(fit["support"])
         fitted.append(
             {
@@ -218,6 +224,7 @@ def fit_candidates(
                 "eligible": support >= math.ceil(minimum * count),
             }
         )
+
     eligible = [row for row in fitted if row.get("eligible")]
     eligible.sort(key=lambda row: (-row["score"], -row["support_fraction"], -row["selected_keys"]))
     return fitted, eligible

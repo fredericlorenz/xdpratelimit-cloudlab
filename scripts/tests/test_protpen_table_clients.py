@@ -87,6 +87,7 @@ class ClientWorkloadTests(unittest.TestCase):
         config, digest = load_config(path)
         self.assertEqual(len(config["clients"]), 4)
         sources = [client["source"] for client in config["clients"]]
+
         sent = {
             "kind": "protpen-table-client-sent",
             "trial_id": 7,
@@ -101,6 +102,7 @@ class ClientWorkloadTests(unittest.TestCase):
             "unexpected": 0,
             "counts": dict.fromkeys(sources, 8),
         }
+
         observations = {source: {"passed": 8, "dropped": 2} for source in sources}
         report = compare(
             config,
@@ -116,6 +118,7 @@ class ClientWorkloadTests(unittest.TestCase):
         self.assertTrue(all(client["service_fraction"] == 0.8 for client in report["clients"]))
         self.assertEqual(report["xdp_packet_accounting"], "matched")
         self.assertEqual(report["clients"][0]["xdp_dropped"], 2)
+
         attack = {
             "schema_version": 2,
             "trial_id": 7,
@@ -126,6 +129,7 @@ class ClientWorkloadTests(unittest.TestCase):
             "chaff_sent": 512,
             "retry_sent": 1,
         }
+
         combined = compare(
             config,
             digest,
@@ -139,6 +143,7 @@ class ClientWorkloadTests(unittest.TestCase):
             attack,
         )
         self.assertEqual(combined["attack_packets"], 524)
+
         observations[sources[0]]["dropped"] = 3
         with self.assertRaisesRegex(ValueError, "client XDP decisions disagree"):
             compare(
@@ -153,6 +158,7 @@ class ClientWorkloadTests(unittest.TestCase):
                 },
                 attack,
             )
+
         observations[sources[0]]["dropped"] = 2
         with self.assertRaisesRegex(ValueError, "XDP packet counts disagree"):
             compare(
@@ -166,6 +172,7 @@ class ClientWorkloadTests(unittest.TestCase):
                     "clients": observations,
                 },
             )
+
         received["counts"][sources[0]] = 11
         with self.assertRaisesRegex(ValueError, "invalid packet counts"):
             compare(config, digest, sent, received)

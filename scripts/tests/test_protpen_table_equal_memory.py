@@ -72,6 +72,7 @@ class EqualMemoryTests(unittest.TestCase):
                         }
                     )
                 )
+
             document = {
                 "version": 1,
                 "kind": "protpen-table-equal-memory",
@@ -81,8 +82,10 @@ class EqualMemoryTests(unittest.TestCase):
                     for name in ("lru", "table")
                 ],
             }
+
             report = memory.compare(document, root)
             self.assertTrue(report["within_budget"])
             self.assertEqual(report["conditions"][0]["effective_active_capacity"], 32)
+
             document["maximum_deviation_percent"] = 4
             self.assertFalse(memory.compare(document, root)["within_budget"])

@@ -251,6 +251,7 @@ class VerifierTests(unittest.TestCase):
             "validation_pps": 100,
             "validation_burst": 20,
         }
+
         samples = [
             {
                 "ack_received": True,
@@ -260,6 +261,7 @@ class VerifierTests(unittest.TestCase):
             }
             for value in (200, 300)
         ]
+
         transcript = {
             "schema_version": 1,
             "trial_id": 4,
@@ -268,6 +270,7 @@ class VerifierTests(unittest.TestCase):
             "reply_capable_admissions": [{"source": "10.77.0.2"}],
             "cookie_replays": [],
         }
+
         report = verify(
             scenario,
             transcript,
@@ -280,11 +283,13 @@ class VerifierTests(unittest.TestCase):
                 insertions=1,
             ),
         )
+
         self.assertTrue(report["valid"])
         self.assertEqual(200, report["metrics"]["first_admission_protocol_exchange_ns"])
         self.assertEqual(
             300, report["metrics"]["established_source_protocol_exchange_ns"]["median"]
         )
+
         transcript["samples"].pop()
         self.assertFalse(
             verify(
