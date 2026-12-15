@@ -94,9 +94,10 @@ class TimingTrialTests(unittest.TestCase):
     @patch("run_trial.control_echo_endpoint", return_value=SimpleNamespace(returncode=0))
     @patch("run_trial.attach_and_export")
     @patch("run_trial.prepare_nodes")
+    @patch("run_trial.require_no_leftover_netem")
     @patch("run_trial.check_victim_routes")
     def test_timing_trial_runs_behind_the_echo_endpoint_and_records_both_reports(
-        self, _routes, _prepare, _attach, echo, _transfer, execute, check, verify, *_cleanup
+        self, _routes, _netem, _prepare, _attach, echo, _transfer, execute, check, verify, *_cleanup
     ):
         verify.return_value = {
             "placement_verification": {"valid": True},

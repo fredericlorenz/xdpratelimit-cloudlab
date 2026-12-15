@@ -58,6 +58,11 @@ CHAFF_MODES = {"steered", "random"}
 IRQ_MATCH_MODES = {"name", "ordinal"}
 ATTACK_TRAFFIC_FIELDS = ("warmup_packets", "retry_packets", "chaff")
 DEFAULT_SOURCE_BASE = ipaddress.IPv4Address("10.100.0.0")
+# The victim and attacker points delay that node's egress. attacker_ingress delays what the
+# attacker receives, so emulation on the attacker alone can cover both path directions.
+NETEM_POINTS = ("victim", "attacker", "attacker_ingress")
+# netem's implicit 1000-packet queue silently tail-drops longer bursts
+NETEM_DEFAULT_LIMIT_PACKETS = 100_000
 
 MATRIX_NAME_KEYS = {
     "limiter.map_mode": "mode",
@@ -96,6 +101,7 @@ ALLOWED_SECTIONS = {
         "irq_affinity",
         "expected_nic",
         "reply_capable_sources",
+        "netem",
     },
     "rss": {"input_transform", "apply_equal"},
     "limiter": {
@@ -146,7 +152,7 @@ OPTIONAL_SECTIONS = (
 )
 OPTIONAL_FIELDS = {
     "verification": {"map_memory_budget_bytes"},
-    "network": {"blackhole_routes", "expected_nic", "reply_capable_sources"},
+    "network": {"blackhole_routes", "expected_nic", "reply_capable_sources", "netem"},
     "limiter": {"entries_per_lru", "max_entries"}
     | VALIDATION_LIMITER_FIELDS
     | PROTECTED_STATE_LIMITER_FIELDS,
@@ -304,7 +310,36 @@ def validate_network(network):
             require_string(expected_nic[key], f"network.expected_nic.{key}")
         require_int(expected_nic["link_speed_mbps"], "network.expected_nic.link_speed_mbps", 1)
 
+    if "netem" in network:
+        validate_netem(network["netem"])
     return reply_sources
+
+
+def validate_netem(netem):
+    require_mapping(netem, "network.netem")
+    if not netem or set(netem) - set(NETEM_POINTS):
+        fail("network.netem must specify victim, attacker and/or attacker_ingress")
+
+    required = {"delay_ms", "jitter_us"}
+    for point, options in netem.items():
+        require_mapping(options, f"network.netem.{point}")
+        if not required <= set(options) <= required | {"limit_packets"}:
+            fail(f"network.netem.{point} requires delay_ms and jitter_us and allows limit_packets")
+
+        options.setdefault("limit_packets", NETEM_DEFAULT_LIMIT_PACKETS)
+        require_int(options["delay_ms"], f"network.netem.{point}.delay_ms", 1, 1000)
+        require_int(options["jitter_us"], f"network.netem.{point}.jitter_us", 0, 1_000_000)
+        require_int(
+            options["limit_packets"], f"network.netem.{point}.limit_packets", 1000, 1_000_000
+        )
+
+
+def emulated_rtt_bound_ms(network):
+    """Bound the round trip that netem adds by its delays plus four jitter widths."""
+    netem = network.get("netem", {})
+    delay = sum(options["delay_ms"] for options in netem.values())
+    jitter = sum(options["jitter_us"] for options in netem.values()) / 1000
+    return delay + 4 * jitter
 
 
 def validate_limiter(limiter):
@@ -457,6 +492,12 @@ def validate_trial(trial):
         for subnet in map(ipaddress.ip_network, derive_blackhole_routes(traffic, keys, base)):
             if not any(subnet.subnet_of(route) for route in routes):
                 fail(f"network.blackhole_routes do not cover generated sources in {subnet}")
+
+        # A reply delayed past the timeout would count as lost
+        bound = emulated_rtt_bound_ms(network)
+        for key in ("timeout_ms", "anchor_timeout_ms"):
+            if bound and timing[key] <= bound:
+                fail(f"timing.{key} must exceed the emulated round trip bound of {bound:g} ms")
     require_bool(trial["cleanup"]["detach"], "cleanup.detach")
 
     validation = trial.get("validation")

@@ -279,9 +279,10 @@ class ResultArchiveTests(unittest.TestCase):
 class RouteLifecycleTests(unittest.TestCase):
     @patch("run_trial.remove_victim_routes", return_value=["route removal failed"])
     @patch("run_trial.prepare_nodes", side_effect=run_trial.TrialError("attacker setup failed"))
+    @patch("run_trial.require_no_leftover_netem")
     @patch("run_trial.check_victim_routes")
     def test_failed_setup_attempts_route_cleanup_and_records_error(
-        self, check_routes, prepare, remove_routes
+        self, check_routes, _netem, prepare, remove_routes
     ):
         settings = defaults()
         controller = SimpleNamespace(
@@ -306,6 +307,59 @@ class RouteLifecycleTests(unittest.TestCase):
         check_routes.assert_called_once_with(controller, ["10.100.0.0/16"])
         prepare.assert_called_once()
         remove_routes.assert_called_once_with(controller, ["10.100.0.0/16"])
+
+    @patch("run_trial.remove_victim_routes")
+    @patch("run_trial.control_netem")
+    @patch("run_trial.attach_and_export", side_effect=run_trial.TrialError("attach failed"))
+    @patch("run_trial.prepare_nodes")
+    @patch("run_trial.require_no_leftover_netem")
+    @patch("run_trial.check_victim_routes")
+    def test_started_netem_is_restored_in_reverse_order_before_routes(
+        self, _check_routes, _leftover, _prepare, _attach, netem, remove_routes
+    ):
+        events = []
+
+        def record_netem(_controller, _settings, _remote_dir, point, action, **_options):
+            events.append((point, action))
+            return SimpleNamespace(returncode=0)
+
+        def record_routes(*_arguments):
+            events.append(("routes", "remove"))
+            return []
+
+        netem.side_effect = record_netem
+        remove_routes.side_effect = record_routes
+        settings = defaults()
+        settings["network"]["netem"] = {
+            "victim": {"delay_ms": 17, "jitter_us": 425, "limit_packets": 100_000},
+            "attacker": {"delay_ms": 17, "jitter_us": 425, "limit_packets": 100_000},
+        }
+        controller = SimpleNamespace(
+            hosts={"victim": "victim", "attacker": "attacker"},
+            settings={"remote_trial_root": "/tmp/xdp-rss-trials"},
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            passed, _ = run_trial.run_one_trial(
+                controller,
+                {"name": "netem", "settings": settings},
+                "commit",
+                {},
+                32,
+                Path(directory),
+            )
+
+        self.assertFalse(passed)
+        self.assertEqual(
+            [
+                ("victim", "start"),
+                ("attacker", "start"),
+                ("attacker", "stop"),
+                ("victim", "stop"),
+                ("routes", "remove"),
+            ],
+            events,
+        )
 
 
 if __name__ == "__main__":

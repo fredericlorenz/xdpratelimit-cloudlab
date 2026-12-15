@@ -21,6 +21,7 @@ REMOTE_HELPERS = [
     "scripts/remote/common.sh",
     "scripts/remote/prepare_victim.sh",
     "scripts/remote/prepare_attacker.sh",
+    "scripts/remote/netem_experiment.sh",
     "scripts/remote/attach_limiter.sh",
     "scripts/remote/echo_endpoint.sh",
     "scripts/remote/sender_aliases.sh",
@@ -40,6 +41,13 @@ REMOTE_HELPERS = [
     "attacker/trafficgen/analyze_timing.py",
     *NO_KEY_HELPERS,
 ]
+# Each emulation point is one netem instance: the node that carries it and the direction of that
+# node's experiment NIC it delays. Ingress delay uses an IFB device.
+NETEM_POINTS = {
+    "victim": ("victim", "egress"),
+    "attacker": ("attacker", "egress"),
+    "attacker_ingress": ("attacker", "ingress"),
+}
 
 
 class TrialError(RuntimeError):
@@ -228,6 +236,48 @@ def check_victim_routes(controller, routes):
         )
         if result.stdout.strip():
             raise TrialError(f"pre-existing victim route for {route}: {result.stdout.strip()}")
+
+
+def configured_netem_points(settings):
+    """Return the configured emulation points in start order."""
+    netem = settings["network"].get("netem", {})
+    return [point for point in NETEM_POINTS if point in netem]
+
+
+def control_netem(controller, settings, remote_dir, point, action, *, check=True):
+    role, direction = NETEM_POINTS[point]
+    repo = controller.settings["remote_repository"]
+    command = [
+        "bash",
+        f"{repo}/scripts/remote/netem_experiment.sh",
+        action,
+        remote_dir,
+        settings["network"][f"{role}_experiment_ip"],
+        direction,
+    ]
+    if action == "start":
+        netem = settings["network"]["netem"][point]
+        command += [netem["delay_ms"], netem["jitter_us"], netem["limit_packets"]]
+    return controller.remote_command(
+        role, command, f"{action} {direction} experiment netem", check=check
+    )
+
+
+def require_no_leftover_netem(controller, settings, remote_dir):
+    """Refuse to start on an experiment NIC that still carries an emulated delay."""
+    repo = controller.settings["remote_repository"]
+    for role in ("victim", "attacker"):
+        controller.remote_command(
+            role,
+            [
+                "bash",
+                f"{repo}/scripts/remote/netem_experiment.sh",
+                "check",
+                remote_dir,
+                settings["network"][f"{role}_experiment_ip"],
+            ],
+            "check experiment qdisc",
+        )
 
 
 def remove_victim_routes(controller, routes):

@@ -53,6 +53,22 @@ class TimingConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "do not cover generated sources in 10.103.0.0/16"):
             experiment_config.validate_trial(trial)
 
+    def test_timeouts_must_exceed_the_emulated_round_trip(self):
+        # Attacker egress and ingress together emulate both path directions
+        netem = {
+            "attacker": {"delay_ms": 17, "jitter_us": 300},
+            "attacker_ingress": {"delay_ms": 17, "jitter_us": 300},
+        }
+        trial = timing_trial(timeout_ms=36)
+        trial["network"]["netem"] = netem
+        with self.assertRaisesRegex(ValueError, "round trip bound of 36.4 ms"):
+            experiment_config.validate_trial(trial)
+
+        trial = timing_trial(timeout_ms=37)
+        trial["network"]["netem"] = netem
+        experiment_config.validate_trial(trial)
+        self.assertEqual(100_000, trial["network"]["netem"]["attacker_ingress"]["limit_packets"])
+
 
 if __name__ == "__main__":
     unittest.main()

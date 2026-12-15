@@ -26,6 +26,7 @@ FILES = [
     "scripts/remote/common.sh",
     "scripts/remote/prepare_victim.sh",
     "scripts/remote/prepare_attacker.sh",
+    "scripts/remote/netem_experiment.sh",
     "scripts/remote/attach_limiter.sh",
     "scripts/remote/echo_endpoint.sh",
     "scripts/remote/sender_aliases.sh",

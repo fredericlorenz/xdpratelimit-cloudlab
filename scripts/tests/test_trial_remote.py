@@ -72,5 +72,37 @@ class AttachTests(unittest.TestCase):
         self.assertEqual([0, 4096, "", "table"], command[-4:])
 
 
+class NetemTests(unittest.TestCase):
+    def test_netem_points_select_node_and_direction(self):
+        controller = SimpleNamespace(
+            settings={"remote_repository": "/repo"},
+            remote_command=Mock(return_value=SimpleNamespace(returncode=0)),
+        )
+        settings = {
+            "network": {
+                "victim_experiment_ip": "10.77.0.1",
+                "attacker_experiment_ip": "10.77.0.2",
+                "netem": {
+                    "attacker_ingress": {"delay_ms": 17, "jitter_us": 300, "limit_packets": 5000},
+                    "attacker": {"delay_ms": 17, "jitter_us": 300, "limit_packets": 100_000},
+                },
+            }
+        }
+        self.assertEqual(
+            ["attacker", "attacker_ingress"], trial_remote.configured_netem_points(settings)
+        )
+
+        trial_remote.control_netem(controller, settings, "/tmp/t/1", "attacker_ingress", "start")
+        role, command = controller.remote_command.call_args.args[:2]
+        self.assertEqual("attacker", role)
+        self.assertEqual(["start", "/tmp/t/1", "10.77.0.2", "ingress", 17, 300, 5000], command[2:])
+
+        trial_remote.control_netem(
+            controller, settings, "/tmp/t/1", "attacker_ingress", "stop", check=False
+        )
+        command = controller.remote_command.call_args.args[1]
+        self.assertEqual(["stop", "/tmp/t/1", "10.77.0.2", "ingress"], command[2:])
+
+
 if __name__ == "__main__":
     unittest.main()

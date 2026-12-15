@@ -39,9 +39,12 @@ from trial_remote import (
     check_victim_routes,
     cleanup_remote_trial,
     configure_sender_aliases,
+    configured_netem_points,
+    control_netem,
     detach,
     prepare_nodes,
     remove_victim_routes,
+    require_no_leftover_netem,
     verify_remote_sync,
     write_json,
 )
@@ -272,6 +275,16 @@ def cleanup_trial(controller, settings, trial_id, remote_dir, acquired):
         except (OSError, TrialError, subprocess.SubprocessError) as error:
             cleanup_errors.append(f"remove sender aliases: {error}")
 
+    for point in reversed(configured_netem_points(settings)):
+        if f"netem-{point}" not in acquired:
+            continue
+        try:
+            result = control_netem(controller, settings, remote_dir, point, "stop", check=False)
+            if result.returncode:
+                cleanup_errors.append(f"restore {point} qdisc exited with {result.returncode}")
+        except (OSError, TrialError, subprocess.SubprocessError) as error:
+            cleanup_errors.append(f"restore {point} qdisc: {error}")
+
     if "routes" in acquired:
         cleanup_errors.extend(
             remove_victim_routes(controller, settings["network"]["blackhole_routes"])
@@ -326,6 +339,7 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             raise ValidationComplete
 
         check_victim_routes(controller, settings["network"]["blackhole_routes"])
+        require_no_leftover_netem(controller, settings, remote_dir)
         acquired.add("routes")
         live_contention = "live_contention" in settings
         prepare_nodes(controller, settings, remote_dir, install_blackholes=not live_contention)
@@ -333,6 +347,11 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
         if "validation" in settings:
             configure_sender_aliases(controller, settings["network"], "add")
             acquired.add("aliases")
+
+        # The start step records its ownership before it changes the qdisc
+        for point in configured_netem_points(settings):
+            acquired.add(f"netem-{point}")
+            control_netem(controller, settings, remote_dir, point, "start")
 
         attach_and_export(
             controller, settings, trial_id, remote_dir, capacity["derived_max_entries"]
