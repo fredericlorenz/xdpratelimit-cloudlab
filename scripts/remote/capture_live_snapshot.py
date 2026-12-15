@@ -67,7 +67,16 @@ def main():
     if args.repository:
         sys.path.insert(0, str(args.repository / "victim/ratelimit"))
         from verify_attack import capture
-        snapshot["xdp_evidence"] = capture(attached_program_id(interface))
+        program_id = attached_program_id(interface)
+        for attempt in range(3):
+            try:
+                snapshot["xdp_evidence"] = capture(program_id)
+                break
+            except ValueError as error:
+                if (str(error) != "configuration or traffic counters changed during capture"
+                        or attempt == 2):
+                    raise
+                time.sleep(0.05)
     args.output.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
 
 
