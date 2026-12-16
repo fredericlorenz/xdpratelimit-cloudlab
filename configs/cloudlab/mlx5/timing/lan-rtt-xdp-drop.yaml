@@ -1,0 +1,96 @@
+version: 1
+
+# Does the shift need the chaff to pass XDP into the victim's network stack? With
+# limiter.burst 100 all 16 packets of a fresh candidate pass and reach the closed
+# UDP port. With burst 2 only the first two pass and XDP drops the other 14. The
+# owned probe flow keeps enough tokens for its two probes per trial. Bursts
+# alternate run by run.
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-rss-trials
+  results_directory: results/raw/cloudlab/mlx5/timing/lan-rtt-xdp-drop
+  command_timeout_seconds: 300
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  continue_on_failure: true
+  ssh_options:
+    - -o
+    - BatchMode=yes
+    - -o
+    - ConnectTimeout=10
+
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    # Covers the candidate pools of timing.seed 805-807 (10.101-10.103.0.0/16)
+    blackhole_routes: [10.100.0.0/14]
+    expected_nic:
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
+    irq_affinity:
+      enabled: true
+      name_pattern: "mlx5_comp{queue}@"
+      cpus: [0, 1, 2, 3]
+  rss:
+    input_transform: symmetric-or-xor
+    apply_equal: true
+  limiter:
+    rate_pps: 10000
+    burst: 100
+    entries_per_lru: 16
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.254
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 1
+    packets_per_key: 16
+    packet_size: 64
+    rate_pps: 100000
+    source_port: 50000
+    destination_port: 1234
+    dry_run_first: true
+  timing:
+    fresh_keys: true
+    paired_trials: false
+    blind_candidates: true
+    anchor_timeout_ms: 120
+    trials: 64
+    timeout_ms: 120
+    interval_ms: 5
+    burst_destination_port: 1235
+    seed: 805
+    permutations: 10000
+    alpha: 0.01
+    min_auc: 0.65
+    expect_effect: false
+    # Shuffles the candidate order per run. In index order, drift over a run made
+    # the same late candidates look like same-queue hits in every repeat.
+    order_seed: 1
+    # RSS spreads these keys over the receive CPUs, 80 to 160 each with 8 or 4
+    # queues. That is far more than each CPU's 16-entry LRU, so every measured
+    # candidate meets a full LRU rather than free entries.
+    prefill_keys: 640
+    rtt_source: kernel
+    probe_placement: middle
+  cleanup:
+    detach: true
+
+experiments:
+  - name: xdp-drop
+    matrix:
+      timing.seed: [805, 806, 807]
+      timing.order_seed: [1, 2, 3, 4]
+      limiter.burst: [100, 2]

@@ -19,7 +19,7 @@ python3 scripts/run_trial.py --victim cl-victim --attacker cl-sender \
   --config configs/cloudlab/mlx5/baseline/smoke.yaml --plan
 ```
 
-Remove `--plan` to execute. Start with `baseline/smoke.yaml`; use the [mitigation guide](../configs/cloudlab/mlx5/mitigations/README.md) for table, sketch, validation and client studies. Other mlx5 plans under `configs/cloudlab/mlx5/characterization/` vary queue count, capacity, map type and RSS prediction.
+Remove `--plan` to execute. Start with `baseline/smoke.yaml`; use the [mitigation guide](../configs/cloudlab/mlx5/mitigations/README.md) for table, sketch, validation and client studies. The [timing guide](../configs/cloudlab/mlx5/timing/README.md) covers the RTT timing and WAN emulation studies. Other mlx5 plans under `configs/cloudlab/mlx5/characterization/` vary queue count, capacity, map type and RSS prediction.
 
 ## What the controller checks
 

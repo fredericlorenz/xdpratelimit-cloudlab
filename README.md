@@ -4,6 +4,7 @@ This public repository contains the CloudLab profile, XDP limiter, traffic gener
 
 - [CloudLab runbook](cloudlab/README.md): setup, trial execution, and evidence checks.
 - [Mitigation studies](configs/cloudlab/mlx5/mitigations/README.md): sender validation, protected penalty table, and penalty sketch configurations.
+- [RTT timing studies](configs/cloudlab/mlx5/timing/README.md): what drives the blind-candidate RTT shift and whether the ranked candidates evict the target, on the LAN and behind emulated WAN paths.
 - [Limiter guide](victim/ratelimit/README.md): map modes, protection mechanisms, build, and inspection.
 - [Traffic generator guide](attacker/trafficgen/README.md): traffic profiles and RSS prediction.
 
