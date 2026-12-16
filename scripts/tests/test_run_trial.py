@@ -452,7 +452,10 @@ class IncompleteRunTests(unittest.TestCase):
         self.assertIn("KeyError", manifest["error"])
 
     def run_session(self, outcomes):
-        experiments = [{"name": f"trial-{index}", "settings": {}} for index in range(len(outcomes))]
+        experiments = [
+            {"name": f"trial-{index}", "experiment": f"trial-{index}", "settings": {}}
+            for index in range(len(outcomes))
+        ]
         calls = iter(outcomes)
 
         with tempfile.TemporaryDirectory() as directory:

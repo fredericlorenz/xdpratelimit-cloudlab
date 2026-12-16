@@ -25,6 +25,10 @@ def parser():
     cli.add_argument("--sequence-file", type=Path, required=True)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--cycles", type=int, default=100)
+    cli.add_argument(
+        "--prefix-sizes",
+        help="ascending candidate counts to test, for example 16,24,32",
+    )
     cli.add_argument("--measure-timing", action="store_true")
     cli.add_argument("--interface")
     cli.add_argument("--source")
@@ -34,6 +38,7 @@ def parser():
     cli.add_argument("--chaff-port", type=int)
     cli.add_argument("--flush-network")
     cli.add_argument("--flush-keys", type=int)
+    cli.add_argument("--seed", type=int)
     add_profile_options(cli)
     return cli
 
@@ -43,6 +48,22 @@ def validate_arguments(args):
         raise ValueError("cycles must be positive")
     if args.output.exists():
         raise ValueError("output path already exists")
+
+
+def parse_prefix_sizes(value):
+    if value is None:
+        return None
+
+    try:
+        sizes = [int(part) for part in value.split(",")]
+    except ValueError as error:
+        raise ValueError("prefix sizes must be comma-separated integers") from error
+
+    if not sizes or any(size < 1 for size in sizes):
+        raise ValueError("prefix sizes must be positive")
+    if sizes != sorted(set(sizes)):
+        raise ValueError("prefix sizes must be unique and ascending")
+    return sizes
 
 
 def load_schedule(path):
@@ -90,6 +111,23 @@ def new_result(document, sequence, settings, cycles, measure_timing):
     return result
 
 
+def ordered_sources(sequence):
+    sources = []
+    observed = set()
+
+    for flow in sequence:
+        if flow.source not in observed:
+            observed.add(flow.source)
+            sources.append(flow.source)
+
+    return sources
+
+
+def source_prefix(sequence, sources):
+    included = set(sources)
+    return [flow for flow in sequence if flow.source in included]
+
+
 def replay_cycles(oracle, sequence, result, measure_timing=False):
     oracle.flush()
     first_admitted = None
@@ -132,11 +170,60 @@ def replay_cycles(oracle, sequence, result, measure_timing=False):
     result["status"] = "complete" if complete else "failed"
 
 
+def search_prefixes(oracle, sequence, result, prefix_sizes, measure_timing=False):
+    """Replay growing prefixes of the schedule's sources until one admits every cycle."""
+    sources = ordered_sources(sequence)
+    if prefix_sizes[-1] > len(sources):
+        raise ValueError("a prefix size exceeds the schedule source count")
+
+    result["prefix_sizes"] = prefix_sizes
+    result["prefix_attempts"] = []
+    result["selected_prefix_size"] = None
+
+    for size in prefix_sizes:
+        prefix = source_prefix(sequence, sources[:size])
+        attempt = new_result(
+            {"name": result["schedule"]},
+            prefix,
+            oracle.settings,
+            result["requested_cycles"],
+            measure_timing,
+        )
+        replay_cycles(oracle, prefix, attempt, measure_timing)
+
+        result["prefix_attempts"].append(
+            {
+                "candidate_count": size,
+                "chaff_packets_per_cycle": len(prefix),
+                "admissions": attempt["admissions"],
+                "cycle_elapsed_ms": attempt["cycle_elapsed_ms"],
+                "status": attempt["status"],
+                **({"timing_samples": attempt["timing_samples"]} if measure_timing else {}),
+            }
+        )
+
+        # The top-level fields describe the last attempt
+        result["unique_sources"] = attempt["unique_sources"]
+        result["chaff_packets_per_cycle"] = len(prefix)
+        result["admissions"] = attempt["admissions"]
+        result["cycle_elapsed_ms"] = attempt["cycle_elapsed_ms"]
+        if measure_timing:
+            result["timing_samples"] = attempt["timing_samples"]
+
+        if attempt["status"] == "complete":
+            result["selected_prefix_size"] = size
+            result["status"] = "complete"
+            return
+
+    result["status"] = "failed"
+
+
 def main(argv=None):
     cli = parser()
     args = cli.parse_args(argv)
     try:
         validate_arguments(args)
+        prefix_sizes = parse_prefix_sizes(args.prefix_sizes)
         document, sequence = load_schedule(args.sequence_file)
         settings = resolve_oracle_settings(args, defaults={"seed": 317})
     except (OSError, ValueError, json.JSONDecodeError) as error:
@@ -146,7 +233,10 @@ def main(argv=None):
     oracle = None
     try:
         oracle = NetworkOracle(settings)
-        replay_cycles(oracle, sequence, result, args.measure_timing)
+        if prefix_sizes is None:
+            replay_cycles(oracle, sequence, result, args.measure_timing)
+        else:
+            search_prefixes(oracle, sequence, result, prefix_sizes, args.measure_timing)
     except Exception as error:
         result["status"] = "failed"
         result["error"] = failure_message(error)

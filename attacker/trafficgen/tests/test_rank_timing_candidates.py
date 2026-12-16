@@ -252,6 +252,24 @@ class RankTimingCandidatesTests(unittest.TestCase):
         self.assertEqual(0.0, mean["evaluator_only"]["selected_precision"])
         self.assertIn("mean_delta_us", mean["attacker_visible"]["selected"][0])
 
+    def test_random_control_draws_a_reproducible_set_from_the_same_pool(self):
+        sources = [f"10.2.0.{i}" for i in range(1, 9)]
+        paths = self.runs("random", sources)
+
+        report, schedule = rank_timing_candidates.analyze(
+            [], paths, 3, 2, RankingSettings(3), random_seed=4
+        )
+        again, _ = rank_timing_candidates.analyze(
+            [], paths, 3, 2, RankingSettings(3), random_seed=4
+        )
+
+        selected = [row["source"] for row in report["attacker_visible"]["selected"]]
+        self.assertEqual("random", report["attacker_visible"]["selection"])
+        self.assertEqual(selected, [row["source"] for row in again["attacker_visible"]["selected"]])
+        self.assertLessEqual(set(selected), set(sources))
+        self.assertEqual("blind-rtt-random-pool", schedule["name"])
+        self.assertEqual(6, len(schedule["packet_sequence"]))
+
     def test_command_line_writes_report_and_schedule(self):
         sources = [f"10.8.0.{i}" for i in range(1, 9)]
         deltas = {source: 300_000 if i < 2 else 0 for i, source in enumerate(sources)}

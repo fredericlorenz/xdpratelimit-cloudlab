@@ -7,6 +7,7 @@ is ranked as if it had crossed that path.
 
 import argparse
 import json
+import random
 import statistics
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -198,10 +199,16 @@ def schedule_for(rows, packets_per_key, name):
     return {"schema_version": 1, "name": name, "packet_sequence": sequence}
 
 
-def analyze(training_paths, holdout_paths, selected_count, packets_per_key, settings):
+def analyze(
+    training_paths, holdout_paths, selected_count, packets_per_key, settings, random_seed=None
+):
     """Selects holdout candidates above a threshold learned on a disjoint training pool."""
     if not training_paths:
-        return analyze_unlabeled(holdout_paths, selected_count, packets_per_key, settings)
+        return analyze_unlabeled(
+            holdout_paths, selected_count, packets_per_key, settings, random_seed
+        )
+    if random_seed is not None:
+        raise ValueError("a random selection ranks a single pool without training runs")
 
     training_queue, training, training_runs, sign, training_details = aggregate(
         training_paths, settings
@@ -277,13 +284,17 @@ def analyze(training_paths, holdout_paths, selected_count, packets_per_key, sett
     return report, schedule_for(selected, packets_per_key, "blind-rtt-ranked-holdout")
 
 
-def analyze_unlabeled(paths, selected_count, packets_per_key, settings):
-    """Selects the top candidates of a single pool."""
+def analyze_unlabeled(paths, selected_count, packets_per_key, settings, random_seed=None):
+    """Selects the top candidates of a single pool or a random control set with random_seed."""
     _, ranked, runs, sign, details = aggregate(paths, settings)
     if not 1 <= selected_count < len(ranked):
         raise ValueError("selected count must be smaller than the candidate pool")
 
-    selected = ranked[:selected_count]
+    if random_seed is None:
+        selected = ranked[:selected_count]
+    else:
+        # The control draws as many candidates from the same pool without using their RTTs
+        selected = random.Random(random_seed).sample(ranked, selected_count)
     report = {
         "schema_version": 2,
         "method": "blind-rtt-candidate-ranking",
@@ -293,6 +304,8 @@ def analyze_unlabeled(paths, selected_count, packets_per_key, settings):
             "candidates": len(ranked),
             "repeats": len(paths),
             "ranking": details,
+            "selection": "ranked" if random_seed is None else "random",
+            "random_seed": random_seed,
             "selected_count": selected_count,
             "top_set_jaccard": stability(runs, selected_count, sign, settings.method),
             "selected": selected_rows(selected, settings.method),
@@ -313,7 +326,8 @@ def analyze_unlabeled(paths, selected_count, packets_per_key, settings):
             "auc_same_ranked_first": auc_same_first(ranked),
         }
 
-    return report, schedule_for(selected, packets_per_key, "blind-rtt-ranked-pool")
+    name = "blind-rtt-ranked-pool" if random_seed is None else "blind-rtt-random-pool"
+    return report, schedule_for(selected, packets_per_key, name)
 
 
 def parser():
@@ -331,6 +345,11 @@ def parser():
         help="minimum observations per candidate (runs x passes)",
     )
     cli.add_argument("--packets-per-key", type=int, default=2)
+    cli.add_argument(
+        "--random-seed",
+        type=int,
+        help="select a seeded random control set from the pool instead of the top candidates",
+    )
     cli.add_argument("--rtt-source", choices=RTT_SOURCES, default="user")
     cli.add_argument("--aggregate", choices=AGGREGATES, default="median")
     cli.add_argument(
@@ -374,7 +393,12 @@ def main(argv=None):
     try:
         settings = replace(settings, noise=wan_noise(args))
         report, schedule = analyze(
-            args.training or [], args.holdout, args.selected_count, args.packets_per_key, settings
+            args.training or [],
+            args.holdout,
+            args.selected_count,
+            args.packets_per_key,
+            settings,
+            args.random_seed,
         )
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         cli.error(str(error))

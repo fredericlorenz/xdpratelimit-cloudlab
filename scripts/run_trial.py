@@ -23,6 +23,7 @@ from run_trial_protected_state import (
     run_live_contention,
     run_sketch_benchmark,
 )
+from run_trial_replay import build_schedule, execute_replay, verify_replay
 from run_trial_sender_validation import (
     check_validation_evidence,
     control_echo_endpoint,
@@ -329,7 +330,11 @@ def cleanup_trial(controller, settings, trial_id, remote_dir, acquired):
     return cleanup_errors
 
 
-def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results_root):
+def run_one_trial(
+    controller, experiment, commit, hashes, possible_cpus, results_root, passed_runs=None
+):
+    """Run one trial. passed_runs maps each experiment entry to the result directories of its
+    passed trials in this session, which replay trials rank."""
     settings = experiment["settings"]
     trial_id = time.time_ns()
     result_dir = results_root / f"{experiment['name']}-{trial_id}"
@@ -374,6 +379,13 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             manifest["status"] = "passed"
             raise ValidationComplete
 
+        # Ranking is local, so a pool without enough passed runs fails before any remote change
+        if "replay" in settings:
+            ranking_from = settings["replay"]["ranking_from"]
+            build_schedule(
+                controller, settings, (passed_runs or {}).get(ranking_from, []), work_dir
+            )
+
         check_victim_routes(controller, settings["network"]["blackhole_routes"])
         require_no_leftover_netem(controller, settings, remote_dir)
         acquired.add("routes")
@@ -407,6 +419,7 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
             settings["traffic"].get("echo_endpoint", False)
             or settings["limiter"].get("validate_senders", False)
             or "timing" in settings
+            or "replay" in settings
         ):
             control_echo_endpoint(controller, settings, trial_id, remote_dir, "start")
             acquired.add("endpoint")
@@ -427,6 +440,17 @@ def run_one_trial(controller, experiment, commit, hashes, possible_cpus, results
                 controller, settings, remote_dir, rss_remote_path, work_dir
             )
             manifest["verification"] = report
+            manifest["status"] = "passed"
+            raise ValidationComplete
+
+        if "replay" in settings:
+            replay_local, evidence_local = execute_replay(
+                controller, settings, remote_dir, work_dir
+            )
+            check_attack_evidence(settings, evidence_local, capacity)
+            manifest["replay_verification"] = verify_replay(
+                settings, trial_id, capacity, replay_local, evidence_local, work_dir
+            )
             manifest["status"] = "passed"
             raise ValidationComplete
 
@@ -502,6 +526,7 @@ def session_record(name, passed, result_dir):
         ("manifest.json", None),
         ("placement-verification.json", "placement_verification"),
         ("timing-analysis.json", "timing_analysis"),
+        ("replay-verification.json", "replay_verification"),
         ("verification.json", "attack_verification"),
     ):
         path = result_dir / filename
@@ -522,6 +547,11 @@ def session_record(name, passed, result_dir):
 
 
 def timing_detail(record):
+    replay = record.get("replay_verification")
+    if isinstance(replay, dict):
+        prefix = replay.get("selected_prefix_size")
+        return f" ({replay.get('selection')} set: {replay.get('outcome')}, prefix={prefix})"
+
     analysis = record.get("timing_analysis")
     if not isinstance(analysis, dict):
         return ""
@@ -567,12 +597,19 @@ def main(argv=None):
 
         failures = []
         records = []
+        passed_runs = {}
         status = "running"
         try:
             for number, experiment in enumerate(experiments, 1):
                 print(f"[{number}/{len(experiments)}] {experiment['name']}", flush=True)
                 passed, result_dir = run_one_trial(
-                    controller, experiment, commit, hashes, possible_cpus, results_root
+                    controller,
+                    experiment,
+                    commit,
+                    hashes,
+                    possible_cpus,
+                    results_root,
+                    passed_runs,
                 )
                 record = session_record(experiment["name"], passed, result_dir)
                 records.append(record)
@@ -581,6 +618,7 @@ def main(argv=None):
                     flush=True,
                 )
                 if passed:
+                    passed_runs.setdefault(experiment["experiment"], []).append(result_dir)
                     continue
 
                 failures.append(experiment["name"])

@@ -6,14 +6,19 @@ import types
 import unittest
 from pathlib import Path
 
+from no_key_attack.network_oracle import ChaffTuple
 from no_key_attack.oracle_profile import DEFAULTS
-from no_key_attack.replay_schedule import load_schedule, new_result, replay_cycles
+from no_key_attack.replay_schedule import (
+    load_schedule,
+    new_result,
+    replay_cycles,
+    search_prefixes,
+)
 
 
 class ReplayOracle:
-    settings = types.SimpleNamespace(settle_ms=0, timeout_ms=20, deadline_ms=900)
-
     def __init__(self, admissions):
+        self.settings = types.SimpleNamespace(**DEFAULTS)
         self.admissions = iter(admissions)
         self.sent_packets = 0
         self.clock = 1_000_000_000
@@ -63,6 +68,36 @@ class ReplayScheduleTests(unittest.TestCase):
         replay_cycles(ReplayOracle([True, False, True]), sequence, result)
 
         self.assertEqual([True, False], result["admissions"])
+        self.assertEqual("failed", result["status"])
+
+    def test_prefix_search_selects_first_reliable_candidate_count(self):
+        settings = types.SimpleNamespace(**DEFAULTS)
+        sequence = []
+        for index in range(4):
+            flow = ChaffTuple(f"10.100.0.{index + 1}", 20000 + index, 1235)
+            sequence.extend([flow, flow])
+
+        result = new_result({"name": "ranked"}, sequence, settings, cycles=2, measure_timing=False)
+        search_prefixes(ReplayOracle([False, True, True]), sequence, result, [2, 3, 4])
+
+        self.assertEqual(3, result["selected_prefix_size"])
+        self.assertEqual(6, result["chaff_packets_per_cycle"])
+        self.assertEqual([False], result["prefix_attempts"][0]["admissions"])
+        self.assertEqual([True, True], result["prefix_attempts"][1]["admissions"])
+        self.assertEqual("complete", result["status"])
+
+    def test_failed_prefix_search_reports_its_last_attempt(self):
+        settings = types.SimpleNamespace(**DEFAULTS)
+        flow = ChaffTuple("10.100.0.1", 20000, 1235)
+        result = new_result(
+            {"name": "ranked"}, [flow, flow], settings, cycles=1, measure_timing=False
+        )
+
+        search_prefixes(ReplayOracle([False]), [flow, flow], result, [1])
+
+        self.assertEqual([False], result["admissions"])
+        self.assertEqual(2, result["chaff_packets_per_cycle"])
+        self.assertIsNone(result["selected_prefix_size"])
         self.assertEqual("failed", result["status"])
 
 

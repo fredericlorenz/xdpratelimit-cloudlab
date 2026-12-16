@@ -25,6 +25,12 @@ from experiment_config_protected_state import (
     validate_live_contention,
     validate_protected_state_limiter,
 )
+from experiment_config_replay import (
+    REPLAY_MATRIX_NAME_KEYS,
+    REPLAY_OPTIONAL_FIELDS,
+    REPLAY_SECTIONS,
+    validate_replay,
+)
 from experiment_config_sender_validation import (
     VALIDATION_LIMITER_FIELDS,
     VALIDATION_MATRIX_NAME_KEYS,
@@ -76,6 +82,7 @@ MATRIX_NAME_KEYS = {
     **VALIDATION_MATRIX_NAME_KEYS,
     **PROTECTED_STATE_MATRIX_NAME_KEYS,
     **TIMING_MATRIX_NAME_KEYS,
+    **REPLAY_MATRIX_NAME_KEYS,
 }
 
 CONTROLLER_DEFAULTS = {
@@ -143,6 +150,7 @@ ALLOWED_SECTIONS = {
     **VALIDATION_SECTIONS,
     **PROTECTED_STATE_SECTIONS,
     **TIMING_SECTIONS,
+    **REPLAY_SECTIONS,
 }
 
 # A trial has either a timing section or a verification section
@@ -151,6 +159,7 @@ OPTIONAL_SECTIONS = (
     | set(VALIDATION_SECTIONS)
     | set(PROTECTED_STATE_SECTIONS)
     | set(TIMING_SECTIONS)
+    | set(REPLAY_SECTIONS)
 )
 OPTIONAL_FIELDS = {
     "verification": {"map_memory_budget_bytes"},
@@ -169,6 +178,7 @@ OPTIONAL_FIELDS = {
     **VALIDATION_OPTIONAL_FIELDS,
     **PROTECTED_STATE_OPTIONAL_FIELDS,
     **TIMING_OPTIONAL_FIELDS,
+    **REPLAY_OPTIONAL_FIELDS,
 }
 
 
@@ -482,7 +492,17 @@ def validate_trial(trial):
     validate_traffic(traffic, network)
 
     timing = trial.get("timing")
-    if timing is None:
+    replay = trial.get("replay")
+    if replay is not None:
+        validate_verification(trial["verification"], traffic, rss)
+        validate_replay(trial, emulated_rtt_bound_ms(network))
+        if {"validation", "benchmark", "live_contention"} & set(trial):
+            fail("replay trials cannot use sender validation or protected-state workloads")
+        routes = validate_blackhole_routes(network, traffic)
+        flush = ipaddress.ip_network(replay["flush_network"])
+        if not any(flush.subnet_of(route) for route in routes):
+            fail(f"network.blackhole_routes do not cover the replay flush network {flush}")
+    elif timing is None:
         validate_attack_traffic(traffic, limiter)
         validate_verification(trial["verification"], traffic, rss)
         routes = validate_blackhole_routes(network, traffic)
@@ -552,6 +572,58 @@ def validate_trial(trial):
         fail("traffic.source must equal network.attacker_experiment_ip")
 
 
+def validate_replay_sources(expanded):
+    """Check that each replay trial ranks one earlier blind-candidate pool that it can route."""
+    for index, entry in enumerate(expanded):
+        trial = entry["settings"]
+        if "replay" not in trial:
+            continue
+
+        replay = trial["replay"]
+        sources = [
+            earlier["settings"]
+            for earlier in expanded[:index]
+            if earlier["experiment"] == replay["ranking_from"]
+        ]
+        if not sources:
+            fail(f"replay.ranking_from names no earlier experiment: {replay['ranking_from']}")
+        if not all(
+            "timing" in source and source["timing"]["blind_candidates"] for source in sources
+        ):
+            fail("replay.ranking_from must name blind-candidate timing runs")
+
+        pools = {
+            (
+                source["timing"]["seed"],
+                source["timing"]["trials"],
+                source["traffic"]["source_port"],
+                source["network"]["queue_count"],
+            )
+            for source in sources
+        }
+        if len(pools) != 1:
+            fail("replay.ranking_from runs must measure one pool with one probe flow")
+        _, trials, source_port, queue_count = pools.pop()
+        # The ranking finds candidates on the probe's queue, so the probe flow is the target
+        if (source_port, queue_count) != (
+            trial["traffic"]["source_port"],
+            trial["network"]["queue_count"],
+        ):
+            fail("a replay trial must target the probe flow and queues of its ranking runs")
+        if replay["selected_count"] >= trials:
+            fail("replay.selected_count must be smaller than the ranked pool")
+        if replay["minimum_repeats"] > sum(source["timing"]["passes"] for source in sources):
+            fail("replay.minimum_repeats exceeds the observations of its ranking runs")
+
+        routes = [ipaddress.ip_network(route) for route in trial["network"]["blackhole_routes"]]
+        keys, base = timing_sources(sources[0]["timing"], sources[0]["traffic"])
+        for subnet in map(
+            ipaddress.ip_network, derive_blackhole_routes(sources[0]["traffic"], keys, base)
+        ):
+            if not any(subnet.subnet_of(route) for route in routes):
+                fail(f"replay blackhole routes do not cover ranked sources in {subnet}")
+
+
 def expand_experiments(document):
     defaults = require_mapping(document.get("defaults"), "defaults")
     experiments = document.get("experiments")
@@ -568,6 +640,9 @@ def expand_experiments(document):
         require_string(experiment.get("name"), f"experiments[{index}].name")
         overrides = require_mapping(experiment.get("overrides", {}), "overrides")
         base = deep_merge(defaults, overrides)
+        # A null override removes a section of the defaults, so a replay entry can drop timing
+        for section in [section for section, value in base.items() if value is None]:
+            del base[section]
         matrix = require_mapping(experiment.get("matrix", {}), "matrix")
         repetitions = experiment.get("repetitions", 1)
         require_int(repetitions, "repetitions", 1)
@@ -595,8 +670,15 @@ def expand_experiments(document):
             base_name = "_".join([safe_name(experiment["name"]), *labels])[:120].rstrip("-_")
             for repetition in range(1, repetitions + 1):
                 name = base_name if repetitions == 1 else f"{base_name}_r{repetition:02d}"
-                expanded.append({"name": name, "settings": copy.deepcopy(trial)})
+                expanded.append(
+                    {
+                        "name": name,
+                        "experiment": experiment["name"],
+                        "settings": copy.deepcopy(trial),
+                    }
+                )
 
+    validate_replay_sources(expanded)
     return expanded
 
 

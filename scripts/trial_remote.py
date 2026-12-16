@@ -28,6 +28,7 @@ REMOTE_HELPERS = [
     "scripts/remote/sender_aliases.sh",
     "scripts/remote/run_traffic.sh",
     "scripts/remote/run_timing.sh",
+    "scripts/remote/run_replay.sh",
     "scripts/remote/background_load.sh",
     "scripts/remote/cpu_idle.sh",
     "scripts/remote/timing_snapshot.py",
