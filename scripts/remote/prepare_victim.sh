@@ -331,10 +331,27 @@ if [[ $irq_enabled == 1 ]]; then
     done
 fi
 
+if [[ $stop_irqbalance == 0 ]]; then
+    if (( ! irqbalance_available )); then
+        echo "irqbalance is not installed on the victim" >&2
+        exit 1
+    fi
+    irqbalance_changed=1
+    # irqbalance rebalances every 10 s. The restart and the wait let it place the IRQs of the
+    # configured channels before the attack.
+    sudo systemctl restart irqbalance
+    sleep 12
+    if ! systemctl is-active --quiet irqbalance; then
+        echo "irqbalance did not stay active on the victim" >&2
+        exit 1
+    fi
+fi
+
 {
     printf 'experiment_interface=%s\n' "$iface"
     printf 'configured_queue_count=%s\n' "$queue_count"
     printf 'irqbalance_stopped=%s\n' "$stop_irqbalance"
+    printf 'irqbalance_active=%s\n' "$(systemctl is-active irqbalance 2>/dev/null || true)"
     printf 'rps_disabled=%s\n' "$disable_rps"
     sudo ethtool -l "$iface"
     sudo ethtool -x "$iface"

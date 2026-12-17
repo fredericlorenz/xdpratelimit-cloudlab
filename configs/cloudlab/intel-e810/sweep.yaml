@@ -3,7 +3,7 @@ version: 1
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
-  results_directory: results/raw/cloudlab/intel-e810-c/baseline
+  results_directory: results/raw/cloudlab/intel-e810/baseline
   command_timeout_seconds: 180
   require_clean: true
   require_same_commit: true

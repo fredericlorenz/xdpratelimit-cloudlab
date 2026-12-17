@@ -1,6 +1,6 @@
 # CloudLab RSS/XDP lab runbook
 
-`profile.py` provisions two bare-metal nodes on an isolated experiment link: victim `10.77.0.1/24` runs the XDP limiter; sender `10.77.0.2/24` runs traffic workloads. Management SSH and file transfer use separate control interfaces. The profile supports Broadcom BCM57414, Intel E810-C and Mellanox ConnectX-4/5 receivers; choose configs for the actual victim NIC.
+`profile.py` provisions two bare-metal nodes on an isolated experiment link: victim `10.77.0.1/24` runs the XDP limiter; sender `10.77.0.2/24` runs traffic workloads. Management SSH and file transfer use separate control interfaces. The profile supports Broadcom BCM57414, Intel E810-XXV and E810-C and Mellanox ConnectX-4/5 receivers; choose configs for the actual victim NIC. A `c6620` has a 25 Gb/s E810-XXV and a 100 Gb/s E810-C experiment port. Its 25 Gb/s port needs the profile's experiment link speed set to 25 Gb/s, otherwise CloudLab chooses the port.
 
 ## Before a trial
 

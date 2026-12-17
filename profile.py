@@ -19,7 +19,7 @@ context = portal.Context()
 
 HARDWARE_TYPES = [
     ("c6525-25g", "Utah c6525-25g: Mellanox ConnectX-5, 25 GbE"),
-    ("c6620", "Utah c6620: Intel E810-C, 100 GbE"),
+    ("c6620", "Utah c6620: Intel E810-XXV 25 GbE and E810-C 100 GbE"),
     ("d6515", "Utah d6515: Broadcom BCM57414, 25 GbE"),
     ("xl170", "Utah xl170: Mellanox ConnectX-4, 10/25 GbE"),
 ]
@@ -44,6 +44,18 @@ context.defineParameter(
     longDescription=(
         "Use c6525-25g as the sender for Intel or Broadcom receiver tests. "
         "For ConnectX-5 receive tests, select c6525-25g for both nodes."
+    ),
+)
+context.defineParameter(
+    "experiment_link_kbps",
+    "Experiment link speed",
+    portal.ParameterType.INTEGER,
+    0,
+    [(0, "Any port"), (25000000, "25 Gb/s"), (100000000, "100 Gb/s")],
+    longDescription=(
+        "A c6620 has a 25 Gb/s E810-XXV and a 100 Gb/s E810-C experiment port. "
+        "Request 25 Gb/s for configs that expect the E810-XXV. Any port lets "
+        "CloudLab choose, which gave the E810-C so far."
     ),
 )
 context.defineParameter(
@@ -87,6 +99,8 @@ attacker.addService(
 )
 
 experiment_link = request.Link("experiment-link")
+if params.experiment_link_kbps:
+    experiment_link.bandwidth = params.experiment_link_kbps
 experiment_link.addInterface(victim_iface)
 experiment_link.addInterface(attacker_iface)
 
