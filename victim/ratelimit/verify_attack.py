@@ -66,6 +66,8 @@ MAP_MODES = (
     "hash-percpu",
 )
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
+# Summaries written before prefill and during-chaff packets lack those phases
+SENDER_PHASES = ("prefill", "warmup", "chaff", "during", "retry")
 
 
 def result_name(value):
@@ -231,10 +233,14 @@ def check_configuration(summary, config, require):
     )
 
 
+def sent(summary, phase):
+    return summary.get(f"{phase}_sent", 0)
+
+
 def check_sender_phases(summary, config, events, require):
-    for phase in ("warmup", "chaff", "retry"):
+    for phase in SENDER_PHASES:
         require(
-            summary[f"{phase}_sent"] == summary[f"{phase}_intended"],
+            sent(summary, phase) == summary.get(f"{phase}_intended", 0),
             f"{phase} transmission was incomplete",
         )
     require(summary["within_deadline"] is True, "sender exceeded its diagnostic deadline")
@@ -244,11 +250,12 @@ def check_sender_phases(summary, config, events, require):
     require(times[-1] - times[1] <= summary["deadline_ns"], "inconsistent sender deadline")
     warmup_count, retry_count = summary["warmup_sent"], summary["retry_sent"]
     require(warmup_count >= config["burst"] and retry_count > 0, "warmup must exhaust the burst")
+    target_count = warmup_count + sent(summary, "during") + retry_count
     require(
-        len(events) == warmup_count + retry_count,
+        len(events) == target_count,
         "missing or extra target packets; phase assignment is ambiguous",
     )
-    return warmup_count, retry_count
+    return warmup_count, target_count
 
 
 def packet_diagnostics(maps, events, target_packets, expected_packets, global_counts, queue_counts):
@@ -299,10 +306,14 @@ def check_steering(summary, events, queue_counts, expected_packets, expect, requ
         require(
             queue_counts.get(key, 0) >= target_count, "target event is missing from queue counters"
         )
+    prefill = sent(summary, "prefill")
     require(
-        sum(chaff_by_queue.values()) == summary["chaff_sent"],
-        "queue counters do not account for all chaff packets",
+        sum(chaff_by_queue.values()) == summary["chaff_sent"] + prefill,
+        "queue counters do not account for all chaff and prefill packets",
     )
+    # The sender steers every prefill packet to the target queue
+    require(chaff_by_queue[first["queue"]] >= prefill, "prefill did not all reach the target queue")
+    chaff_by_queue[first["queue"]] -= prefill
 
     chaff_on_target_queue = chaff_by_queue[first["queue"]]
     steering_outcome = "not-applicable"
@@ -356,19 +367,46 @@ def check_warmup(config, events, warmup, sketch_enabled, protpen_table, require)
         )
 
 
-def recovery_bound(config, warmup, retry, require):
+def retained_tat(config, warmup):
     blocked = warmup[-1]
     # A full burst's final pass reserves one interval; a later drop exposes its TAT.
-    recover_at = max(
-        0,
-        blocked["prior_tat_ns"]
-        + (config["interval_ns"] if len(warmup) == config["burst"] else 0)
-        - config["tolerance_ns"],
+    return blocked["prior_tat_ns"] + (
+        config["interval_ns"] if len(warmup) == config["burst"] else 0
     )
-    require(blocked["observed_ns"] < recover_at, "warmup lacks a future recovery bound")
+
+
+def recovery_bound(config, warmup, retry, require):
+    recover_at = max(0, retained_tat(config, warmup) - config["tolerance_ns"])
+    require(warmup[-1]["observed_ns"] < recover_at, "warmup lacks a future recovery bound")
     margin = recover_at - max(e["observed_ns"] for e in retry)
-    require(margin > 0, "retry reached victim at or after natural recovery")
     return recover_at, margin
+
+
+def retained_decisions(config, warmup, retry):
+    """Replay the retry against the allowance the target had before the chaff."""
+    tat = retained_tat(config, warmup)
+    decisions = []
+    for event in retry:
+        passes = event["observed_ns"] >= max(0, tat - config["tolerance_ns"])
+        if passes:
+            tat = max(tat, event["observed_ns"]) + config["interval_ns"]
+        decisions.append(passes)
+    return decisions
+
+
+def reset_count(first, retry):
+    """Count fresh reinsertions, or return None if a packet did not use the target's state."""
+    created, resets = first["created_ns"], 0
+    for event in retry:
+        if (
+            event["action"] in (3, 16)
+            and event["inserted"] == 1
+            and event["created_ns"] == event["observed_ns"] > created
+        ):
+            created, resets = event["created_ns"], resets + 1
+        elif event["action"] not in (0, 1) or event["created_ns"] != created:
+            return None
+    return resets
 
 
 def check_aggregate_stats(stats, events, inits, require):
@@ -394,18 +432,14 @@ def check_aggregate_stats(stats, events, inits, require):
     )
 
 
-def classify_retry(config, warmup, retry, inits, sketch_enabled, protpen_table, require):
+def classify_retry(
+    config, warmup, retry, inits, retained_passes, sketch_enabled, protpen_table, require
+):
     first, blocked = warmup[0], warmup[-1]
     warmup_actions = [e["action"] for e in warmup]
-    reset = (
-        retry[0]["action"] in (3, 16)
-        and retry[0]["inserted"] == 1
-        and retry[0]["created_ns"] == retry[0]["observed_ns"] > first["created_ns"]
-        and all(
-            e["action"] in (0, 1) and e["created_ns"] == retry[0]["created_ns"] for e in retry[1:]
-        )
-        and len(inits) == 2
-    )
+    # Each reset starts a fresh state that the following packets use until the next reset
+    resets = reset_count(first, retry)
+    reset = bool(resets) and len(inits) == 1 + resets
 
     sketch_protected = sketch_enabled and retry_sketch_protected(retry, blocked, inits)
     busy = sketch_enabled and retry_sketch_busy(retry, inits)
@@ -415,8 +449,10 @@ def classify_retry(config, warmup, retry, inits, sketch_enabled, protpen_table, 
     protected = sketch_protected or table_protected
 
     if protpen_table is None:
+        # The retained state decides each retry as it would have without the chaff
         retained = len(inits) == 1 and all(
-            e["action"] == 1 and e["created_ns"] == first["created_ns"] for e in retry
+            e["action"] == (0 if passes else 1) and e["created_ns"] == first["created_ns"]
+            for e, passes in zip(retry, retained_passes)
         )
     else:
         retained = retry_table_retained(retry, first, inits)
@@ -455,9 +491,9 @@ def evaluate(summary, evidence, expect="either"):
     sketch_enabled = config["sketch_rows"] > 0
     if sketch_enabled:
         check_sketch_config(config, maps, require)
-    warmup_count, retry_count = check_sender_phases(summary, config, events, require)
+    warmup_count, target_count = check_sender_phases(summary, config, events, require)
 
-    expected_packets = warmup_count + summary["chaff_sent"] + retry_count
+    expected_packets = target_count + summary["chaff_sent"] + sent(summary, "prefill")
     global_counts = packet_counts(maps["rl_stats"]["entries"])
     queue_counts = packet_counts(maps["rl_queue_stats"]["entries"])
     admission = admission_evidence(maps)
@@ -468,7 +504,7 @@ def evaluate(summary, evidence, expect="either"):
     )
 
     diagnostics = packet_diagnostics(
-        maps, events, warmup_count + retry_count, expected_packets, global_counts, queue_counts
+        maps, events, target_count, expected_packets, global_counts, queue_counts
     )
     if sketch_enabled:
         diagnostics.update(sketch_diagnostics(maps, events, require))
@@ -480,9 +516,17 @@ def evaluate(summary, evidence, expect="either"):
         diagnostics["protpen_table"] = protpen_table
         check_protpen_table(protpen_table, config, events, require)
 
+    # Prefill, during-chaff and cycle phases are only classified without protected state
+    phases = summary.get("cycles", 1) != 1 or sent(summary, "prefill") or sent(summary, "during")
+    require(
+        not phases or (not sketch_enabled and protpen_table is None and admission is None),
+        "attack phases require a limiter without sketch, table or sender validation",
+    )
+
     if failures:
         return {"valid": False, "outcome": "invalid", "failures": failures, **diagnostics}
 
+    # retry holds every target packet after the warmup, including those during the chaff
     warmup, retry = events[:warmup_count], events[warmup_count:]
     first = warmup[0]
     require(
@@ -501,12 +545,22 @@ def evaluate(summary, evidence, expect="either"):
     )
     check_warmup(config, events, warmup, sketch_enabled, protpen_table, require)
     recover_at, margin = recovery_bound(config, warmup, retry, require)
+    # Protection is only tested by a retry that the original allowance would still block
+    if sketch_enabled or protpen_table is not None:
+        require(margin > 0, "retry reached victim at or after natural recovery")
+    retained_passes = retained_decisions(config, warmup, retry)
 
     inits = [e for e in events if e["action"] in (3, 16)]
     check_aggregate_stats(stats, events, inits, require)
     limiter_outcome = classify_retry(
-        config, warmup, retry, inits, sketch_enabled, protpen_table, require
+        config, warmup, retry, inits, retained_passes, sketch_enabled, protpen_table, require
     )
+    admitted = [e["action"] in (0, 3, 7, 16) for e in retry]
+    # A premature admission passes a retry that the original allowance would have dropped
+    premature = sum(passed and not passes for passed, passes in zip(admitted, retained_passes))
+    # The excess over the configured rate also subtracts retries that only the original passes
+    excess = sum(admitted) - sum(retained_passes)
+    attack_ns = retry[-1]["observed_ns"] - warmup[-1]["observed_ns"]
     outcome = (
         "missteered"
         if expect == "missteered" and steering_outcome == "missteered"
@@ -524,6 +578,13 @@ def evaluate(summary, evidence, expect="either"):
         "failures": failures,
         "recover_at_ns": recover_at,
         "victim_margin_ns": margin,
+        "resets": reset_count(first, retry) or 0,
+        "premature_admissions": premature,
+        "admissions": sum(admitted),
+        "retained_admissions": sum(retained_passes),
+        "excess_admissions": excess,
+        "attack_ns": attack_ns,
+        "excess_pps": round(excess * 1e9 / attack_ns, 1) if attack_ns > 0 else None,
         **diagnostics,
         "config": config,
         "target_stats": stats,

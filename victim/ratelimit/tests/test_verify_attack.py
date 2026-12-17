@@ -426,15 +426,73 @@ class VerifyAttackTests(unittest.TestCase):
         report = evaluate(summary, evidence)
         self.assertTrue(report["valid"], report["failures"])
 
-    def test_natural_recovery_rejected(self):
-        summary, evidence = trial()
+    def test_reset_counts_retries_the_original_allowance_would_drop(self):
+        report = evaluate(*trial(retries=11))
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual(10, report["premature_admissions"])
+        self.assertEqual(
+            (10, 0, 10),
+            (report["admissions"], report["retained_admissions"], report["excess_admissions"]),
+        )
+        self.assertEqual(10_000.0, report["excess_pps"])
+
+    def test_retry_after_natural_recovery_passes_without_premature_admission(self):
+        summary, evidence = trial(reset=False)
         retry = evidence["maps"]["rl_events"]["entries"][-1]["value"]
-        retry["observed_ns"] = retry["created_ns"] = 11_000_000_000
+        retry["observed_ns"], retry["action"] = 11_000_000_000, 0
         stats = evidence["maps"]["rl_target_stats"]["entries"][0]["value"]
-        stats["latest_created_ns"] = 11_000_000_000
+        stats["passed"] += 1
+        stats["dropped"] -= 1
+
         report = evaluate(summary, evidence)
-        self.assertFalse(report["valid"])
-        self.assertIn("retry reached victim at or after natural recovery", report["failures"])
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual("retained", report["outcome"])
+        self.assertEqual(0, report["premature_admissions"])
+        self.assertEqual(
+            (1, 1, 0),
+            (report["admissions"], report["retained_admissions"], report["excess_admissions"]),
+        )
+        self.assertLessEqual(report["victim_margin_ns"], 0)
+
+    def test_each_cycle_counts_its_own_reset(self):
+        summary, evidence = trial()
+        maps = evidence["maps"]
+        events = maps["rl_events"]["entries"]
+        second = dict(events[-1]["value"], observed_ns=10_101_000_000, created_ns=10_101_000_000)
+        events.append({"key": len(events), "value": second})
+        summary.update(cycles=2, retry_sent=2, retry_intended=2, chaff_sent=1024)
+        summary["chaff_intended"] = 1024
+        stats = maps["rl_target_stats"]["entries"][0]["value"]
+        stats.update(event_count=len(events), latest_created_ns=second["created_ns"])
+        stats.update(initializations=3, map_insertions=3, passed=stats["passed"] + 1)
+        for name in ("rl_stats", "rl_queue_stats"):
+            maps[name]["entries"][0]["values"][0]["value"]["passed"] += 513
+
+        report = evaluate(summary, evidence)
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual("reset", report["outcome"])
+        self.assertEqual(2, report["resets"])
+        self.assertEqual(2, report["premature_admissions"])
+
+    def test_target_packets_during_the_chaff_follow_the_warmup(self):
+        for reset in (True, False):
+            with self.subTest(reset=reset):
+                summary, evidence = trial(reset=reset, retries=2)
+                summary.update(during_sent=1, during_intended=1, retry_sent=1, retry_intended=1)
+                report = evaluate(summary, evidence)
+                self.assertTrue(report["valid"], report["failures"])
+                self.assertEqual("reset" if reset else "retained", report["outcome"])
+                self.assertEqual(int(reset), report["resets"])
+
+    def test_prefill_packets_count_as_other_sources_on_the_target_queue(self):
+        summary, evidence = trial()
+        summary.update(prefill_sent=64, prefill_intended=64)
+        for name in ("rl_stats", "rl_queue_stats"):
+            evidence["maps"][name]["entries"][0]["values"][0]["value"]["passed"] += 64
+
+        report = evaluate(summary, evidence)
+        self.assertTrue(report["valid"], report["failures"])
+        self.assertEqual({1: 512}, report["chaff_packets_by_queue"])
 
     def test_overflow_rejected(self):
         summary, evidence = trial()
