@@ -92,6 +92,11 @@ struct tg_options {
 	const char *chaff_profile; // attack chaff generator: steered or random
 	int interleave;           // Round-robin packets across generated tuples
 	uint32_t flow_seed;       // Reproducible starting point for generated flows
+	uint32_t prefill_sources; // Attack: other sources on the target queue sent before the warmup
+	uint32_t prefill_pkts;    // Attack: packets per prefill source
+	uint32_t during_pkts;     // Attack: target packets spread through each chaff phase
+	uint32_t cycles;          // Attack: chaff and retry phases, each with fresh chaff keys
+	uint32_t cycle_gap_ms;    // Attack: pause between one cycle's retry and the next chaff
 };
 
 struct workload_result {
@@ -103,15 +108,22 @@ struct workload_result {
 
 struct attack_result {
 	uint32_t target_queue;
+	uint16_t target_source_port;
+	uint32_t cycles;
+	size_t prefill_intended;
+	size_t prefill_sent;
 	size_t warmup_intended;
 	size_t warmup_sent;
 	size_t chaff_intended;
 	size_t chaff_sent;
+	size_t during_intended;
+	size_t during_sent;
 	size_t retry_intended;
 	size_t retry_sent;
 	uint64_t start_ns;
+	uint64_t prefill_end_ns;
 	uint64_t warmup_end_ns;
-	uint64_t chaff_end_ns;
+	uint64_t chaff_end_ns; // End of the last cycle's chaff
 	uint64_t retry_end_ns;
 	uint64_t deadline_ns;
 	int within_deadline;
@@ -204,12 +216,18 @@ const struct traffic_profile *find_profile(const char *name);
 
 void list_profiles(void);
 
+// Fills out with opts->prefill_sources keys from 10.200.0.0/16, steered to the target queue
+int generate_prefill_tuples(const struct tg_options *opts, const struct rss_config *rss,
+		struct flow_tuple *out);
+
 // net_tx.c
 int net_transmit_workload(const struct tg_options *opts, const struct flow_tuple *tuples,
 		size_t num_tuples, struct workload_result *result);
 
+// chaff holds opts->cycles blocks of num_chaff fresh keys, one block per cycle
 int net_transmit_attack(const struct tg_options *opts, const struct flow_tuple *target,
-		const struct flow_tuple *chaff, size_t num_chaff, struct attack_result *result);
+		const struct flow_tuple *prefill, size_t num_prefill, const struct flow_tuple *chaff,
+		size_t num_chaff, struct attack_result *result);
 
 // timing_oracle.c
 int net_run_timing_oracle(const struct tg_options *opts, const struct flow_tuple *probe,

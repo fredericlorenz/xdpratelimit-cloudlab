@@ -34,9 +34,15 @@ void usage(const char *program) {
 			"      --trial-id ID         Identity shared with fresh victim attachment\n"
 			"      --chaff PROFILE       Attack chaff: steered or random (default: steered)\n"
 			"      --interleave          Round-robin packets across generated flows\n"
-			"      --flow-seed SEED      Reproducible flow schedule seed\n"
+			"      --flow-seed SEED      Reproducible flow schedule and chaff port seed\n"
 			"      --dry-run             Print tuples and predicted queues only\n"
 			"  -h, --help                Show this help\n\n"
+			"Attack options (--profile attack):\n"
+			"      --prefill-sources N   Sources on the target queue sent before the warmup\n"
+			"      --prefill-pkts COUNT  Packets per prefill source (default: 1)\n"
+			"      --during-pkts COUNT   Target packets spread through each chaff phase\n"
+			"      --cycles COUNT        Chaff and retry cycles with fresh keys (default: 1)\n"
+			"      --cycle-gap-ms MS     Pause between one cycle's retry and the next chaff\n\n"
 			"Timing options (--profile timing):\n"
 			"      --trials COUNT        Trials or blind candidates per pass (default: 200)\n"
 			"      --timeout-ms MS       Loaded probe timeout (default: 250)\n"
@@ -188,6 +194,11 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 		{ "adjacent-passes", no_argument, NULL, 1024 },
 		{ "interleave", no_argument, NULL, 1025 },
 		{ "flow-seed", required_argument, NULL, 1026 },
+		{ "prefill-sources", required_argument, NULL, 1027 },
+		{ "prefill-pkts", required_argument, NULL, 1028 },
+		{ "during-pkts", required_argument, NULL, 1029 },
+		{ "cycles", required_argument, NULL, 1030 },
+		{ "cycle-gap-ms", required_argument, NULL, 1031 },
 		{ "help", no_argument, NULL, 'h' },
 		{},
 	};
@@ -293,6 +304,26 @@ int parse_options(int argc, char **argv, struct tg_options *opts) {
 			break;
 		case 1026:
 			if (parse_u32(optarg, 0, UINT32_MAX, &opts->flow_seed) != 0)
+				return -1;
+			break;
+		case 1027:
+			if (parse_u32(optarg, 0, UINT16_MAX - 1, &opts->prefill_sources) != 0)
+				return -1;
+			break;
+		case 1028:
+			if (parse_u32(optarg, 1, UINT32_MAX, &opts->prefill_pkts) != 0)
+				return -1;
+			break;
+		case 1029:
+			if (parse_u32(optarg, 0, UINT32_MAX, &opts->during_pkts) != 0)
+				return -1;
+			break;
+		case 1030:
+			if (parse_u32(optarg, 1, UINT32_MAX, &opts->cycles) != 0)
+				return -1;
+			break;
+		case 1031:
+			if (parse_u32(optarg, 0, 3600000, &opts->cycle_gap_ms) != 0)
 				return -1;
 			break;
 		case 'h':
