@@ -65,6 +65,19 @@ PROTOCOLS = {"udp", "tcp"}
 CHAFF_MODES = {"steered", "random"}
 IRQ_MATCH_MODES = {"name", "ordinal"}
 ATTACK_TRAFFIC_FIELDS = ("warmup_packets", "retry_packets", "chaff")
+# Optional attack phases with their defaults and limits. The sender draws prefill sources from
+# the /16 that the victim blackholes for background sources.
+ATTACK_PHASE_FIELDS = {
+    "prefill_sources": (0, 0, BACKGROUND_NETWORK.num_addresses - 2),
+    "prefill_packets_per_source": (1, 1, 1000),
+    "during_packets": (0, 0, None),
+    "cycles": (1, 1, None),
+    "cycle_gap_ms": (0, 0, 3_600_000),
+}
+# The limiter audits at most this many target packets
+TARGET_AUDIT_EVENTS = 256
+# Generated chaff sources from 10.100.0.1 up to 10.255.255.255
+MAX_SOURCE_KEYS = 10_223_615
 DEFAULT_SOURCE_BASE = ipaddress.IPv4Address("10.100.0.0")
 # The victim and attacker points delay that node's egress. attacker_ingress delays what the
 # attacker receives, so emulation on the attacker alone can cover both path directions.
@@ -79,6 +92,13 @@ MATRIX_NAME_KEYS = {
     "traffic.chaff": "chaff",
     "traffic.rate_pps": "tx-rate",
     "traffic.flow_seed": "seed",
+    "traffic.chaff_seed": "seed",
+    "traffic.target_queue": "target-queue",
+    "traffic.prefill_sources": "prefill",
+    "traffic.prefill_packets_per_source": "prefill-packets",
+    "traffic.during_packets": "during",
+    "traffic.cycles": "cycles",
+    "traffic.cycle_gap_ms": "gap",
     **VALIDATION_MATRIX_NAME_KEYS,
     **PROTECTED_STATE_MATRIX_NAME_KEYS,
     **TIMING_MATRIX_NAME_KEYS,
@@ -139,6 +159,9 @@ ALLOWED_SECTIONS = {
         "retry_packets",
         "deadline_ms",
         "chaff",
+        "chaff_seed",
+        "interleave",
+        *ATTACK_PHASE_FIELDS,
         "prediction_transform",
         "dry_run_first",
         "echo_endpoint",
@@ -169,6 +192,9 @@ OPTIONAL_FIELDS = {
     | PROTECTED_STATE_LIMITER_FIELDS,
     "traffic": {
         "deadline_ms",
+        "chaff_seed",
+        "interleave",
+        *ATTACK_PHASE_FIELDS,
         "prediction_transform",
         "echo_endpoint",
         "flow_seed",
@@ -315,6 +341,9 @@ def validate_network(network):
         fail("network.irq_affinity.cpus must contain one CPU per queue")
     for cpu in affinity["cpus"]:
         require_int(cpu, "network.irq_affinity CPU", 0)
+    # irqbalance runs whenever the controller does not stop it and would move pinned IRQs
+    if not network["stop_irqbalance"] and affinity["enabled"]:
+        fail("network.irq_affinity must be disabled while irqbalance runs")
 
     if "expected_nic" in network:
         expected_nic = require_mapping(network["expected_nic"], "network.expected_nic")
@@ -395,7 +424,7 @@ def validate_traffic(traffic, network):
     if traffic["target_queue"] is not None:
         require_int(traffic["target_queue"], "traffic.target_queue", 0, network["queue_count"] - 1)
     for key, minimum, maximum in (
-        ("keys", 1, 10223615),
+        ("keys", 1, MAX_SOURCE_KEYS),
         ("packets_per_key", 1, None),
         ("rate_pps", 0, 1000000000),
         ("source_port", 1, 65535),
@@ -420,10 +449,43 @@ def validate_attack_traffic(traffic, limiter):
         fail(f"traffic.chaff must be one of {sorted(CHAFF_MODES)}")
     require_int(traffic["warmup_packets"], "traffic.warmup_packets", 1)
     require_int(traffic["retry_packets"], "traffic.retry_packets", 1)
+    if "chaff_seed" in traffic:
+        require_int(traffic["chaff_seed"], "traffic.chaff_seed", 0, 0xFFFFFFFF)
+    if "interleave" in traffic:
+        require_bool(traffic["interleave"], "traffic.interleave")
 
     if "deadline_ms" not in traffic:
         traffic["deadline_ms"] = derive_deadline_ms(limiter["rate_pps"])
     require_int(traffic["deadline_ms"], "traffic.deadline_ms", 1)
+    validate_attack_phases(traffic, limiter)
+
+
+def attack_phase(traffic, key):
+    return traffic.get(key, ATTACK_PHASE_FIELDS[key][0])
+
+
+def validate_attack_phases(traffic, limiter):
+    for key, (default, minimum, maximum) in ATTACK_PHASE_FIELDS.items():
+        require_int(attack_phase(traffic, key), f"traffic.{key}", minimum, maximum)
+    cycles = attack_phase(traffic, "cycles")
+    during = attack_phase(traffic, "during_packets")
+    if during > traffic["keys"]:
+        fail("traffic.during_packets must not exceed traffic.keys")
+    if traffic["keys"] * cycles > MAX_SOURCE_KEYS:
+        fail("traffic.keys times traffic.cycles exhausts the chaff source range")
+    if traffic["warmup_packets"] + cycles * (during + traffic["retry_packets"]) > (
+        TARGET_AUDIT_EVENTS
+    ):
+        fail(f"target packets exceed the {TARGET_AUDIT_EVENTS}-event target audit")
+    # The sender's deadline covers every cycle from the warmup to the last retry
+    if traffic["deadline_ms"] <= (cycles - 1) * attack_phase(traffic, "cycle_gap_ms"):
+        fail("traffic.deadline_ms must exceed the gaps between cycles")
+    phases = any(
+        attack_phase(traffic, key) != default[0] for key, default in ATTACK_PHASE_FIELDS.items()
+    )
+    protected = limiter["sketch_rows"] or limiter["protpen_table_buckets"]
+    if phases and (protected or limiter["validate_senders"]):
+        fail("attack phases require a limiter without sketch, table or sender validation")
 
 
 def validate_blackhole_routes(network, traffic, keys=None, base=DEFAULT_SOURCE_BASE):
@@ -505,7 +567,16 @@ def validate_trial(trial):
     elif timing is None:
         validate_attack_traffic(traffic, limiter)
         validate_verification(trial["verification"], traffic, rss)
-        routes = validate_blackhole_routes(network, traffic)
+        # Every cycle sends fresh chaff sources
+        keys = traffic["keys"] * attack_phase(traffic, "cycles")
+        prefill = attack_phase(traffic, "prefill_sources") > 0
+        if "blackhole_routes" not in network:
+            network["blackhole_routes"] = derive_blackhole_routes(traffic, keys) + (
+                [str(BACKGROUND_NETWORK)] if prefill else []
+            )
+        routes = validate_blackhole_routes(network, traffic, keys)
+        if prefill and not any(BACKGROUND_NETWORK.subnet_of(route) for route in routes):
+            fail(f"network.blackhole_routes do not cover prefill sources in {BACKGROUND_NETWORK}")
     else:
         validate_timing(timing, traffic, network)
         other_workloads = {"validation", "benchmark", "live_contention"} & set(trial)

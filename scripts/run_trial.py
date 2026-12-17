@@ -95,6 +95,25 @@ def no_key_arguments(args):
     return arguments
 
 
+# Optional attack settings with their sender flags and defaults. Defaults are not passed.
+ATTACK_OPTIONS = (
+    ("chaff_seed", "--flow-seed", 0),
+    ("prefill_sources", "--prefill-sources", 0),
+    ("prefill_packets_per_source", "--prefill-pkts", 1),
+    ("during_packets", "--during-pkts", 0),
+    ("cycles", "--cycles", 1),
+    ("cycle_gap_ms", "--cycle-gap-ms", 0),
+)
+
+
+def attack_options(traffic):
+    options = ["--interleave"] if traffic.get("interleave") else []
+    for field, flag, default in ATTACK_OPTIONS:
+        if traffic.get(field, default) != default:
+            options += [flag, traffic[field]]
+    return options
+
+
 def traffic_arguments(settings, trial_id, rss_path, summary_path, repo, dry_run=False):
     network = settings["network"]
     traffic = settings["traffic"]
@@ -122,6 +141,7 @@ def traffic_arguments(settings, trial_id, rss_path, summary_path, repo, dry_run=
         "" if traffic["target_queue"] is None else traffic["target_queue"],
         int(dry_run),
         summary_path,
+        *attack_options(traffic),
     ]
 
 

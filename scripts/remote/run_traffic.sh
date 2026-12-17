@@ -25,6 +25,8 @@ chaff=${18}
 target_queue=${19}
 dry_run=${20}
 summary=${21}
+# The remaining arguments are optional trafficgen attack options
+shift 21
 
 iface=$(find_experiment_interface "$address")
 require_isolated_experiment_interface "$iface"
@@ -48,6 +50,7 @@ command=(
     --deadline-ms "$deadline_ms"
     --trial-id "$trial_id"
     --chaff "$chaff"
+    "$@"
 )
 
 if [[ -n $packet_size ]]; then

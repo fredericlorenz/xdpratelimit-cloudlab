@@ -207,6 +207,13 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(["10.100.0.0/15"], trial["network"]["blackhole_routes"])
         self.assertEqual(225, trial["traffic"]["deadline_ms"])
 
+    def test_cycle_chaff_and_prefill_sources_are_blackholed(self):
+        trial = defaults()
+        del trial["network"]["blackhole_routes"]
+        trial["traffic"].update(keys=32768, cycles=2, prefill_sources=64)
+        experiment_config.validate_trial(trial)
+        self.assertEqual(["10.100.0.0/15", "10.200.0.0/16"], trial["network"]["blackhole_routes"])
+
     def test_blackhole_routes_must_not_contain_an_experiment_endpoint(self):
         trial = defaults()
         trial["network"]["attacker_experiment_ip"] = "10.100.0.2"

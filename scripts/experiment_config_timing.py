@@ -17,7 +17,7 @@ IDLE_STATE_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 TIMING_MATRIX_NAME_KEYS = {
     "traffic.keys": "keys",
-    "traffic.packets_per_key": "burst",
+    "traffic.packets_per_key": "packets",
     "traffic.target_queue": "queue",
     "timing.seed": "seed",
     "timing.blind_candidates": "blind",

@@ -108,6 +108,19 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(0, arguments[-2])
         self.assertEqual("/tmp/attack.json", arguments[-1])
 
+    def test_attack_command_appends_non_default_attack_options(self):
+        settings = defaults()
+        settings["traffic"].update(
+            chaff_seed=7, interleave=True, prefill_sources=0, cycles=20, cycle_gap_ms=100
+        )
+        arguments = run_trial.traffic_arguments(
+            settings, 123, "/tmp/rss.conf", "/tmp/attack.json", "/local/repository"
+        )
+        self.assertEqual(
+            ["--interleave", "--flow-seed", 7, "--cycles", 20, "--cycle-gap-ms", 100],
+            arguments[arguments.index("/tmp/attack.json") + 1 :],
+        )
+
     def test_dry_run_has_no_summary(self):
         arguments = run_trial.traffic_arguments(
             defaults(), 123, "/tmp/rss.conf", "", "/local/repository", True
