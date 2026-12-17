@@ -2,8 +2,9 @@ version: 1
 
 # Does the target's RX queue change the cost of evicting it? The sender moves the target's
 # source port until RSS maps it to the requested queue. The limiter keys on the source
-# address, so only the queue changes. Steered keys overflow the LRU of each target CPU,
-# random keys sample how much chaff each queue receives.
+# address, so only the queue changes. 62, 64 and 66 steered keys straddle the 64-entry LRU
+# and show whether the switch point moves with the target's CPU. 256 random keys send about
+# 64 to each queue, so their reset share shows how much chaff each queue receives.
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
@@ -73,12 +74,13 @@ experiments:
   - name: steered
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [62, 64, 66]
       traffic.target_queue: [0, 1, 2, 3]
   - name: random
     overrides:
       traffic:
         chaff: random
-        keys: 384
+        keys: 256
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5]
       traffic.target_queue: [0, 1, 2, 3]

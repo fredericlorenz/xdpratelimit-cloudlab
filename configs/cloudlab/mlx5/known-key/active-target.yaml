@@ -1,8 +1,11 @@
 version: 1
 
 # Does a target that keeps sending during the chaff resist eviction? The sender spreads
-# target packets evenly through the steered chaff. Each lookup references the target's entry
-# and a packet after an eviction reinserts it, which the verifier counts as a reset.
+# target packets evenly through the steered chaff. Each lookup references the target's
+# entry, so it should survive while fewer than about 64 keys follow each of its packets.
+# Every arm sends 32 to 128 keys per target packet, so all packet counts cross that point at
+# the same spacing. A packet after an eviction reinserts the target, which the verifier
+# counts as a reset.
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
@@ -70,8 +73,31 @@ defaults:
     detach: true
 
 experiments:
-  - name: active-target
+  - name: during-0
+    overrides:
+      traffic:
+        during_packets: 0
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5]
-      traffic.keys: [64, 96, 128]
-      traffic.during_packets: [0, 1, 4, 16]
+      traffic.keys: [32, 48, 64, 96, 128]
+  - name: during-1
+    overrides:
+      traffic:
+        during_packets: 1
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [64, 96, 128, 192, 256]
+  - name: during-4
+    overrides:
+      traffic:
+        during_packets: 4
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [160, 240, 320, 480, 640]
+  - name: during-16
+    overrides:
+      traffic:
+        during_packets: 16
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [544, 816, 1088, 1632, 2176]

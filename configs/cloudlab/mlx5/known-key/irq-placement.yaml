@@ -1,9 +1,11 @@
 version: 1
 
 # Does the attack still work when irqbalance places the receive IRQs instead of fixed
-# pinning? Steered chaff targets a queue, so it should not depend on the CPU. Random chaff
-# gets cheaper if irqbalance puts two queues on one CPU. The controller stops irqbalance for
-# the pinned arms and starts it for the others.
+# pinning? 96 steered and 384 random keys reset reliably with pinned IRQs. irqbalance
+# changes only which CPU serves each queue, so they should still reset. 256 random keys send
+# about 64 to the target's queue and reset about half the time when pinned. They reset more
+# often if irqbalance puts the target's queue on a CPU with another queue. The controller
+# stops irqbalance for the pinned arms and restarts it for the others.
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
@@ -84,6 +86,13 @@ experiments:
         keys: 384
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  - name: pinned-random-boundary
+    overrides:
+      traffic:
+        chaff: random
+        keys: 256
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   - name: irqbalance-steered
     overrides:
       network:
@@ -104,5 +113,16 @@ experiments:
       traffic:
         chaff: random
         keys: 384
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  - name: irqbalance-random-boundary
+    overrides:
+      network:
+        stop_irqbalance: false
+        irq_affinity:
+          enabled: false
+      traffic:
+        chaff: random
+        keys: 256
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]

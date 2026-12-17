@@ -1,8 +1,8 @@
 # CloudLab known-key eviction studies
 
 The standard YAMLs are self-contained trial matrices. Use a ConnectX-5 victim and sender
-(`c6525-25g`); the NIC-specific `nic-boundary.yaml` variants also cover Broadcom, Intel E810-XXV,
-and. For Intel, request a 25 Gb/s experiment link.
+(`c6525-25g`); the NIC-specific `nic-boundary.yaml` variants also cover Broadcom and Intel
+E810-XXV. For Intel, request a 25 Gb/s experiment link.
 
 Plan a matrix:
 
@@ -34,17 +34,17 @@ requiring a particular reset outcome.
 | `capacity-boundary.yaml` | keys 56–72 around 64, 10 seeds | 90 |
 | `steering-advantage.yaml` | steered/random boundary arms, 10 seeds | 144 |
 | `traffic-shape.yaml` | 1–4 packets/key, order, and 0–100k pps pacing | 50 |
-| `map-organization.yaml` | six map modes × five key counts × 3 seeds | 90 |
-| `common-lru-steering.yaml` | shared-global, keys 512–3072, steered/random | 50 |
+| `map-organization.yaml` | six map modes × keys 48–96, 1984–2112 and 4096 × 3 seeds | 126 |
+| `common-lru-steering.yaml` | shared-global, keys 1920–4096 around 2048, steered/random | 80 |
 | `queue-count.yaml` | 1/4/8/16/32 queues, random and steered | 125 |
 | `nic-boundary.yaml` | keys 48/56/64/72/80, 5 seeds per NIC | 25 per NIC |
 | `non-evicting-cost.yaml` | hash-shared/shared-global/shared-local, 4096 keys | 15 |
 | `rate-ceiling.yaml` | limiter rates 1–16000 pps, 5 seeds | 50 |
 | `capacity-scaling.yaml` | 64–65536 entries/LRU at 0.9×/1.1× capacity | 40 |
-| `irq-placement.yaml` | pinned vs irqbalance, steered/random | 40 |
-| `target-queue.yaml` | target queues 0–3, steered/random | 40 |
-| `prefilled-lru.yaml` | empty, 64 unreferenced, or 64 referenced prefill sources | 60 |
-| `active-target.yaml` | 0/1/4/16 target packets during chaff | 60 |
+| `irq-placement.yaml` | pinned vs irqbalance, 96 steered or 256/384 random keys | 60 |
+| `target-queue.yaml` | target queues 0–3, 62/64/66 steered or 256 random keys | 80 |
+| `prefilled-lru.yaml` | empty or 64 unreferenced/referenced prefill sources, keys 56–72 | 105 |
+| `active-target.yaml` | 0/1/4/16 target packets, 32–128 chaff keys after each | 100 |
 | `sustained-bypass.yaml` | 20 cycles with 0–2000 ms gaps plus control | 50 |
 
 ## Client service

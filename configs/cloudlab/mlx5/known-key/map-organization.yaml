@@ -2,7 +2,10 @@ version: 1
 
 # How do the six map layouts compare at equal entries and what does each cost in memory?
 # Every layout holds 2048 entries, 64 in each local LRU of the 32 possible CPUs or 2048 in
-# one common LRU or hash. The controller records the memory charge of every map.
+# one common LRU or hash. Steered chaff of 48, 64 and 96 keys brackets the local LRUs, 1984,
+# 2048 and 2112 keys the common LRU and 4096 keys overflow every layout. 64 and 2048 keys
+# are the first counts that overflow the target's LRU. The hashes refuse new sources from
+# 2048 keys. The controller records the memory charge of every map.
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
@@ -73,6 +76,6 @@ experiments:
   - name: map-organization
     matrix:
       traffic.chaff_seed: [1, 2, 3]
-      traffic.keys: [64, 256, 1024, 2048, 4096]
+      traffic.keys: [48, 64, 96, 1984, 2048, 2112, 4096]
       limiter.map_mode:
         [shared-local, percpu-local, shared-global, percpu-global, hash-shared, hash-percpu]

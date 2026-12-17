@@ -1,8 +1,11 @@
 version: 1
 
-# Does steering also lower the cost of evicting from a common LRU? In the baseline, random
-# chaff left shared-global retained where steered chaff reset it. A common LRU keeps small
-# free lists per CPU, so one CPU may evict before the map is full.
+# Does steering also lower the cost of evicting from a common LRU? Steered chaff fills the
+# 2048 shared entries from the target's CPU and should evict the target near 2048 keys. In
+# the baseline, random chaff at the map size left shared-global retained where steered chaff
+# reset it. New entries wait on their CPU's pending list until that CPU takes free entries,
+# which may shield the target from random chaff. Keys from 1920 to 4096 cover both
+# boundaries.
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
@@ -73,5 +76,5 @@ experiments:
   - name: common-lru-steering
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5]
-      traffic.keys: [512, 1024, 1536, 2048, 3072]
+      traffic.keys: [1920, 2016, 2048, 2080, 2176, 2560, 3072, 4096]
       traffic.chaff: [steered, random]

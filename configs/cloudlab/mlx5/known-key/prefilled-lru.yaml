@@ -3,7 +3,8 @@ version: 1
 # Do entries that already fill the target's LRU change the chaff that evicts the target? 64
 # prefill sources on the target queue fill its LRU before the warmup. One packet leaves them
 # unreferenced, two packets reference them like the target. The empty map is the baseline of
-# the other studies.
+# the other studies. A strict LRU would evict the target at 64 keys in every arm, so dense
+# counts around 64 show how far the kernel's approximate LRU moves that.
 controller:
   remote_repository: /local/repository
   remote_trial_root: /tmp/xdp-rss-trials
@@ -73,7 +74,7 @@ experiments:
   - name: empty
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5]
-      traffic.keys: [32, 48, 64, 96]
+      traffic.keys: [56, 62, 63, 64, 65, 66, 72]
   - name: unreferenced
     overrides:
       traffic:
@@ -81,7 +82,7 @@ experiments:
         prefill_packets_per_source: 1
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5]
-      traffic.keys: [32, 48, 64, 96]
+      traffic.keys: [56, 62, 63, 64, 65, 66, 72]
   - name: referenced
     overrides:
       traffic:
@@ -89,4 +90,4 @@ experiments:
         prefill_packets_per_source: 2
     matrix:
       traffic.chaff_seed: [1, 2, 3, 4, 5]
-      traffic.keys: [32, 48, 64, 96]
+      traffic.keys: [56, 62, 63, 64, 65, 66, 72]
