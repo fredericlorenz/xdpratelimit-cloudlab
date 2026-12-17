@@ -1,0 +1,90 @@
+version: 1
+
+# Can repeated eviction keep the target above its configured rate? Each of 20 cycles sends
+# fresh steered chaff and ten retry packets, one burst, and waits for the gap. At 10
+# packets/s the original allowance refills a burst in 1 s, so gaps from 100 ms to 2 s should
+# take the gain per cycle from about nine packets to none. Gaps of 0 and 10 ms repeat the
+# attack as fast as the chaff allows and give the largest sustained gain. The verifier
+# replays all retries against the original allowance, so the excess admissions over the
+# attack time give the rate beyond the configured one. One key per cycle never fills the LRU
+# and shows the rate without eviction.
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-rss-trials
+  results_directory: results/raw/cloudlab/mlx5/known-key/sustained-bypass
+  command_timeout_seconds: 300
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  continue_on_failure: true
+  ssh_options:
+    - -o
+    - BatchMode=yes
+    - -o
+    - ConnectTimeout=10
+
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    expected_nic:
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
+    irq_affinity:
+      enabled: true
+      name_pattern: "mlx5_comp{queue}@"
+      cpus: [0, 1, 2, 3]
+  rss:
+    input_transform: symmetric-or-xor
+    apply_equal: true
+  limiter:
+    rate_pps: 10
+    burst: 10
+    entries_per_lru: 64
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.2
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 96
+    packets_per_key: 2
+    rate_pps: 0
+    source_port: 50000
+    destination_port: 1234
+    warmup_packets: 11
+    retry_packets: 10
+    deadline_ms: 45000
+    cycles: 20
+    cycle_gap_ms: 100
+    chaff: steered
+    chaff_seed: 1
+    interleave: false
+    dry_run_first: false
+  verification:
+    expect: either
+    drain_seconds: 1.0
+  cleanup:
+    detach: true
+
+experiments:
+  - name: sustained-bypass
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.cycle_gap_ms: [0, 10, 100, 250, 500, 1000, 2000]
+  - name: no-eviction
+    overrides:
+      traffic:
+        keys: 1
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.cycle_gap_ms: [0, 100, 2000]
