@@ -1,0 +1,13 @@
+# Known-key attack for run_protpen_client_study.py --workload known-key. It starts ten seconds
+# into the client mix and resets the attacker's allowance every 100 ms for about 10 s. The
+# limiter allows 10 packets/s with a burst of 10 and 16 entries per CPU.
+version: 1
+kind: known-key-client-attack
+destination_port: 12346
+keys: 64
+packets_per_key: 2
+warmup_packets: 11
+retry_packets: 10
+cycles: 100
+cycle_gap_ms: 100
+deadline_ms: 14000

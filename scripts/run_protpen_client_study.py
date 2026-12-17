@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Run one bounded CloudLab client-service arm with paced source churn."""
+"""Run one bounded CloudLab client-service arm with paced source churn or a known-key attack."""
 
 import argparse
 import json
+import re
 import secrets
 import shlex
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import yaml
 
 from protpen_table_clients import compare
 from protpen_table_clients import load_config as load_clients
@@ -20,7 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/cloudlab/mlx5/mitigations"
 REPO = "/local/repository"
 REMOTE_CONFIG = f"{REPO}/configs/cloudlab/mlx5/mitigations"
+ATTACK_CONFIG = "configs/cloudlab/mlx5/known-key/client-service-attack.yaml"
 ARMS = ("clients-lru", "clients-table", "clients-sketch")
+WORKLOADS = ("pressure", "known-key")
 STUDY_FILES = (
     "scripts/run_protpen_client_study.py",
     "scripts/protpen_table_clients.py",
@@ -31,10 +36,11 @@ STUDY_FILES = (
     "configs/cloudlab/mlx5/mitigations/protpen-table-client-pressure.yaml",
     "configs/cloudlab/mlx5/mitigations/protpen-table-live-limiter.yaml",
     "configs/cloudlab/mlx5/mitigations/protpen-table-live-nic.yaml",
+    ATTACK_CONFIG,
 )
 
 
-def ssh(host, *arguments, check=True, timeout=180, cwd=None):
+def ssh(host, *arguments, check=True, timeout=180, cwd=None, stdin=None):
     command = shlex.join(map(str, arguments))
     if cwd:
         command = f"cd {shlex.quote(cwd)} && {command}"
@@ -44,6 +50,7 @@ def ssh(host, *arguments, check=True, timeout=180, cwd=None):
         capture_output=True,
         text=True,
         timeout=timeout,
+        input=stdin,
     )
     if check and result.returncode:
         raise RuntimeError(f"{host}: {result.stderr.strip() or command}")
@@ -166,7 +173,8 @@ def limiter_arguments(expected, clients, victim_if, aliases, pin, validation):
     return arguments
 
 
-def send_pressure(pressure, sender_if, client_start, trial_id, sender):
+def wait_for_load_start(client_start, sender):
+    """Wait on the sender's clock until ten seconds after the clients started."""
     ssh(
         "cl-sender",
         "python3",
@@ -178,6 +186,9 @@ def send_pressure(pressure, sender_if, client_start, trial_id, sender):
     if sender.poll() is not None:
         finish(sender)
 
+
+def send_pressure(pressure, sender_if, client_start, trial_id, sender):
+    wait_for_load_start(client_start, sender)
     tx = json.loads(
         ssh(
             "cl-sender",
@@ -216,6 +227,123 @@ def send_pressure(pressure, sender_if, client_start, trial_id, sender):
         "end_monotonic_ns": tx["end_monotonic_ns"],
         "sender_pps": tx["sent"] * 1e9 / (tx["end_monotonic_ns"] - tx["start_monotonic_ns"]),
     }
+
+
+def load_attack(path, clients, pressure):
+    attack = yaml.safe_load(path.read_text(encoding="utf-8"))
+    counts = {
+        "keys",
+        "packets_per_key",
+        "warmup_packets",
+        "retry_packets",
+        "cycles",
+        "cycle_gap_ms",
+        "deadline_ms",
+    }
+    if (
+        not isinstance(attack, dict)
+        or set(attack) != {"version", "kind", "destination_port"} | counts
+        or attack["version"] != 1
+        or attack["kind"] != "known-key-client-attack"
+        or any(type(attack[field]) is not int or attack[field] < 1 for field in counts)
+        or attack["destination_port"] in (clients["service_port"], clients["validation_port"])
+    ):
+        raise ValueError("invalid known-key attack workload")
+    # The runner blackholes 10.100.0.0/16, and every cycle sends fresh chaff sources
+    if attack["keys"] * attack["cycles"] > 65535:
+        raise ValueError("known-key chaff sources exceed 10.100.0.0/16")
+    # The attack starts ten seconds into the clients and must end five seconds before them. One
+    # second covers the sender's startup.
+    longest_ms = (clients["duration_seconds"] - 16) * 1000
+    if not (attack["cycles"] - 1) * attack["cycle_gap_ms"] < attack["deadline_ms"] <= longest_ms:
+        raise ValueError("known-key attack deadline must cover its cycles and the client window")
+    return {**attack, "victim_ip": clients["victim_ip"], "sender_ip": pressure["sender_ip"]}
+
+
+def export_rss(victim_if, remote_dir):
+    """Copy the victim's RSS key and indirection table to the sender."""
+    rss = ssh(
+        "cl-victim",
+        "bash",
+        "-c",
+        f"set -o pipefail; sudo ethtool -x {shlex.quote(victim_if)} | "
+        f"python3 {REPO}/attacker/trafficgen/extract_rss.py",
+    ).stdout
+    # A Windows controller writes CRLF line endings into the pipe
+    path = shlex.quote(f"{remote_dir}/rss.conf")
+    ssh("cl-sender", "bash", "-c", f"tr -d '\\r' > {path}", stdin=rss)
+    return rss
+
+
+def send_attack(attack, sender_if, client_start, trial_id, sender, remote_dir):
+    wait_for_load_start(client_start, sender)
+    summary = f"{remote_dir}/attack.json"
+    ssh(
+        "cl-sender",
+        "sudo",
+        f"{REPO}/attacker/trafficgen/trafficgen",
+        "--interface",
+        sender_if,
+        "--profile",
+        "attack",
+        "--src",
+        attack["sender_ip"],
+        "--dst",
+        attack["victim_ip"],
+        "--rss-file",
+        f"{remote_dir}/rss.conf",
+        "--dport",
+        attack["destination_port"],
+        "--keys",
+        attack["keys"],
+        "--pkts-per-key",
+        attack["packets_per_key"],
+        "--warmup-pkts",
+        attack["warmup_packets"],
+        "--retry-pkts",
+        attack["retry_packets"],
+        "--cycles",
+        attack["cycles"],
+        "--cycle-gap-ms",
+        attack["cycle_gap_ms"],
+        "--deadline-ms",
+        attack["deadline_ms"],
+        "--trial-id",
+        trial_id,
+        "--summary",
+        summary,
+    )
+    return json.loads(ssh("cl-sender", "sudo", "cat", summary).stdout)
+
+
+def client_queues(clients, sent, remote_dir):
+    """Predict each client's RX queue from its source port and the RSS table the attack used."""
+    queues = {}
+    for source, port in sorted(sent["source_ports"].items()):
+        output = ssh(
+            "cl-sender",
+            f"{REPO}/attacker/trafficgen/trafficgen",
+            "--profile",
+            "probe",
+            "--dry-run",
+            "--rss-file",
+            f"{remote_dir}/rss.conf",
+            "--src",
+            source,
+            "--dst",
+            clients["victim_ip"],
+            "--sport",
+            port,
+            "--dport",
+            clients["service_port"],
+            "--keys",
+            1,
+        ).stdout
+        match = re.search(r"predicted_queue=(\d+)", output)
+        if not match:
+            raise ValueError(f"no queue prediction for client {source}")
+        queues[source] = int(match.group(1))
+    return queues
 
 
 def load_workload(condition):
@@ -373,9 +501,12 @@ def cleanup_lab(clients, pressure, aliases, victim_if, pin, remote_dir, acquired
         print(message, file=sys.stderr)
 
 
-def run(condition, output_dir):
+def run(condition, output_dir, workload="pressure"):
     validation = condition.endswith("-validation")
     expected, clients, digest, pressure = load_workload(condition)
+    attack = None
+    if workload == "known-key":
+        attack = load_attack(ROOT / ATTACK_CONFIG, clients, pressure)
     commit = require_matching_sources()
     victim_if = interface("cl-victim", clients["victim_ip"])
     sender_if = interface("cl-sender", pressure["sender_ip"])
@@ -422,21 +553,40 @@ def run(condition, output_dir):
                 pin,
             )
             acquired.add("endpoint")
+        # Attaching XDP can change the NIC's RSS configuration
+        rss = export_rss(victim_if, remote_dir) if attack else None
 
         nic, receiver, sender = start_measurement(
             condition, trial_id, remote_dir, validation, processes
         )
         client_start = int(ssh("cl-sender", "cat", f"{remote_dir}/sender.ready").stdout)
-        pressure_report = send_pressure(pressure, sender_if, client_start, trial_id, sender)
+        if attack:
+            load = send_attack(attack, sender_if, client_start, trial_id, sender, remote_dir)
+        else:
+            load = send_pressure(pressure, sender_if, client_start, trial_id, sender)
         for process in (sender, receiver, nic):
             finish(process)
 
         data = collect_reports(remote_dir, output_dir)
-        (output_dir / "pressure.json").write_text(json.dumps(pressure_report, indent=2) + "\n")
+        if attack:
+            (output_dir / "rss.conf").write_text(rss)
+        name = "attack" if attack else "pressure"
+        (output_dir / f"{name}.json").write_text(json.dumps(load, indent=2) + "\n")
         result = compare(
-            clients, digest, data["sent"], data["received"], data["nic"], pressure=pressure_report
+            clients,
+            digest,
+            data["sent"],
+            data["received"],
+            data["nic"],
+            attack=load if attack else None,
+            pressure=None if attack else load,
         )
         result["condition"] = condition
+        result["workload"] = workload
+        if attack:
+            # Only clients on the target's queue share its LRU with the steered chaff
+            result["attack"]["target_queue"] = load["target_queue"]
+            result["attack"]["client_queues"] = client_queues(clients, data["sent"], remote_dir)
         result["repository_commit"] = commit
         result["map_bytes"] = data["nic"]["memory"]["total_bytes_memlock"]
         (output_dir / "service.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -452,12 +602,14 @@ def main():
         "--condition", required=True, choices=ARMS + tuple(f"{arm}-validation" for arm in ARMS)
     )
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--workload", choices=WORKLOADS, default="pressure")
     args = parser.parse_args()
     try:
-        result = run(args.condition, args.output_dir)
+        result = run(args.condition, args.output_dir, args.workload)
+        load = "attack" if args.workload == "known-key" else "pressure"
         print(
             f"{args.output_dir}/service.json: "
-            f"{len(result['pressure']['overlapping_seconds'])} pressure seconds checked"
+            f"{len(result[load]['overlapping_seconds'])} {load} seconds checked"
         )
     except (
         OSError,
@@ -465,6 +617,7 @@ def main():
         RuntimeError,
         TimeoutError,
         KeyError,
+        yaml.YAMLError,
     ) as error:
         parser.exit(1, f"client study failed: {error}\n")
 
