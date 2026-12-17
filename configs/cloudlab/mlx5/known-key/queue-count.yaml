@@ -1,0 +1,169 @@
+version: 1
+
+# Does the queue count move the random-chaff boundary to about 64 keys per queue while the
+# steered boundary stays put? Random chaff spreads over all queues, so only about one in Q
+# of its keys reaches the target's LRU. Every queue count gets random keys at 0.5 to 2 times
+# 64 Q and 96 steered keys.
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-rss-trials
+  results_directory: results/raw/cloudlab/mlx5/known-key/queue-count
+  command_timeout_seconds: 300
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  continue_on_failure: true
+  ssh_options:
+    - -o
+    - BatchMode=yes
+    - -o
+    - ConnectTimeout=10
+
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    expected_nic:
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
+    irq_affinity:
+      enabled: true
+      name_pattern: "mlx5_comp{queue}@"
+      cpus: [0, 1, 2, 3]
+  rss:
+    input_transform: symmetric-or-xor
+    apply_equal: true
+  limiter:
+    rate_pps: 1
+    burst: 10
+    entries_per_lru: 64
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.2
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 96
+    packets_per_key: 2
+    rate_pps: 0
+    source_port: 50000
+    destination_port: 1234
+    warmup_packets: 11
+    retry_packets: 1
+    chaff: steered
+    chaff_seed: 1
+    interleave: false
+    dry_run_first: false
+  verification:
+    expect: either
+    drain_seconds: 1.0
+  cleanup:
+    detach: true
+
+experiments:
+  - name: queues-1-random
+    overrides:
+      network:
+        queue_count: 1
+        irq_affinity:
+          cpus: [0]
+      traffic:
+        chaff: random
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [32, 64, 96, 128]
+  - name: queues-1-steered
+    overrides:
+      network:
+        queue_count: 1
+        irq_affinity:
+          cpus: [0]
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+  - name: queues-4-random
+    overrides:
+      network:
+        queue_count: 4
+        irq_affinity:
+          cpus: [0, 1, 2, 3]
+      traffic:
+        chaff: random
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [128, 256, 384, 512]
+  - name: queues-4-steered
+    overrides:
+      network:
+        queue_count: 4
+        irq_affinity:
+          cpus: [0, 1, 2, 3]
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+  - name: queues-8-random
+    overrides:
+      network:
+        queue_count: 8
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7]
+      traffic:
+        chaff: random
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [256, 512, 768, 1024]
+  - name: queues-8-steered
+    overrides:
+      network:
+        queue_count: 8
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7]
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+  - name: queues-16-random
+    overrides:
+      network:
+        queue_count: 16
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+      traffic:
+        chaff: random
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [512, 1024, 1536, 2048]
+  - name: queues-16-steered
+    overrides:
+      network:
+        queue_count: 16
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+  - name: queues-32-random
+    overrides:
+      network:
+        queue_count: 32
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+      traffic:
+        chaff: random
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      traffic.keys: [1024, 2048, 3072, 4096]
+  - name: queues-32-steered
+    overrides:
+      network:
+        queue_count: 32
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]

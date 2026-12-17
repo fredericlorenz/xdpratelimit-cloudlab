@@ -1,0 +1,86 @@
+version: 1
+
+# How much cheaper is steered chaff than random chaff at the same offered load? Both chaff
+# types send the same keys with the same packets per key. Ten seeds sample the random
+# placement near each boundary and three elsewhere.
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-rss-trials
+  results_directory: results/raw/cloudlab/mlx5/known-key/steering-advantage
+  command_timeout_seconds: 300
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  continue_on_failure: true
+  ssh_options:
+    - -o
+    - BatchMode=yes
+    - -o
+    - ConnectTimeout=10
+
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    expected_nic:
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
+    irq_affinity:
+      enabled: true
+      name_pattern: "mlx5_comp{queue}@"
+      cpus: [0, 1, 2, 3]
+  rss:
+    input_transform: symmetric-or-xor
+    apply_equal: true
+  limiter:
+    rate_pps: 1
+    burst: 10
+    entries_per_lru: 64
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.2
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 96
+    packets_per_key: 2
+    rate_pps: 0
+    source_port: 50000
+    destination_port: 1234
+    warmup_packets: 11
+    retry_packets: 1
+    chaff: steered
+    chaff_seed: 1
+    interleave: false
+    dry_run_first: false
+  verification:
+    expect: either
+    drain_seconds: 1.0
+  cleanup:
+    detach: true
+
+experiments:
+  - name: steered-boundary
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      traffic.keys: [48, 64, 96]
+      traffic.chaff: [steered, random]
+  - name: random-boundary
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      traffic.keys: [256, 320, 384]
+      traffic.chaff: [steered, random]
+  - name: outside-boundaries
+    matrix:
+      traffic.chaff_seed: [1, 2, 3]
+      traffic.keys: [32, 128, 192, 512]
+      traffic.chaff: [steered, random]

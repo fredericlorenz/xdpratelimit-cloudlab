@@ -1,0 +1,78 @@
+version: 1
+
+# What does the non-evicting hash give up when it fills? 4096 random keys meet 2048 entries.
+# The hash keeps the target but refuses state to every new source beyond its capacity, which
+# the verifier counts as insertion failures. shared-global holds the same entries in one
+# common LRU and changes only eviction. shared-local splits them into 64 per CPU like the
+# default deployment.
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-rss-trials
+  results_directory: results/raw/cloudlab/mlx5/known-key/non-evicting-cost
+  command_timeout_seconds: 300
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  continue_on_failure: true
+  ssh_options:
+    - -o
+    - BatchMode=yes
+    - -o
+    - ConnectTimeout=10
+
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    expected_nic:
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
+    irq_affinity:
+      enabled: true
+      name_pattern: "mlx5_comp{queue}@"
+      cpus: [0, 1, 2, 3]
+  rss:
+    input_transform: symmetric-or-xor
+    apply_equal: true
+  limiter:
+    rate_pps: 1
+    burst: 10
+    entries_per_lru: 64
+    max_entries: 2048
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.2
+  traffic:
+    destination: 10.77.0.1
+    source: 10.77.0.2
+    key: source
+    protocol: udp
+    target_queue: null
+    keys: 4096
+    packets_per_key: 2
+    rate_pps: 0
+    source_port: 50000
+    destination_port: 1234
+    warmup_packets: 11
+    retry_packets: 1
+    chaff: random
+    chaff_seed: 1
+    interleave: false
+    dry_run_first: false
+  verification:
+    expect: either
+    drain_seconds: 1.0
+  cleanup:
+    detach: true
+
+experiments:
+  - name: non-evicting-cost
+    matrix:
+      traffic.chaff_seed: [1, 2, 3, 4, 5]
+      limiter.map_mode: [hash-shared, shared-global, shared-local]
