@@ -33,7 +33,7 @@ defaults:
       link_speed_mbps: 25000
     irq_affinity:
       enabled: true
-      name_pattern: "-TxRx-{queue}"
+      name_pattern: "ice-eno12409np1-TxRx-{queue}"
       cpus: [0, 1, 2, 3]
   rss:
     input_transform: auto
