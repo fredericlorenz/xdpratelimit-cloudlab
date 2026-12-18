@@ -53,7 +53,8 @@ defaults:
     target_queue: null
     keys: 96
     packets_per_key: 2
-    rate_pps: 0
+    # Pace the largest 144,180-packet arm without exceeding the 900 ms deadline.
+    rate_pps: 500000
     source_port: 50000
     destination_port: 1234
     warmup_packets: 11
