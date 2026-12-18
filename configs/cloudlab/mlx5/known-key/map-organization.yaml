@@ -57,7 +57,8 @@ defaults:
     target_queue: null
     keys: 96
     packets_per_key: 2
-    rate_pps: 0
+    # Pace the largest steered bursts so per-CPU layouts do not lose RX packets.
+    rate_pps: 100000
     source_port: 50000
     destination_port: 1234
     warmup_packets: 11
