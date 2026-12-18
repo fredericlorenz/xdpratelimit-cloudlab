@@ -78,6 +78,8 @@ victim.disk_image = params.disk_image
 victim_iface = victim.addInterface("experiment")
 if params.victim_hardware_type == "d6515":
     victim_iface.component_id = "eth1"
+if params.victim_hardware_type == "c6620":
+    victim_iface.component_id = "eth1"
 victim_iface.addAddress(pg.IPv4Address("10.77.0.1", "255.255.255.0"))
 victim.addService(
     pg.Execute(
@@ -90,6 +92,8 @@ attacker = request.RawPC("attacker")
 attacker.hardware_type = params.attacker_hardware_type
 attacker.disk_image = params.disk_image
 attacker_iface = attacker.addInterface("experiment")
+if params.attacker_hardware_type == "c6620":
+    attacker_iface.component_id = "eth1"
 attacker_iface.addAddress(pg.IPv4Address("10.77.0.2", "255.255.255.0"))
 attacker.addService(
     pg.Execute(
