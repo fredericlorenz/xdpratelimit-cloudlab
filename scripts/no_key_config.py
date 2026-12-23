@@ -22,7 +22,6 @@ WORKFLOW_MODES = {
     "class-model",
     "rank",
     "rank-generalization",
-    "adaptive",
     "blind",
 }
 BASE_WORKFLOW_INTS = (
@@ -78,15 +77,6 @@ STAGE_FIELDS = {
             "repeats": "generalization_repeats",
         },
     },
-    "adaptive": {
-        "rank": RANK_FIELDS,
-        "adaptive": {
-            "source_count": "source_count",
-            "compare_repeats": "compare_repeats",
-            "trim_packets": "trim_packets",
-            "cycles": "adaptive_cycles",
-        },
-    },
     "blind": {"blind": {"sizes": "blind_sizes", "trials": "blind_trials"}},
 }
 
@@ -107,12 +97,6 @@ GENERALIZATION_DEFAULTS = {
     "generalization_counts": [16, 20, 24],
     "generalization_seeds": [708, 709, 710],
     "generalization_repeats": 20,
-}
-ADAPTIVE_DEFAULTS = {
-    "source_count": 24,
-    "compare_repeats": 20,
-    "trim_packets": 13,
-    "adaptive_cycles": 1000,
 }
 
 
@@ -346,14 +330,12 @@ def validate_workflow(workflow):
     allowed_fields = set(base_fields)
     if mode in {"direct", "class-model"}:
         allowed_fields.add("replay_cycles")
-    if mode in {"rank", "rank-generalization", "adaptive"}:
+    if mode in {"rank", "rank-generalization"}:
         allowed_fields.update(RANK_DEFAULTS)
     if mode == "rank":
         allowed_fields.update(RANK_REPLAY_DEFAULTS)
     if mode == "blind":
         allowed_fields.update(("blind_sizes", "blind_trials"))
-    if mode == "adaptive":
-        allowed_fields.update(ADAPTIVE_DEFAULTS)
     if mode == "rank-generalization":
         allowed_fields.update(GENERALIZATION_DEFAULTS)
     if not base_fields <= set(workflow) or not set(workflow) <= allowed_fields:
@@ -371,7 +353,7 @@ def validate_workflow(workflow):
     if mode == "class-model" and workflow["initial_keys"] < 384:
         fail("class-model learning requires at least 384 initial keys")
 
-    if mode in {"rank", "rank-generalization", "adaptive"}:
+    if mode in {"rank", "rank-generalization"}:
         for name, value in RANK_DEFAULTS.items():
             workflow.setdefault(name, copy.deepcopy(value))
         for name in ("rank_trials", "rank_calibration_repeats"):
@@ -399,14 +381,6 @@ def validate_workflow(workflow):
             fail("workflow.blind_sizes must not contain duplicates")
 
         require_int(workflow.get("blind_trials"), "workflow.blind_trials", 1)
-
-    if mode == "adaptive":
-        for name, value in ADAPTIVE_DEFAULTS.items():
-            workflow.setdefault(name, value)
-            require_int(workflow[name], f"workflow.{name}", 1)
-        duplicates = workflow["source_count"] * (workflow["chaff_packets_per_key"] - 1)
-        if workflow["trim_packets"] > duplicates:
-            fail("workflow.trim_packets exceeds the duplicate-packet count")
 
     if mode == "rank-generalization":
         for name, value in GENERALIZATION_DEFAULTS.items():

@@ -106,7 +106,6 @@ class NoKeyConfigurationTests(unittest.TestCase):
         names = (
             "cloudlab/mlx5/no-key/rank.yaml",
             "cloudlab/mlx5/no-key/rank-generalization.yaml",
-            "cloudlab/mlx5/no-key/adaptive.yaml",
         )
         for name in names:
             with self.subTest(name=name):
