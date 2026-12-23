@@ -4,6 +4,7 @@ STAGE_FILES = {
     "profile": ("oracle-profile.json", "working-set.json"),
     "direct": ("direct-replay.json",),
     "rank": ("rank-result.json",),
+    "rank-replay": ("rank-replay.json",),
     "blind": ("blind-sweep.json",),
     "class-model": (
         "class-model-result.json",
@@ -16,7 +17,7 @@ STAGE_FILES = {
 
 WORKFLOW_STAGES = {
     "direct": ("profile", "direct"),
-    "rank": ("profile", "rank"),
+    "rank": ("profile", "rank", "rank-replay"),
     "blind": ("profile", "blind"),
     "class-model": ("profile", "class-model", "class-model-replay"),
     "rank-generalization": ("profile", "rank", "rank-generalization"),
@@ -139,6 +140,30 @@ def rank_command(config, remote_directory):
     ]
 
 
+def rank_replay_command(config, remote_directory):
+    workflow = config["workflow"]
+    command = executable(config) + [
+        "replay-rank",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--rank-result",
+        f"{remote_directory}/rank-result.json",
+        "--source-file",
+        f"{remote_directory}/working-set.json",
+        "--cycles",
+        workflow["rank_replay_cycles"],
+        "--output",
+        f"{remote_directory}/rank-replay.json",
+    ]
+
+    for state in workflow["rank_replay_start_states"]:
+        command.extend(("--start-state", state))
+    for extra in workflow["rank_replay_extra_keys"]:
+        command.extend(("--extra-keys", extra))
+
+    return command
+
+
 def blind_command(config, remote_directory):
     oracle = config["oracle"]
     workflow = config["workflow"]
@@ -236,6 +261,7 @@ STAGE_COMMANDS = {
     "profile": profile_command,
     "direct": direct_command,
     "rank": rank_command,
+    "rank-replay": rank_replay_command,
     "blind": blind_command,
     "class-model": class_model_command,
     "class-model-replay": class_model_replay_command,

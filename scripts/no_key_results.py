@@ -122,8 +122,24 @@ def workflow_outcome(result_directory, mode):
 
     if mode == "rank":
         report = read_report(result_directory, "rank-result.json")
+        replay = read_report(result_directory, "rank-replay.json")
         holdout = report.get("holdout", [])
-        complete = report.get("status") == "complete" and report.get("selected_set")
+        runs = [
+            {
+                "extra_keys": run.get("extra_keys"),
+                "start_state": run.get("start_state"),
+                "unique_sources": run.get("unique_sources"),
+                "cycles": run.get("executed_cycles"),
+                "admitted": run.get("admitted"),
+            }
+            for run in replay.get("runs", [])
+        ]
+        complete = (
+            report.get("status") == "complete"
+            and report.get("selected_set")
+            and replay.get("status") == "complete"
+            and bool(runs)
+        )
 
         return {
             "kind": "ranked-eviction-set",
@@ -131,6 +147,7 @@ def workflow_outcome(result_directory, mode):
             "selected_size": report.get("selected_size"),
             "holdout_observations": len(holdout),
             "holdout_admitted": sum(bool(value) for value in holdout),
+            "replays": runs,
         }
 
     if mode == "blind":

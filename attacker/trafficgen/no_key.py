@@ -18,6 +18,10 @@ STAGES = {
         "no_key_attack.rank",
         "learn and refine a ranked eviction set",
     ),
+    "replay-rank": (
+        "no_key_attack.rank_replay",
+        "replay a ranked set without flushes from controlled starting states",
+    ),
     "rank-generalization": (
         "no_key_attack.rank_generalization",
         "derive fresh schedules from a ranked set",

@@ -62,7 +62,14 @@ RANK_FIELDS = {
 STAGE_FIELDS = {
     "direct": {"direct": {"replay_cycles": "replay_cycles"}},
     "class-model": {"class_model": {"replay_cycles": "replay_cycles"}},
-    "rank": {"rank": RANK_FIELDS},
+    "rank": {
+        "rank": RANK_FIELDS,
+        "replay": {
+            "cycles": "rank_replay_cycles",
+            "start_states": "rank_replay_start_states",
+            "extra_keys": "rank_replay_extra_keys",
+        },
+    },
     "rank-generalization": {
         "rank": RANK_FIELDS,
         "generalization": {
@@ -90,6 +97,12 @@ RANK_DEFAULTS = {
     "rank_calibration_sizes": [32, 48, 64, 80, 96],
     "rank_evaluation_sizes": [16, 24, 32, 40, 48, 56, 64, 80],
 }
+RANK_REPLAY_DEFAULTS = {
+    "rank_replay_cycles": 1000,
+    "rank_replay_start_states": ["flush", "single-packet-flush"],
+    "rank_replay_extra_keys": [0, 2],
+}
+RANK_REPLAY_START_STATES = {"flush", "single-packet-flush"}
 GENERALIZATION_DEFAULTS = {
     "generalization_counts": [16, 20, 24],
     "generalization_seeds": [708, 709, 710],
@@ -264,6 +277,33 @@ def validate_size_spec(workflow, name):
     validate_size_list(workflow, name)
 
 
+def validate_rank_replay(workflow):
+    for name, value in RANK_REPLAY_DEFAULTS.items():
+        workflow.setdefault(name, copy.deepcopy(value))
+
+    require_int(workflow["rank_replay_cycles"], "workflow.rank_replay_cycles", 1)
+    states = workflow["rank_replay_start_states"]
+    if (
+        not isinstance(states, list)
+        or not states
+        or any(not isinstance(state, str) for state in states)
+        or not set(states) <= RANK_REPLAY_START_STATES
+        or len(set(states)) != len(states)
+    ):
+        fail(
+            "workflow.rank_replay_start_states must be distinct values from "
+            f"{sorted(RANK_REPLAY_START_STATES)}"
+        )
+
+    extras = workflow["rank_replay_extra_keys"]
+    if not isinstance(extras, list) or not extras:
+        fail("workflow.rank_replay_extra_keys must be a nonempty list")
+    for extra in extras:
+        require_int(extra, "workflow.rank_replay_extra_keys entry", 0)
+    if len(set(extras)) != len(extras):
+        fail("workflow.rank_replay_extra_keys must not contain duplicates")
+
+
 def flatten_section(workflow, section, fields, *, require_all=False):
     values = require_mapping(workflow[section], f"workflow.{section}")
     if not set(values) <= set(fields):
@@ -308,6 +348,8 @@ def validate_workflow(workflow):
         allowed_fields.add("replay_cycles")
     if mode in {"rank", "rank-generalization", "adaptive"}:
         allowed_fields.update(RANK_DEFAULTS)
+    if mode == "rank":
+        allowed_fields.update(RANK_REPLAY_DEFAULTS)
     if mode == "blind":
         allowed_fields.update(("blind_sizes", "blind_trials"))
     if mode == "adaptive":
@@ -339,6 +381,9 @@ def validate_workflow(workflow):
             fail("workflow.rank_subset_size must be smaller than workflow.initial_keys")
         validate_size_spec(workflow, "rank_calibration_sizes")
         validate_size_spec(workflow, "rank_evaluation_sizes")
+
+    if mode == "rank":
+        validate_rank_replay(workflow)
 
     if mode == "blind":
         sizes = workflow.get("blind_sizes")

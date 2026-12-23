@@ -128,8 +128,12 @@ def source_prefix(sequence, sources):
     return [flow for flow in sequence if flow.source in included]
 
 
-def replay_cycles(oracle, sequence, result, measure_timing=False):
-    oracle.flush()
+def replay_cycles(oracle, sequence, result, measure_timing=False, prepare=None, stop_on_miss=True):
+    """Replay without flushes between cycles.
+
+    A run without stop_on_miss records missed cycles and is complete once every cycle ran.
+    """
+    (prepare or oracle.flush)()
     first_admitted = None
     phase = 1
 
@@ -161,12 +165,15 @@ def replay_cycles(oracle, sequence, result, measure_timing=False):
 
         if elapsed_ms >= oracle.settings.deadline_ms:
             raise OracleError("cycle exceeded recovery deadline")
-        if not admitted:
+        if admitted:
+            first_admitted = retry_started
+        elif stop_on_miss:
             break
+        else:
+            first_admitted = None
 
-        first_admitted = retry_started
-
-    complete = len(result["admissions"]) == result["requested_cycles"] and all(result["admissions"])
+    executed = len(result["admissions"]) == result["requested_cycles"]
+    complete = executed and (all(result["admissions"]) or not stop_on_miss)
     result["status"] = "complete" if complete else "failed"
 
 

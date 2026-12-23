@@ -49,6 +49,9 @@ def configuration(mode):
             "generalization_counts": [16, 20, 24],
             "generalization_seeds": [708, 709, 710],
             "generalization_repeats": 20,
+            "rank_replay_cycles": 1000,
+            "rank_replay_start_states": ["flush", "single-packet-flush"],
+            "rank_replay_extra_keys": [0, 2],
         },
     }
 
@@ -56,7 +59,7 @@ def configuration(mode):
 class NoKeyTrialSetupTests(unittest.TestCase):
     def test_workflows_have_explicit_stage_order(self):
         self.assertEqual(("profile", "direct"), WORKFLOW_STAGES["direct"])
-        self.assertEqual(("profile", "rank"), WORKFLOW_STAGES["rank"])
+        self.assertEqual(("profile", "rank", "rank-replay"), WORKFLOW_STAGES["rank"])
         self.assertEqual(("profile", "blind"), WORKFLOW_STAGES["blind"])
         self.assertEqual(
             ("profile", "class-model", "class-model-replay"),
@@ -75,6 +78,15 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertIn("4000000", map(str, profile))
         self.assertEqual("4,8,12,16", rank[rank.index("--calibration-sizes") + 1])
         self.assertEqual("16,24,32", rank[rank.index("--evaluation-sizes") + 1])
+
+    def test_rank_replay_command_lists_start_states_and_margins(self):
+        command = command_for_stage(configuration("rank"), "/tmp/trial", "rank-replay")
+        states = [command[i + 1] for i, value in enumerate(command) if value == "--start-state"]
+        extras = [command[i + 1] for i, value in enumerate(command) if value == "--extra-keys"]
+
+        self.assertEqual(["flush", "single-packet-flush"], states)
+        self.assertEqual([0, 2], extras)
+        self.assertIn("/tmp/trial/rank-result.json", command)
 
     def test_blind_command_contains_each_identity_count(self):
         command = command_for_stage(configuration("blind"), "/tmp/trial", "blind")

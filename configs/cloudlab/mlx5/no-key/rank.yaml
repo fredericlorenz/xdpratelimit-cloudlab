@@ -65,3 +65,7 @@ workflow:
     calibration_sizes: [4, 8, 12, 16, 20, 24, 28, 32]
     calibration_repeats: 12
     evaluation_sizes: [24, 28, 32]
+  replay:
+    cycles: 1000
+    start_states: [flush, single-packet-flush]
+    extra_keys: [0, 2]

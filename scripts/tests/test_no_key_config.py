@@ -147,11 +147,12 @@ class NoKeyConfigurationTests(unittest.TestCase):
 
     def test_rank_defaults_are_added_without_mutating_fixture(self):
         document = configuration()
-        document["workflow"] = workflow("rank", rank={})
+        document["workflow"] = workflow("rank", rank={}, replay={})
         document["workflow"]["profile"]["initial_keys"] = 128
         original = copy.deepcopy(document)
         parsed = load(document)
         self.assertEqual(500, parsed["workflow"]["rank_trials"])
+        self.assertEqual([0, 2], parsed["workflow"]["rank_replay_extra_keys"])
         self.assertNotIn("rank_trials", original["workflow"])
 
     def test_rank_generalization_defaults_are_validated(self):

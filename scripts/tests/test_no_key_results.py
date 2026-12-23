@@ -96,6 +96,18 @@ class NoKeyResultTests(unittest.TestCase):
                 "selected_size": 1,
                 "holdout": [True, False],
             },
+            "rank-replay.json": {
+                "status": "complete",
+                "runs": [
+                    {
+                        "extra_keys": 0,
+                        "start_state": "flush",
+                        "unique_sources": 16,
+                        "executed_cycles": 1000,
+                        "admitted": 998,
+                    }
+                ],
+            },
             "blind-sweep.json": {
                 "status": "complete",
                 "trials": [
@@ -134,6 +146,7 @@ class NoKeyResultTests(unittest.TestCase):
 
         self.assertEqual("completed", direct["outcome"])
         self.assertEqual(1, rank["selected_size"])
+        self.assertEqual(998, rank["replays"][0]["admitted"])
         self.assertEqual({"trials": 2, "admitted": 1}, blind["counts"]["16"])
         self.assertEqual("completed", class_model["outcome"])
         self.assertEqual(48, class_model["chaff_packets_per_cycle"])

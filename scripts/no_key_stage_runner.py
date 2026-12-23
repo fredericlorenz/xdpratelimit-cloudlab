@@ -34,6 +34,7 @@ def validate_stage_artifacts(result_directory, stage):
         "profile": ("oracle-profile.json", "complete"),
         "direct": ("direct-replay.json", "complete"),
         "rank": ("rank-result.json", "complete"),
+        "rank-replay": ("rank-replay.json", "complete"),
         "blind": ("blind-sweep.json", "complete"),
         "class-model": ("class-model-result.json", "validated"),
         "class-model-replay": ("class-model-replay.json", "complete"),

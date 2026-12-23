@@ -150,7 +150,10 @@ class NetworkOracle:
             if self.settings.pace_us:
                 time.sleep(self.settings.pace_us / 1_000_000)
 
-    def flush(self):
+    def flush(self, packets_per_key=None):
+        if packets_per_key is None:
+            packets_per_key = self.settings.chaff_packets_per_key
+
         end = self.flush_cursor + self.settings.flush_keys
         if end > self.flush_pool.num_addresses - 1:
             raise OracleError("flush address pool exhausted; use a larger flush network")
@@ -165,9 +168,7 @@ class NetworkOracle:
             for offset in range(self.flush_cursor, end)
         ]
         self.flush_cursor = end
-        self.send_chaff(
-            [flow for flow in flows for _ in range(self.settings.chaff_packets_per_key)]
-        )
+        self.send_chaff([flow for flow in flows for _ in range(packets_per_key)])
         if self.settings.settle_ms:
             time.sleep(self.settings.settle_ms / 1000)
 
