@@ -30,7 +30,6 @@ BASE_WORKFLOW_INTS = (
     "max_burst",
     "initial_keys",
     "max_keys",
-    "flush_keys",
     "chaff_packets_per_key",
     "profile_cycles",
     "max_online_packets",
@@ -38,7 +37,6 @@ BASE_WORKFLOW_INTS = (
 )
 WORKFLOW_COMMON_FIELDS = (
     "seed",
-    "flush_keys",
     "chaff_packets_per_key",
     "max_online_packets",
 )
@@ -503,8 +501,8 @@ def load_no_key_configuration(path):
         and oracle["source_port"] in document["workflow"]["transfer_target_ports"]
     ):
         fail("workflow.transfer.target_ports must differ from oracle.source_port")
-    if document["workflow"]["flush_keys"] > flush.num_addresses:
-        fail("workflow.flush_keys exceeds the flush source pool")
+    if 2 * document["workflow"]["max_keys"] > flush.num_addresses - 2:
+        fail("oracle.flush_network must hold twice workflow.max_keys")
 
     if document["workflow"]["mode"] != "direct" and candidate.prefixlen != 16:
         fail("non-direct workflows require a /16 candidate network")

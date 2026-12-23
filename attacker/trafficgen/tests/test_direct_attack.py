@@ -59,6 +59,24 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn(("confirm", 2, 5, 4), oracle.calls)
         self.assertIn(("confirm", 4, 5, 4), oracle.calls)
 
+    def test_flush_grows_with_the_candidate_batch(self):
+        class FakeOracle:
+            def __init__(self):
+                self.settings = types.SimpleNamespace(flush_keys=1)
+                self.flushes = []
+
+            def score(self, flows, label, repeats, required):
+                self.flushes.append((label, self.settings.flush_keys))
+                return label in ("search-4", "confirm")
+
+        pool = [ChaffTuple(f"10.100.0.{index}", 20000 + index, 1235) for index in range(1, 9)]
+        oracle = FakeOracle()
+        discover(oracle, pool, 2, 8, 3, 2, 5, flush_factor=2)
+        self.assertEqual(
+            oracle.flushes,
+            [("no-chaff-control", 4), ("search-2", 4), ("search-4", 8), ("confirm", 8)],
+        )
+
     def test_no_chaff_admission_invalidates_the_oracle(self):
         oracle = types.SimpleNamespace(score=lambda *_: True)
         with self.assertRaisesRegex(OracleError, "no-chaff control"):

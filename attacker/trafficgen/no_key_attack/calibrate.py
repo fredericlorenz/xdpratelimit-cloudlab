@@ -23,6 +23,10 @@ from no_key_attack.oracle_profile import (
     settings_document,
 )
 
+# Flush sources per candidate. Flush and candidate sources spread over the RSS queues alike,
+# so a flush twice the evicting batch overfills the target's LRU list as well.
+FLUSH_FACTOR = 2
+
 
 def choose_window(recovery_ms, probe_timeout_ms, settle_ms):
     """Leave substantial room before the earliest observed natural recovery."""
@@ -100,8 +104,12 @@ def parser():
 
 
 def validate_arguments(args):
-    if args.flush_keys is None:
-        args.flush_keys = args.max_keys if args.probe_eviction else 512
+    args.flush_factor = None
+    if args.flush_keys is None and args.probe_eviction:
+        args.flush_factor = FLUSH_FACTOR
+        args.flush_keys = FLUSH_FACTOR * args.initial_keys
+    elif args.flush_keys is None:
+        args.flush_keys = 512
 
     positive = (
         "quiet_ms",
@@ -154,6 +162,8 @@ def validate_source_pools(args, settings):
         raise ValueError("attacker and victim must be outside the spoofed source networks")
     if args.max_keys > candidate_network.num_addresses - 2:
         raise ValueError("candidate network is too small for --max-keys")
+    if args.flush_factor and FLUSH_FACTOR * args.max_keys > flush_network.num_addresses - 2:
+        raise ValueError("flush network is too small for --max-keys")
 
 
 def empty_result(settings, args):
@@ -215,9 +225,11 @@ def discover_eviction(oracle, settings, args, result):
             args.required,
             args.confirm_repeats,
             replayable,
+            args.flush_factor,
         )
         replay = discovery["replay_admissions"]
         discovery["status"] = "complete"
+        result["operational"]["flush_keys"] = settings.flush_keys
 
         if args.set_output:
             configuration = settings_document(settings)

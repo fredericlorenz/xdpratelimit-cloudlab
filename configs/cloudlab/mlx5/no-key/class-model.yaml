@@ -49,7 +49,6 @@ oracle:
 workflow:
   mode: class-model
   seed: 707
-  flush_keys: 1024
   chaff_packets_per_key: 2
   max_online_packets: 4000000
   profile:

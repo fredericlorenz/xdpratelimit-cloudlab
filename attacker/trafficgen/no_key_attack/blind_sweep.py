@@ -143,7 +143,7 @@ def main(argv=None):
         if oracle is not None:
             result["packets_sent"] = oracle.sent_packets
             result["oracle_trials"] = len(oracle.trials)
-            result["flush_sources_used"] = oracle.flush_cursor - 1
+            result["flush_sources_used"] = oracle.flush_sources
             oracle.close()
 
         write_result(args.output, result)

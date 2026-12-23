@@ -51,7 +51,6 @@ def configuration():
             "max_burst": 8,
             "initial_keys": 64,
             "max_keys": 512,
-            "flush_keys": 512,
             "chaff_packets_per_key": 2,
             "profile_cycles": 3,
             "replay_cycles": 5,

@@ -104,6 +104,7 @@ class NetworkOracle:
         self.settings = settings
         self.flush_pool = addresses(settings.flush_network)
         self.flush_cursor = 1
+        self.flush_sources = 0
         self.sent_packets = 0
         self.trials = []
         self.retry_events = []
@@ -154,9 +155,10 @@ class NetworkOracle:
         if packets_per_key is None:
             packets_per_key = self.settings.chaff_packets_per_key
 
+        # Earlier flushes evicted the first sources long ago, so the pool can wrap around
+        if self.flush_cursor + self.settings.flush_keys > self.flush_pool.num_addresses - 1:
+            self.flush_cursor = 1
         end = self.flush_cursor + self.settings.flush_keys
-        if end > self.flush_pool.num_addresses - 1:
-            raise OracleError("flush address pool exhausted; use a larger flush network")
 
         rng = random.Random((self.settings.seed << 32) ^ self.flush_cursor)
         flows = [
@@ -168,6 +170,7 @@ class NetworkOracle:
             for offset in range(self.flush_cursor, end)
         ]
         self.flush_cursor = end
+        self.flush_sources += self.settings.flush_keys
         self.send_chaff([flow for flow in flows for _ in range(packets_per_key)])
         if self.settings.settle_ms:
             time.sleep(self.settings.settle_ms / 1000)

@@ -84,6 +84,24 @@ class TargetStateTests(unittest.TestCase):
         started, phase = NetworkOracle.target_blocked(reused, 1, 10, first_admitted=9_000_000)
         self.assertEqual((started, phase, reused.phases), (9_000_000, 13, [10, 11, 12]))
 
+    def test_flush_wraps_around_the_source_pool(self):
+        oracle = object.__new__(NetworkOracle)
+        oracle.settings = types.SimpleNamespace(
+            flush_keys=3, chaff_packets_per_key=1, seed=1, chaff_port=1235, settle_ms=0
+        )
+        oracle.flush_pool = ipaddress.ip_network("10.192.0.0/29")
+        oracle.flush_cursor = 1
+        oracle.flush_sources = 0
+        sent = []
+        oracle.send_chaff = sent.append
+
+        for _ in range(3):
+            oracle.flush()
+
+        sources = [[flow.source.split(".")[-1] for flow in flows] for flows in sent]
+        self.assertEqual(sources, [["1", "2", "3"], ["4", "5", "6"], ["1", "2", "3"]])
+        self.assertEqual(oracle.flush_sources, 9)
+
 
 if __name__ == "__main__":
     unittest.main()

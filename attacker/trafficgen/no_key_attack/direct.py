@@ -95,13 +95,24 @@ def load_set(path, args, settings):
 
 
 def discover(
-    oracle, pool, initial_keys, max_keys, repeats, required, confirm_repeats, validator=None
+    oracle,
+    pool,
+    initial_keys,
+    max_keys,
+    repeats,
+    required,
+    confirm_repeats,
+    validator=None,
+    flush_factor=None,
 ):
-    if oracle.score([], "no-chaff-control", repeats, 1):
-        raise OracleError("no-chaff control admitted a blocked target")
-
     count = initial_keys
     while True:
+        # A flush smaller than the map only hides evictions, so it may grow with the batch
+        if flush_factor is not None:
+            oracle.settings.flush_keys = flush_factor * count
+        if count == initial_keys and oracle.score([], "no-chaff-control", repeats, 1):
+            raise OracleError("no-chaff control admitted a blocked target")
+
         selected = pool[:count]
         if oracle.score(selected, f"search-{count}", repeats, required):
             threshold = math.ceil(confirm_repeats * required / repeats)
@@ -174,7 +185,7 @@ def main(argv=None):
         "replay_admissions": outcomes,
         "observations": oracle.trials if oracle is not None else [],
         "total_packets_sent": oracle.sent_packets if oracle is not None else 0,
-        "flush_sources_used": oracle.flush_cursor - 1 if oracle is not None else 0,
+        "flush_sources_used": oracle.flush_sources if oracle is not None else 0,
         "rss_key_recovered": False,
     }
     try:

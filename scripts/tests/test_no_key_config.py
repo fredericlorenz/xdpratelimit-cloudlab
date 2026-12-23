@@ -18,7 +18,6 @@ def workflow(mode, **stages):
     return {
         "mode": mode,
         "seed": 707,
-        "flush_keys": 512,
         "chaff_packets_per_key": 2,
         "max_online_packets": 4_000_000,
         "profile": {
