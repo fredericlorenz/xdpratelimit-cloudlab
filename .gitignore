@@ -1,7 +1,11 @@
 *.o
 victim/ratelimit/ratelimit
+victim/ratelimit/ratelimit_bench
+victim/ratelimit/ratelimit_contention_bench
 victim/ratelimit/ratelimit_protpen_table_test
+victim/ratelimit/ratelimit_sketch_test
 attacker/trafficgen/trafficgen
+attacker/trafficgen/test_schedule
 wan/wan_echo_server
 wan/wan_burst_client
 __pycache__/

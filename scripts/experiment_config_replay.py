@@ -1,4 +1,4 @@
-"""Validate replay trials, which rank earlier timing runs of the same session and replay the result."""
+"""Validate replay trials, which rank their session's earlier timing runs and replay the result."""
 
 import ipaddress
 
@@ -87,6 +87,11 @@ def validate_replay(trial, rtt_bound_ms):
         fail("replay.flush_network must be an IPv4 network")
     if replay["flush_keys"] > flush.num_addresses - 2:
         fail("replay.flush_keys exceeds replay.flush_network")
+    # A flush key with an endpoint address would refresh or evict the target itself
+    network = trial["network"]
+    endpoints = (network["victim_experiment_ip"], network["attacker_experiment_ip"])
+    if any(ipaddress.ip_address(address) in flush for address in endpoints):
+        fail("replay.flush_network contains an experiment endpoint")
 
     if trial["verification"]["expect"] not in REPLAY_EXPECTATIONS:
         fail(f"replay verification.expect must be one of {sorted(REPLAY_EXPECTATIONS)}")

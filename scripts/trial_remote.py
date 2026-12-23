@@ -177,7 +177,7 @@ def verify_remote_sync(controller):
     attacker = remote_preflight(controller, "attacker")
 
     if controller.settings["require_clean"] and (victim["dirty"] or attacker["dirty"]):
-        raise TrialError("remote repository has tracked modifications")
+        raise TrialError("remote repository has working-tree changes")
     if controller.settings["require_same_commit"] and victim["commit"] != attacker["commit"]:
         raise TrialError("victim and attacker repository commits differ")
     if victim["sha256"] != attacker["sha256"]:

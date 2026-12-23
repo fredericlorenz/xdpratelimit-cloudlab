@@ -136,7 +136,7 @@ def main():
 
     result = {
         "commit": output("git", "-C", repo, "rev-parse", "HEAD"),
-        "dirty": output("git", "-C", repo, "status", "--porcelain", "--untracked-files=no"),
+        "dirty": output("git", "-C", repo, "status", "--porcelain"),
         "possible_cpus": cpu_list_count(
             Path("/sys/devices/system/cpu/possible").read_text(encoding="ascii")
         ),

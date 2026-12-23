@@ -275,6 +275,9 @@ def dotted_set(mapping, path, value):
 def safe_name(value):
     if value == []:
         return "none"
+    # Keep -5 and 5 apart, because the substitution below strips the sign
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value < 0:
+        value = f"neg{abs(value)}"
     name = re.sub(r"[^A-Za-z0-9-]+", "-", str(value)).strip("-")
     return name[:120] or "trial"
 
@@ -341,6 +344,8 @@ def validate_network(network):
         fail("network.irq_affinity.cpus must contain one CPU per queue")
     for cpu in affinity["cpus"]:
         require_int(cpu, "network.irq_affinity CPU", 0)
+    if affinity["enabled"] and len(set(affinity["cpus"])) != len(affinity["cpus"]):
+        fail("network.irq_affinity.cpus must contain distinct CPUs")
     # irqbalance runs whenever the controller does not stop it and would move pinned IRQs
     if not network["stop_irqbalance"] and affinity["enabled"]:
         fail("network.irq_affinity must be disabled while irqbalance runs")
@@ -687,12 +692,16 @@ def validate_replay_sources(expanded):
             fail("replay.minimum_repeats exceeds the observations of its ranking runs")
 
         routes = [ipaddress.ip_network(route) for route in trial["network"]["blackhole_routes"]]
+        flush = ipaddress.ip_network(replay["flush_network"])
         keys, base = timing_sources(sources[0]["timing"], sources[0]["traffic"])
         for subnet in map(
             ipaddress.ip_network, derive_blackhole_routes(sources[0]["traffic"], keys, base)
         ):
             if not any(subnet.subnet_of(route) for route in routes):
                 fail(f"replay blackhole routes do not cover ranked sources in {subnet}")
+            # Flush keys from the pool would add unranked candidates to every cycle
+            if subnet.overlaps(flush):
+                fail(f"replay.flush_network overlaps the ranked sources in {subnet}")
 
 
 def expand_experiments(document):
