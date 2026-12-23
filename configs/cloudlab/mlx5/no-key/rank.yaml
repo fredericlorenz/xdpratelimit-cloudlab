@@ -55,16 +55,16 @@ workflow:
   profile:
     quiet_ms: 2000
     rounds: 3
-    max_burst: 8
+    max_burst: 32
     initial_keys: 128
-    max_keys: 512
+    max_keys: 4096
     validation_cycles: 3
   rank:
     trials: 500
     subset_size: 0
-    calibration_sizes: [4, 8, 12, 16, 20, 24, 28, 32]
+    calibration_sizes: auto
     calibration_repeats: 12
-    evaluation_sizes: [24, 28, 32]
+    evaluation_sizes: auto
   replay:
     cycles: 1000
     start_states: [flush, single-packet-flush]

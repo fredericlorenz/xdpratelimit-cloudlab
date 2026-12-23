@@ -90,10 +90,10 @@ STAGE_FIELDS = {
 
 RANK_DEFAULTS = {
     "rank_trials": 500,
-    "rank_subset_size": 64,
-    "rank_calibration_repeats": 8,
-    "rank_calibration_sizes": [32, 48, 64, 80, 96],
-    "rank_evaluation_sizes": [16, 24, 32, 40, 48, 56, 64, 80],
+    "rank_subset_size": 0,
+    "rank_calibration_repeats": 12,
+    "rank_calibration_sizes": "auto",
+    "rank_evaluation_sizes": "auto",
 }
 RANK_REPLAY_DEFAULTS = {
     "rank_replay_cycles": 1000,

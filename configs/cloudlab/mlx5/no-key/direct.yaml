@@ -55,9 +55,9 @@ workflow:
   profile:
     quiet_ms: 2000
     rounds: 3
-    max_burst: 8
+    max_burst: 32
     initial_keys: 64
-    max_keys: 512
+    max_keys: 4096
     validation_cycles: 3
   direct:
     replay_cycles: 5

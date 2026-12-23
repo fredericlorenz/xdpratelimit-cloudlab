@@ -57,7 +57,7 @@ workflow:
     rounds: 4
     max_burst: 32
     initial_keys: 512
-    max_keys: 1024
+    max_keys: 4096
     validation_cycles: 5
   class_model:
     replay_cycles: 100
