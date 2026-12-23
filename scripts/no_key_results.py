@@ -164,11 +164,23 @@ def workflow_outcome(result_directory, mode):
     if mode == "class-model":
         model = read_report(result_directory, "class-model-result.json")
         replay = read_report(result_directory, "class-model-replay.json")
+        transfer = read_report(result_directory, "class-transfer.json")
         admissions = replay.get("admissions", [])
+        targets = [
+            {
+                "target_port": target.get("target_port"),
+                "target_class": target.get("target_class"),
+                "cycles": target.get("executed_cycles", 0),
+                "admitted": target.get("admitted", 0),
+            }
+            for target in transfer.get("targets", [])
+        ]
         complete = (
             model.get("status") == "validated"
             and replay.get("status") == "complete"
             and bool(admissions)
+            and transfer.get("status") == "complete"
+            and bool(targets)
         )
 
         return {
@@ -177,6 +189,8 @@ def workflow_outcome(result_directory, mode):
             "observations": len(admissions),
             "admitted": sum(bool(value) for value in admissions),
             "chaff_packets_per_cycle": replay.get("chaff_packets_per_cycle"),
+            "active_class": transfer.get("model_active_class"),
+            "transfers": targets,
         }
 
     if mode == "rank-generalization":

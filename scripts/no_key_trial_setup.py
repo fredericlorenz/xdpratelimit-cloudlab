@@ -12,6 +12,7 @@ STAGE_FILES = {
         "class-model-schedule.json",
     ),
     "class-model-replay": ("class-model-replay.json",),
+    "class-transfer": ("class-transfer.json",),
     "rank-generalization": ("rank-generalization.json",),
 }
 
@@ -19,7 +20,7 @@ WORKFLOW_STAGES = {
     "direct": ("profile", "direct"),
     "rank": ("profile", "rank", "rank-replay"),
     "blind": ("profile", "blind"),
-    "class-model": ("profile", "class-model", "class-model-replay"),
+    "class-model": ("profile", "class-model", "class-model-replay", "class-transfer"),
     "rank-generalization": ("profile", "rank", "rank-generalization"),
 }
 
@@ -230,6 +231,32 @@ def class_model_replay_command(config, remote_directory):
     ]
 
 
+def class_transfer_command(config, remote_directory):
+    workflow = config["workflow"]
+    command = executable(config) + [
+        "transfer-class-model",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--model",
+        f"{remote_directory}/rss-class-model.json",
+        "--keys",
+        workflow["transfer_keys"],
+        "--screen-blocks",
+        workflow["transfer_screen_blocks"],
+        "--cycles",
+        workflow["transfer_cycles"],
+        "--seed",
+        workflow["seed"],
+        "--output",
+        f"{remote_directory}/class-transfer.json",
+    ]
+
+    for port in workflow["transfer_target_ports"]:
+        command.extend(("--target-port", port))
+
+    return command
+
+
 def rank_generalization_command(config, remote_directory):
     oracle = config["oracle"]
     workflow = config["workflow"]
@@ -265,6 +292,7 @@ STAGE_COMMANDS = {
     "blind": blind_command,
     "class-model": class_model_command,
     "class-model-replay": class_model_replay_command,
+    "class-transfer": class_transfer_command,
     "rank-generalization": rank_generalization_command,
 }
 

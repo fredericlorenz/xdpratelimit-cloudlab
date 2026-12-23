@@ -34,6 +34,10 @@ STAGES = {
         "no_key_attack.learn_class_model",
         "infer and validate reusable RSS equivalence classes",
     ),
+    "transfer-class-model": (
+        "no_key_attack.class_transfer",
+        "fingerprint other target flows and replay their class schedule",
+    ),
     "replay-schedule": (
         "no_key_attack.replay_schedule",
         "replay a validated packet schedule",

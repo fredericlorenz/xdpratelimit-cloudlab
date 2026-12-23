@@ -52,6 +52,10 @@ def configuration(mode):
             "rank_replay_cycles": 1000,
             "rank_replay_start_states": ["flush", "single-packet-flush"],
             "rank_replay_extra_keys": [0, 2],
+            "transfer_target_ports": [50002, 50004],
+            "transfer_keys": 160,
+            "transfer_screen_blocks": 5,
+            "transfer_cycles": 1000,
         },
     }
 
@@ -62,7 +66,7 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertEqual(("profile", "rank", "rank-replay"), WORKFLOW_STAGES["rank"])
         self.assertEqual(("profile", "blind"), WORKFLOW_STAGES["blind"])
         self.assertEqual(
-            ("profile", "class-model", "class-model-replay"),
+            ("profile", "class-model", "class-model-replay", "class-transfer"),
             WORKFLOW_STAGES["class-model"],
         )
         self.assertEqual(
@@ -99,10 +103,14 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         config = configuration("class-model")
         learning = command_for_stage(config, "/tmp/trial", "class-model")
         replay = command_for_stage(config, "/tmp/trial", "class-model-replay")
+        transfer = command_for_stage(config, "/tmp/trial", "class-transfer")
+        ports = [transfer[i + 1] for i, value in enumerate(transfer) if value == "--target-port"]
 
         self.assertIn("/tmp/trial/class-model-schedule.json", learning)
         self.assertIn("/tmp/trial/class-model-schedule.json", replay)
         self.assertEqual("5", str(replay[replay.index("--cycles") + 1]))
+        self.assertIn("/tmp/trial/rss-class-model.json", transfer)
+        self.assertEqual([50002, 50004], ports)
 
     def test_rank_generalization_command_contains_counts_and_seeds(self):
         command = command_for_stage(

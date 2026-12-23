@@ -122,6 +122,18 @@ class NoKeyResultTests(unittest.TestCase):
                 "admissions": [True, True],
                 "chaff_packets_per_cycle": 48,
             },
+            "class-transfer.json": {
+                "status": "complete",
+                "model_active_class": 1,
+                "targets": [
+                    {
+                        "target_port": 50002,
+                        "target_class": 3,
+                        "executed_cycles": 1000,
+                        "admitted": 1000,
+                    }
+                ],
+            },
             "rank-generalization.json": {
                 "status": "complete",
                 "holdouts": [{"count": 16}, {"count": 20}],
@@ -150,6 +162,7 @@ class NoKeyResultTests(unittest.TestCase):
         self.assertEqual({"trials": 2, "admitted": 1}, blind["counts"]["16"])
         self.assertEqual("completed", class_model["outcome"])
         self.assertEqual(48, class_model["chaff_packets_per_cycle"])
+        self.assertEqual(3, class_model["transfers"][0]["target_class"])
         self.assertEqual(2, generalization["holdout_sets"])
         self.assertEqual(
             {"trials": 2, "admitted": 1},

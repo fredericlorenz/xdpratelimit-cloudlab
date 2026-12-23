@@ -60,7 +60,15 @@ RANK_FIELDS = {
 }
 STAGE_FIELDS = {
     "direct": {"direct": {"replay_cycles": "replay_cycles"}},
-    "class-model": {"class_model": {"replay_cycles": "replay_cycles"}},
+    "class-model": {
+        "class_model": {"replay_cycles": "replay_cycles"},
+        "transfer": {
+            "target_ports": "transfer_target_ports",
+            "keys": "transfer_keys",
+            "screen_blocks": "transfer_screen_blocks",
+            "cycles": "transfer_cycles",
+        },
+    },
     "rank": {
         "rank": RANK_FIELDS,
         "replay": {
@@ -93,6 +101,11 @@ RANK_REPLAY_DEFAULTS = {
     "rank_replay_extra_keys": [0, 2],
 }
 RANK_REPLAY_START_STATES = {"flush", "single-packet-flush"}
+TRANSFER_DEFAULTS = {
+    "transfer_keys": 160,
+    "transfer_screen_blocks": 5,
+    "transfer_cycles": 1000,
+}
 GENERALIZATION_DEFAULTS = {
     "generalization_counts": [16, 20, 24],
     "generalization_seeds": [708, 709, 710],
@@ -261,6 +274,20 @@ def validate_size_spec(workflow, name):
     validate_size_list(workflow, name)
 
 
+def validate_transfer(workflow):
+    for name, value in TRANSFER_DEFAULTS.items():
+        workflow.setdefault(name, value)
+        require_int(workflow[name], f"workflow.{name}", 1)
+
+    ports = workflow.get("transfer_target_ports")
+    if not isinstance(ports, list) or not ports:
+        fail("workflow.transfer.target_ports must be a nonempty list")
+    for port in ports:
+        require_int(port, "workflow.transfer.target_ports entry", 1, 65535)
+    if len(set(ports)) != len(ports):
+        fail("workflow.transfer.target_ports must not contain duplicates")
+
+
 def validate_rank_replay(workflow):
     for name, value in RANK_REPLAY_DEFAULTS.items():
         workflow.setdefault(name, copy.deepcopy(value))
@@ -330,6 +357,9 @@ def validate_workflow(workflow):
     allowed_fields = set(base_fields)
     if mode in {"direct", "class-model"}:
         allowed_fields.add("replay_cycles")
+    if mode == "class-model":
+        allowed_fields.update(TRANSFER_DEFAULTS)
+        allowed_fields.add("transfer_target_ports")
     if mode in {"rank", "rank-generalization"}:
         allowed_fields.update(RANK_DEFAULTS)
     if mode == "rank":
@@ -352,6 +382,8 @@ def validate_workflow(workflow):
         require_int(workflow.get("replay_cycles"), "workflow.replay_cycles", 1)
     if mode == "class-model" and workflow["initial_keys"] < 384:
         fail("class-model learning requires at least 384 initial keys")
+    if mode == "class-model":
+        validate_transfer(workflow)
 
     if mode in {"rank", "rank-generalization"}:
         for name, value in RANK_DEFAULTS.items():
@@ -466,6 +498,11 @@ def load_no_key_configuration(path):
         )
         if workflow["initial_keys"] + holdout_sources > candidate.num_addresses - 2:
             fail("rank-generalization sources exceed the candidate source pool")
+    if (
+        document["workflow"]["mode"] == "class-model"
+        and oracle["source_port"] in document["workflow"]["transfer_target_ports"]
+    ):
+        fail("workflow.transfer.target_ports must differ from oracle.source_port")
     if document["workflow"]["flush_keys"] > flush.num_addresses:
         fail("workflow.flush_keys exceeds the flush source pool")
 
