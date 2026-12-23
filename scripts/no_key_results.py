@@ -107,6 +107,19 @@ def admission_counts(rows, field):
     return counts
 
 
+def replay_runs(report):
+    return [
+        {
+            "extra_keys": run.get("extra_keys"),
+            "start_state": run.get("start_state"),
+            "unique_sources": run.get("unique_sources"),
+            "cycles": run.get("executed_cycles"),
+            "admitted": run.get("admitted"),
+        }
+        for run in report.get("runs", [])
+    ]
+
+
 def workflow_outcome(result_directory, mode):
     if mode == "direct":
         report = read_report(result_directory, "direct-replay.json")
@@ -124,16 +137,7 @@ def workflow_outcome(result_directory, mode):
         report = read_report(result_directory, "rank-result.json")
         replay = read_report(result_directory, "rank-replay.json")
         holdout = report.get("holdout", [])
-        runs = [
-            {
-                "extra_keys": run.get("extra_keys"),
-                "start_state": run.get("start_state"),
-                "unique_sources": run.get("unique_sources"),
-                "cycles": run.get("executed_cycles"),
-                "admitted": run.get("admitted"),
-            }
-            for run in replay.get("runs", [])
-        ]
+        runs = replay_runs(replay)
         complete = (
             report.get("status") == "complete"
             and report.get("selected_set")
@@ -164,8 +168,10 @@ def workflow_outcome(result_directory, mode):
     if mode == "class-model":
         model = read_report(result_directory, "class-model-result.json")
         replay = read_report(result_directory, "class-model-replay.json")
+        minimal = read_report(result_directory, "class-minimal.json")
         transfer = read_report(result_directory, "class-transfer.json")
         admissions = replay.get("admissions", [])
+        minimal_runs = replay_runs(minimal)
         targets = [
             {
                 "target_port": target.get("target_port"),
@@ -179,6 +185,8 @@ def workflow_outcome(result_directory, mode):
             model.get("status") == "validated"
             and replay.get("status") == "complete"
             and bool(admissions)
+            and minimal.get("status") == "complete"
+            and bool(minimal_runs)
             and transfer.get("status") == "complete"
             and bool(targets)
         )
@@ -190,6 +198,8 @@ def workflow_outcome(result_directory, mode):
             "admitted": sum(bool(value) for value in admissions),
             "chaff_packets_per_cycle": replay.get("chaff_packets_per_cycle"),
             "active_class": transfer.get("model_active_class"),
+            "minimal_size": minimal.get("minimal_size"),
+            "minimal_replays": minimal_runs,
             "transfers": targets,
         }
 

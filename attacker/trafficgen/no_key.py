@@ -34,6 +34,10 @@ STAGES = {
         "no_key_attack.learn_class_model",
         "infer and validate reusable RSS equivalence classes",
     ),
+    "minimize-class-model": (
+        "no_key_attack.class_minimal",
+        "find and replay the shortest fresh-source set of the active class",
+    ),
     "transfer-class-model": (
         "no_key_attack.class_transfer",
         "fingerprint other target flows and replay their class schedule",

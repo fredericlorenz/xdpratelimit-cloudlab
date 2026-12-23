@@ -51,6 +51,9 @@ def configuration(mode):
             "rank_replay_cycles": 1000,
             "rank_replay_start_states": ["flush", "single-packet-flush"],
             "rank_replay_extra_keys": [0, 2],
+            "class_minimal_cycles": 1000,
+            "class_minimal_start_states": ["flush"],
+            "class_minimal_extra_keys": [0, 2],
             "transfer_target_ports": [50002, 50004],
             "transfer_screen_blocks": 5,
             "transfer_cycles": 1000,
@@ -64,7 +67,7 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertEqual(("profile", "rank", "rank-replay"), WORKFLOW_STAGES["rank"])
         self.assertEqual(("profile", "blind"), WORKFLOW_STAGES["blind"])
         self.assertEqual(
-            ("profile", "class-model", "class-model-replay", "class-transfer"),
+            ("profile", "class-model", "class-model-replay", "class-minimal", "class-transfer"),
             WORKFLOW_STAGES["class-model"],
         )
         self.assertEqual(
@@ -101,12 +104,16 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         config = configuration("class-model")
         learning = command_for_stage(config, "/tmp/trial", "class-model")
         replay = command_for_stage(config, "/tmp/trial", "class-model-replay")
+        minimal = command_for_stage(config, "/tmp/trial", "class-minimal")
         transfer = command_for_stage(config, "/tmp/trial", "class-transfer")
         ports = [transfer[i + 1] for i, value in enumerate(transfer) if value == "--target-port"]
+        extras = [minimal[i + 1] for i, value in enumerate(minimal) if value == "--extra-keys"]
 
         self.assertIn("/tmp/trial/class-model-schedule.json", learning)
         self.assertIn("/tmp/trial/class-model-schedule.json", replay)
         self.assertEqual("5", str(replay[replay.index("--cycles") + 1]))
+        self.assertIn("/tmp/trial/rss-class-model.json", minimal)
+        self.assertEqual([0, 2], extras)
         self.assertIn("/tmp/trial/rss-class-model.json", transfer)
         self.assertEqual([50002, 50004], ports)
 

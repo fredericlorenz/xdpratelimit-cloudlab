@@ -12,6 +12,7 @@ STAGE_FILES = {
         "class-model-schedule.json",
     ),
     "class-model-replay": ("class-model-replay.json",),
+    "class-minimal": ("class-minimal.json",),
     "class-transfer": ("class-transfer.json",),
     "rank-generalization": ("rank-generalization.json",),
 }
@@ -20,7 +21,13 @@ WORKFLOW_STAGES = {
     "direct": ("profile", "direct"),
     "rank": ("profile", "rank", "rank-replay"),
     "blind": ("profile", "blind"),
-    "class-model": ("profile", "class-model", "class-model-replay", "class-transfer"),
+    "class-model": (
+        "profile",
+        "class-model",
+        "class-model-replay",
+        "class-minimal",
+        "class-transfer",
+    ),
     "rank-generalization": ("profile", "rank", "rank-generalization"),
 }
 
@@ -227,6 +234,30 @@ def class_model_replay_command(config, remote_directory):
     ]
 
 
+def class_minimal_command(config, remote_directory):
+    workflow = config["workflow"]
+    command = executable(config) + [
+        "minimize-class-model",
+        "--oracle-profile",
+        f"{remote_directory}/oracle-profile.json",
+        "--model",
+        f"{remote_directory}/rss-class-model.json",
+        "--cycles",
+        workflow["class_minimal_cycles"],
+        "--seed",
+        workflow["seed"],
+        "--output",
+        f"{remote_directory}/class-minimal.json",
+    ]
+
+    for state in workflow["class_minimal_start_states"]:
+        command.extend(("--start-state", state))
+    for extra in workflow["class_minimal_extra_keys"]:
+        command.extend(("--extra-keys", extra))
+
+    return command
+
+
 def class_transfer_command(config, remote_directory):
     workflow = config["workflow"]
     command = executable(config) + [
@@ -286,6 +317,7 @@ STAGE_COMMANDS = {
     "blind": blind_command,
     "class-model": class_model_command,
     "class-model-replay": class_model_replay_command,
+    "class-minimal": class_minimal_command,
     "class-transfer": class_transfer_command,
     "rank-generalization": rank_generalization_command,
 }

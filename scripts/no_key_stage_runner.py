@@ -38,6 +38,7 @@ def validate_stage_artifacts(result_directory, stage):
         "blind": ("blind-sweep.json", "complete"),
         "class-model": ("class-model-result.json", "validated"),
         "class-model-replay": ("class-model-replay.json", "complete"),
+        "class-minimal": ("class-minimal.json", "complete"),
         "class-transfer": ("class-transfer.json", "complete"),
         "rank-generalization": ("rank-generalization.json", "complete"),
     }[stage]

@@ -60,6 +60,9 @@ workflow:
     validation_cycles: 5
   class_model:
     replay_cycles: 100
+  minimal:
+    cycles: 1000
+    start_states: [flush, single-packet-flush]
   transfer:
     target_ports: [50002, 50004, 50006]
     screen_blocks: 5

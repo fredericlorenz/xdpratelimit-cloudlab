@@ -60,6 +60,11 @@ STAGE_FIELDS = {
     "direct": {"direct": {"replay_cycles": "replay_cycles"}},
     "class-model": {
         "class_model": {"replay_cycles": "replay_cycles"},
+        "minimal": {
+            "cycles": "class_minimal_cycles",
+            "start_states": "class_minimal_start_states",
+            "extra_keys": "class_minimal_extra_keys",
+        },
         "transfer": {
             "target_ports": "transfer_target_ports",
             "screen_blocks": "transfer_screen_blocks",
@@ -92,12 +97,16 @@ RANK_DEFAULTS = {
     "rank_calibration_sizes": "auto",
     "rank_evaluation_sizes": "auto",
 }
-RANK_REPLAY_DEFAULTS = {
-    "rank_replay_cycles": 1000,
-    "rank_replay_start_states": ["flush", "single-packet-flush"],
-    "rank_replay_extra_keys": [0, 2],
+SET_REPLAY_DEFAULTS = {
+    "cycles": 1000,
+    "start_states": ["flush", "single-packet-flush"],
+    "extra_keys": [0, 2],
 }
-RANK_REPLAY_START_STATES = {"flush", "single-packet-flush"}
+SET_REPLAY_START_STATES = {"flush", "single-packet-flush"}
+RANK_REPLAY_DEFAULTS = {f"rank_replay_{name}": value for name, value in SET_REPLAY_DEFAULTS.items()}
+CLASS_MINIMAL_DEFAULTS = {
+    f"class_minimal_{name}": value for name, value in SET_REPLAY_DEFAULTS.items()
+}
 TRANSFER_DEFAULTS = {
     "transfer_screen_blocks": 5,
     "transfer_cycles": 1000,
@@ -284,31 +293,31 @@ def validate_transfer(workflow):
         fail("workflow.transfer.target_ports must not contain duplicates")
 
 
-def validate_rank_replay(workflow):
-    for name, value in RANK_REPLAY_DEFAULTS.items():
-        workflow.setdefault(name, copy.deepcopy(value))
+def validate_set_replay(workflow, prefix):
+    for name, value in SET_REPLAY_DEFAULTS.items():
+        workflow.setdefault(f"{prefix}_{name}", copy.deepcopy(value))
 
-    require_int(workflow["rank_replay_cycles"], "workflow.rank_replay_cycles", 1)
-    states = workflow["rank_replay_start_states"]
+    require_int(workflow[f"{prefix}_cycles"], f"workflow.{prefix}_cycles", 1)
+    states = workflow[f"{prefix}_start_states"]
     if (
         not isinstance(states, list)
         or not states
         or any(not isinstance(state, str) for state in states)
-        or not set(states) <= RANK_REPLAY_START_STATES
+        or not set(states) <= SET_REPLAY_START_STATES
         or len(set(states)) != len(states)
     ):
         fail(
-            "workflow.rank_replay_start_states must be distinct values from "
-            f"{sorted(RANK_REPLAY_START_STATES)}"
+            f"workflow.{prefix}_start_states must be distinct values from "
+            f"{sorted(SET_REPLAY_START_STATES)}"
         )
 
-    extras = workflow["rank_replay_extra_keys"]
+    extras = workflow[f"{prefix}_extra_keys"]
     if not isinstance(extras, list) or not extras:
-        fail("workflow.rank_replay_extra_keys must be a nonempty list")
+        fail(f"workflow.{prefix}_extra_keys must be a nonempty list")
     for extra in extras:
-        require_int(extra, "workflow.rank_replay_extra_keys entry", 0)
+        require_int(extra, f"workflow.{prefix}_extra_keys entry", 0)
     if len(set(extras)) != len(extras):
-        fail("workflow.rank_replay_extra_keys must not contain duplicates")
+        fail(f"workflow.{prefix}_extra_keys must not contain duplicates")
 
 
 def flatten_section(workflow, section, fields, *, require_all=False):
@@ -355,6 +364,7 @@ def validate_workflow(workflow):
         allowed_fields.add("replay_cycles")
     if mode == "class-model":
         allowed_fields.update(TRANSFER_DEFAULTS)
+        allowed_fields.update(CLASS_MINIMAL_DEFAULTS)
         allowed_fields.add("transfer_target_ports")
     if mode in {"rank", "rank-generalization"}:
         allowed_fields.update(RANK_DEFAULTS)
@@ -376,9 +386,10 @@ def validate_workflow(workflow):
         fail("workflow.max_keys must not be smaller than workflow.initial_keys")
     if mode in {"direct", "class-model"}:
         require_int(workflow.get("replay_cycles"), "workflow.replay_cycles", 1)
-    if mode == "class-model" and workflow["initial_keys"] < 384:
-        fail("class-model learning requires at least 384 initial keys")
+    if mode == "class-model" and workflow["initial_keys"] < 112:
+        fail("class-model learning requires at least 112 initial keys")
     if mode == "class-model":
+        validate_set_replay(workflow, "class_minimal")
         validate_transfer(workflow)
 
     if mode in {"rank", "rank-generalization"}:
@@ -393,7 +404,7 @@ def validate_workflow(workflow):
         validate_size_spec(workflow, "rank_evaluation_sizes")
 
     if mode == "rank":
-        validate_rank_replay(workflow)
+        validate_set_replay(workflow, "rank_replay")
 
     if mode == "blind":
         sizes = workflow.get("blind_sizes")

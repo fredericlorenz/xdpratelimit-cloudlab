@@ -122,6 +122,19 @@ class NoKeyResultTests(unittest.TestCase):
                 "admissions": [True, True],
                 "chaff_packets_per_cycle": 48,
             },
+            "class-minimal.json": {
+                "status": "complete",
+                "minimal_size": 18,
+                "runs": [
+                    {
+                        "extra_keys": 2,
+                        "start_state": "flush",
+                        "unique_sources": 20,
+                        "executed_cycles": 1000,
+                        "admitted": 1000,
+                    }
+                ],
+            },
             "class-transfer.json": {
                 "status": "complete",
                 "model_active_class": 1,
@@ -162,6 +175,8 @@ class NoKeyResultTests(unittest.TestCase):
         self.assertEqual({"trials": 2, "admitted": 1}, blind["counts"]["16"])
         self.assertEqual("completed", class_model["outcome"])
         self.assertEqual(48, class_model["chaff_packets_per_cycle"])
+        self.assertEqual(18, class_model["minimal_size"])
+        self.assertEqual(20, class_model["minimal_replays"][0]["unique_sources"])
         self.assertEqual(3, class_model["transfers"][0]["target_class"])
         self.assertEqual(2, generalization["holdout_sets"])
         self.assertEqual(
