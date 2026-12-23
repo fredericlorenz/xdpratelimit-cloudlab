@@ -5,6 +5,7 @@ import math
 import os
 import random
 import time
+from collections import Counter
 from dataclasses import asdict
 
 from no_key_attack.candidate_ranking import rank_prefix
@@ -15,8 +16,32 @@ from no_key_attack.network_oracle import (
 from no_key_attack.rss_class_model import (
     fit_consensus,
     make_schedules,
+    syndrome,
     tuple_vector,
 )
+
+# Batches are fractions of the working set and fits are fractions of the confirmed batch.
+# Both reproduce the sizes tuned on 1024-source pools.
+BATCH_FRACTIONS = (5 / 16, 11 / 32, 3 / 8)
+FIT_FRACTIONS = (2 / 5, 9 / 20, 1 / 2)
+MIN_FIT_KEYS = 35
+
+
+def batch_sizes(pool_size):
+    sizes = sorted({round(fraction * pool_size) for fraction in BATCH_FRACTIONS})
+    if sizes[0] < MIN_FIT_KEYS:
+        raise ValueError(f"working set must leave at least {MIN_FIT_KEYS} sources per batch")
+    return sizes
+
+
+def fit_sizes(batch_size):
+    return sorted({max(MIN_FIT_KEYS, round(fraction * batch_size)) for fraction in FIT_FRACTIONS})
+
+
+def largest_class(flows, masks, network):
+    """Count the flows of the most populated class, which evict the target like the batch."""
+    counts = Counter(syndrome(tuple_vector(asdict(flow), network), masks) for flow in flows)
+    return max(counts.values())
 
 
 def parse_counts(text):

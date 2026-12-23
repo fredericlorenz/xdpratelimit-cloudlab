@@ -6,10 +6,14 @@ import random
 
 from no_key_attack.candidate_ranking import rank_prefix
 from no_key_attack.model_learning import (
+    BATCH_FRACTIONS,
+    FIT_FRACTIONS,
     calibrate_group_size,
     confirmed_batch,
     extend_training,
     fit_candidates,
+    fit_sizes,
+    largest_class,
     mask_signature,
     observed_call,
     save_checkpoint,
@@ -31,11 +35,11 @@ def new_result(args, inputs):
         "parameters": {
             "first_checkpoints": inputs["first_points"],
             "second_checkpoints": inputs["second_points"],
+            "batch_fractions": BATCH_FRACTIONS,
             "batch_sizes": inputs["batch_sizes"],
-            "fit_keys": inputs["fit_sizes"],
+            "fit_fractions": FIT_FRACTIONS,
             "fit_attempts": args.fit_attempts,
             "min_support_fraction": args.min_support_fraction,
-            "holdout_keys": args.holdout_keys,
             "confirm_blocks": args.confirm_blocks,
             "replay_cycles": args.replay_cycles,
             "max_online_packets": args.max_online_packets,
@@ -121,7 +125,7 @@ class ModelExperiment:
             batch,
             training,
             self.inputs["network"],
-            self.inputs["fit_sizes"],
+            fit_sizes(len(batch)),
             self.args.fit_attempts,
             self.args.min_support_fraction,
             self.args.seed,
@@ -141,13 +145,14 @@ class ModelExperiment:
             self.attempted_masks[signature] = self.attempted_masks.get(signature, 0) + 1
             validation_seed = self.rng.randrange(1 << 31)
             destination_port = batch[0].destination_port
+            holdout_keys = largest_class(batch, candidate["masks"], self.inputs["network"])
 
             evidence, sequence = validate_model(
                 self.oracle,
                 candidate["masks"],
                 self.inputs["network"],
                 self.excluded,
-                self.args.holdout_keys,
+                holdout_keys,
                 validation_seed,
                 destination_port,
                 f"first-{first_count}-second-{second_count}",

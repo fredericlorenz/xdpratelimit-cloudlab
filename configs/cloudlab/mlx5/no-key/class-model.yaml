@@ -62,6 +62,5 @@ workflow:
     replay_cycles: 100
   transfer:
     target_ports: [50002, 50004, 50006]
-    keys: 160
     screen_blocks: 5
     cycles: 1000

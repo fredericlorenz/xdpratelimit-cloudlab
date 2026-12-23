@@ -6,15 +6,18 @@ import unittest
 from dataclasses import asdict
 
 from no_key_attack.model_learning import (
+    batch_sizes,
     calibrate_group_size,
+    fit_sizes,
+    largest_class,
     mask_signature,
     observed_call,
     parse_counts,
     validate_model,
 )
 from no_key_attack.learn_class_model import parser
-from no_key_attack.network_oracle import IncompleteTrialError, OracleError
-from no_key_attack.rss_class_model import syndrome, tuple_vector
+from no_key_attack.network_oracle import ChaffTuple, IncompleteTrialError, OracleError
+from no_key_attack.rss_class_model import make_schedules, syndrome, tuple_vector
 
 
 MASKS = ((0xACE1 << 16) | 0x0105, (0x531B << 16) | 0x0402)
@@ -114,6 +117,21 @@ class ModelValidationTests(unittest.TestCase):
     def test_mask_signature_does_not_depend_on_the_chosen_basis(self):
         first, second = MASKS
         self.assertEqual(mask_signature((first, second)), mask_signature((second, first ^ second)))
+
+
+class SizingTests(unittest.TestCase):
+    def test_sizes_scale_with_the_working_set_and_the_batch(self):
+        self.assertEqual(batch_sizes(1024), [320, 352, 384])
+        self.assertEqual(batch_sizes(512), [160, 176, 192])
+        self.assertEqual(fit_sizes(320), [128, 144, 160])
+        self.assertEqual(fit_sizes(64), [35])
+        with self.assertRaisesRegex(ValueError, "working set"):
+            batch_sizes(64)
+
+    def test_largest_class_counts_the_most_populated_class(self):
+        _, schedules = make_schedules("10.100.0.0/16", MASKS, set(), 5, 1, 7, 1235)
+        flows = [ChaffTuple(**row) for row in schedules[2] + schedules[1][:3]]
+        self.assertEqual(largest_class(flows, MASKS, "10.100.0.0/16"), 5)
 
 
 class ParsingTests(unittest.TestCase):

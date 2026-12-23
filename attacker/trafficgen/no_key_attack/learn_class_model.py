@@ -9,7 +9,7 @@ from pathlib import Path
 
 from no_key_attack.candidate_pool import source_pool
 from no_key_attack.class_model_experiment import ModelExperiment, new_result
-from no_key_attack.model_learning import parse_counts, save_checkpoint
+from no_key_attack.model_learning import batch_sizes, parse_counts, save_checkpoint
 from no_key_attack.network_oracle import NetworkOracle, failure_message
 from no_key_attack.oracle_profile import add_profile_options, resolve_oracle_settings
 
@@ -24,11 +24,8 @@ def parser():
     cli.add_argument("--seed", type=int, default=1)
     cli.add_argument("--first-checkpoints", default="200,250,300,350,400,450,500")
     cli.add_argument("--second-checkpoints", default="100,150,200,250,300")
-    cli.add_argument("--batch-sizes", default="320,352,384")
-    cli.add_argument("--fit-keys", default="128,144,160")
     cli.add_argument("--fit-attempts", type=int, default=20000)
     cli.add_argument("--min-support-fraction", type=float, default=0.68)
-    cli.add_argument("--holdout-keys", type=int, default=160)
     cli.add_argument("--confirm-blocks", type=int, default=20)
     cli.add_argument("--replay-cycles", type=int, default=1000)
     cli.add_argument("--max-models-per-checkpoint", type=int, default=2)
@@ -47,8 +44,8 @@ def parser():
 def validate_arguments(args):
     if args.fit_attempts < 1 or args.max_models_per_checkpoint < 1:
         raise ValueError("model search counts must be positive")
-    if args.holdout_keys < 1 or args.replay_cycles < 1:
-        raise ValueError("holdout and replay counts must be positive")
+    if args.replay_cycles < 1:
+        raise ValueError("replay cycle count must be positive")
     if args.max_online_packets < 1:
         raise ValueError("online packet budget must be positive")
     if args.min_excluded_observations <= 0 or args.stability_window < 1:
@@ -70,8 +67,6 @@ def validate_arguments(args):
 def load_configuration(args):
     first_points = parse_counts(args.first_checkpoints)
     second_points = parse_counts(args.second_checkpoints)
-    batch_sizes = parse_counts(args.batch_sizes)
-    fit_sizes = parse_counts(args.fit_keys)
     source_document = json.loads(args.source_file.read_text(encoding="utf-8"))
     pool, source_config = source_pool(source_document)
     network = ipaddress.IPv4Network(args.source_network, strict=True)
@@ -80,8 +75,7 @@ def load_configuration(args):
     return {
         "first_points": first_points,
         "second_points": second_points,
-        "batch_sizes": batch_sizes,
-        "fit_sizes": fit_sizes,
+        "batch_sizes": batch_sizes(len(pool)),
         "pool": pool,
         "network": network,
         "profile": profile,
@@ -91,18 +85,12 @@ def load_configuration(args):
 
 def validate_configuration(args, inputs):
     second_points = inputs["second_points"]
-    batch_sizes = inputs["batch_sizes"]
-    fit_sizes = inputs["fit_sizes"]
     pool = inputs["pool"]
     network = inputs["network"]
     profile = inputs["profile"]
 
     if network.prefixlen != 16:
         raise ValueError("source network must be an IPv4 /16")
-    if len(pool) < batch_sizes[-1]:
-        raise ValueError("candidate pool is smaller than the largest batch")
-    if batch_sizes[0] < fit_sizes[-1]:
-        raise ValueError("fit size exceeds the smallest candidate batch")
 
     if second_points[0] < 50:
         raise ValueError("second-stage checkpoints must start at 50 or later")

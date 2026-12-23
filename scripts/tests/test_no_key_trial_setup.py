@@ -52,7 +52,6 @@ def configuration(mode):
             "rank_replay_start_states": ["flush", "single-packet-flush"],
             "rank_replay_extra_keys": [0, 2],
             "transfer_target_ports": [50002, 50004],
-            "transfer_keys": 160,
             "transfer_screen_blocks": 5,
             "transfer_cycles": 1000,
         },

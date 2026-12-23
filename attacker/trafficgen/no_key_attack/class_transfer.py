@@ -24,7 +24,7 @@ def parser():
     cli.add_argument("--model", type=Path, required=True)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--target-port", type=int, action="append", required=True)
-    cli.add_argument("--keys", type=int, default=160, help="fresh sources per class schedule")
+    cli.add_argument("--keys", type=int, help="fresh sources per class (default: as the model)")
     cli.add_argument("--screen-blocks", type=int, default=5)
     cli.add_argument("--cycles", type=int, default=1000)
     cli.add_argument("--seed", type=int, default=1)
@@ -36,7 +36,7 @@ def parser():
 
 
 def validate_arguments(args):
-    if args.keys < 1 or args.screen_blocks < 1 or args.cycles < 1:
+    if (args.keys is not None and args.keys < 1) or args.screen_blocks < 1 or args.cycles < 1:
         raise ValueError("keys, screen blocks and cycles must be positive")
     if any(not 1 <= port <= 65535 for port in args.target_port):
         raise ValueError("target ports must be in 1..65535")
@@ -131,6 +131,8 @@ def main(argv=None):
     try:
         validate_arguments(args)
         model = load_model(args.model)
+        if args.keys is None:
+            args.keys = len(model["holdout_sources"])
         flows = class_flows(model, args.keys, args.seed)
         settings = resolve_oracle_settings(args, defaults={"seed": args.seed})
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:

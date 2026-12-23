@@ -62,7 +62,6 @@ STAGE_FIELDS = {
         "class_model": {"replay_cycles": "replay_cycles"},
         "transfer": {
             "target_ports": "transfer_target_ports",
-            "keys": "transfer_keys",
             "screen_blocks": "transfer_screen_blocks",
             "cycles": "transfer_cycles",
         },
@@ -100,7 +99,6 @@ RANK_REPLAY_DEFAULTS = {
 }
 RANK_REPLAY_START_STATES = {"flush", "single-packet-flush"}
 TRANSFER_DEFAULTS = {
-    "transfer_keys": 160,
     "transfer_screen_blocks": 5,
     "transfer_cycles": 1000,
 }
