@@ -190,6 +190,8 @@ def validate_affinity(network):
         fail("network.irq_affinity.cpus must be a list")
     if affinity["enabled"] and len(cpus) != network["queue_count"]:
         fail("network.irq_affinity.cpus must contain one CPU per queue")
+    if affinity["enabled"] and len(set(cpus)) != len(cpus):
+        fail("network.irq_affinity.cpus must contain distinct CPUs")
 
     for cpu in cpus:
         require_int(cpu, "network.irq_affinity CPU", 0)
@@ -491,11 +493,13 @@ def load_no_key_configuration(path):
     if set(document["network"]["blackhole_routes"]) != {str(candidate), str(flush)}:
         fail("network.blackhole_routes must exactly cover the oracle source pools")
 
-    if document["workflow"]["max_keys"] > candidate.num_addresses:
+    # The network and broadcast addresses cannot be sources
+    candidate_hosts = candidate.num_addresses - 2
+    if document["workflow"]["max_keys"] > candidate_hosts:
         fail("workflow.max_keys exceeds the candidate source pool")
     if (
         document["workflow"]["mode"] == "blind"
-        and max(document["workflow"]["blind_sizes"]) > candidate.num_addresses
+        and max(document["workflow"]["blind_sizes"]) > candidate_hosts
     ):
         fail("workflow.blind_sizes exceeds the candidate source pool")
     if document["workflow"]["mode"] == "rank-generalization":
@@ -503,7 +507,7 @@ def load_no_key_configuration(path):
         holdout_sources = sum(workflow["generalization_counts"]) * len(
             workflow["generalization_seeds"]
         )
-        if workflow["initial_keys"] + holdout_sources > candidate.num_addresses - 2:
+        if workflow["initial_keys"] + holdout_sources > candidate_hosts:
             fail("rank-generalization sources exceed the candidate source pool")
     if (
         document["workflow"]["mode"] == "class-model"

@@ -143,6 +143,24 @@ class NoKeyConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly cover"):
             load(document)
 
+    def test_candidate_pool_excludes_network_and_broadcast_addresses(self):
+        document = configuration()
+        document["oracle"]["candidate_network"] = "10.100.0.0/30"
+        document["network"]["blackhole_routes"][0] = "10.100.0.0/30"
+        document["workflow"]["profile"]["initial_keys"] = 2
+        document["workflow"]["profile"]["max_keys"] = 2
+        load(document)
+
+        document["workflow"]["profile"]["max_keys"] = 3
+        with self.assertRaisesRegex(ValueError, "max_keys exceeds"):
+            load(document)
+
+    def test_irq_affinity_requires_distinct_cpus(self):
+        document = configuration()
+        document["network"]["irq_affinity"]["cpus"] = [0, 0, 1, 1]
+        with self.assertRaisesRegex(ValueError, "distinct CPUs"):
+            load(document)
+
     def test_rank_defaults_are_added_without_mutating_fixture(self):
         document = configuration()
         document["workflow"] = workflow("rank", rank={}, replay={})
