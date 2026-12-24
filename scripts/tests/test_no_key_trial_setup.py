@@ -115,6 +115,7 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertIn("/tmp/trial/rss-class-model.json", minimal)
         self.assertEqual([0, 2], extras)
         self.assertIn("/tmp/trial/rss-class-model.json", transfer)
+        self.assertIn("/tmp/trial/class-minimal.json", transfer)
         self.assertEqual([50002, 50004], ports)
 
     def test_rank_generalization_command_contains_counts_and_seeds(self):

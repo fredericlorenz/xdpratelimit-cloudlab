@@ -266,6 +266,8 @@ def class_transfer_command(config, remote_directory):
         f"{remote_directory}/oracle-profile.json",
         "--model",
         f"{remote_directory}/rss-class-model.json",
+        "--minimal-result",
+        f"{remote_directory}/class-minimal.json",
         "--screen-blocks",
         workflow["transfer_screen_blocks"],
         "--cycles",

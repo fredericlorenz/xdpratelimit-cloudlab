@@ -176,6 +176,7 @@ def workflow_outcome(result_directory, mode):
             {
                 "target_port": target.get("target_port"),
                 "target_class": target.get("target_class"),
+                "unique_sources": target.get("unique_sources"),
                 "cycles": target.get("executed_cycles", 0),
                 "admitted": target.get("admitted", 0),
             }

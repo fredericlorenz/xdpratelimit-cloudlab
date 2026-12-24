@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 
+import json
+import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from no_key_attack.class_transfer import fingerprint, transfer_port
+from no_key_attack.class_transfer import fingerprint, replay_size, transfer_port
 from no_key_attack.network_oracle import ChaffTuple
 from no_key_attack.oracle_profile import DEFAULTS
 
@@ -63,17 +66,28 @@ class ClassTransferTests(unittest.TestCase):
     def test_transfer_replays_the_fingerprinted_class(self):
         flows = class_sets()
         oracle = TransferOracle(flows, {3}, [True, False, True])
-        args = types.SimpleNamespace(screen_blocks=2, seed=7, cycles=3)
+        args = types.SimpleNamespace(screen_blocks=2, seed=7, cycles=3, replay_keys=1)
         record = {"target_port": 50002, "target_class": None}
 
         with mock.patch("no_key_attack.class_transfer.NetworkOracle", return_value=oracle):
             transfer_port(oracle.settings, flows, args, record)
 
         self.assertEqual(3, record["target_class"])
-        self.assertEqual(4, record["chaff_packets_per_cycle"])
+        self.assertEqual(1, record["unique_sources"])
+        self.assertEqual(2, record["chaff_packets_per_cycle"])
         self.assertEqual(2, record["admitted"])
         self.assertEqual([2], record["missed_cycles"])
         self.assertTrue(oracle.closed)
+
+    def test_replay_size_adds_the_margin_to_the_minimal_set(self):
+        self.assertIsNone(replay_size(None, 2, 86))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "class-minimal.json"
+            path.write_text(json.dumps({"status": "complete", "minimal_size": 21}))
+            self.assertEqual(23, replay_size(path, 2, 86))
+            with self.assertRaisesRegex(ValueError, "exceed"):
+                replay_size(path, 2, 22)
 
 
 if __name__ == "__main__":

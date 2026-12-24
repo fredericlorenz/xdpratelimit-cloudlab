@@ -25,6 +25,8 @@ def parser():
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--target-port", type=int, action="append", required=True)
     cli.add_argument("--keys", type=int, help="fresh sources per class (default: as the model)")
+    cli.add_argument("--minimal-result", type=Path, help="replay the minimal class set size")
+    cli.add_argument("--extra-keys", type=int, default=2, help="sources added to the minimal set")
     cli.add_argument("--screen-blocks", type=int, default=5)
     cli.add_argument("--cycles", type=int, default=1000)
     cli.add_argument("--seed", type=int, default=1)
@@ -38,6 +40,8 @@ def parser():
 def validate_arguments(args):
     if (args.keys is not None and args.keys < 1) or args.screen_blocks < 1 or args.cycles < 1:
         raise ValueError("keys, screen blocks and cycles must be positive")
+    if args.extra_keys < 0:
+        raise ValueError("extra key count must not be negative")
     if any(not 1 <= port <= 65535 for port in args.target_port):
         raise ValueError("target ports must be in 1..65535")
     if len(set(args.target_port)) != len(args.target_port):
@@ -55,6 +59,20 @@ def load_model(path):
         if field not in model:
             raise ValueError(f"class model lacks {field}")
     return model
+
+
+def replay_size(path, extra_keys, keys):
+    """Return the measured minimal set size plus the margin or None for the full class set."""
+    if path is None:
+        return None
+
+    minimal = json.loads(path.read_text(encoding="utf-8"))
+    if minimal.get("status") != "complete" or not minimal.get("minimal_size"):
+        raise ValueError("minimal class set result is incomplete")
+    size = minimal["minimal_size"] + extra_keys
+    if size > keys:
+        raise ValueError("minimal set and margin exceed the class sources")
+    return size
 
 
 def class_flows(model, keys, seed):
@@ -101,10 +119,12 @@ def transfer_port(settings, flows, args, record):
         if target_class is None:
             return
 
+        replayed = flows[target_class][: args.replay_keys]
         repeats = settings.chaff_packets_per_key
-        sequence = [flow for flow in flows[target_class] for _ in range(repeats)]
+        sequence = [flow for flow in replayed for _ in range(repeats)]
         run = {"requested_cycles": args.cycles, "admissions": [], "cycle_elapsed_ms": []}
         replay_cycles(oracle, sequence, run, stop_on_miss=False)
+        record["unique_sources"] = len(replayed)
         record["chaff_packets_per_cycle"] = len(sequence)
         record["executed_cycles"] = len(run["admissions"])
         record["admitted"] = sum(run["admissions"])
@@ -133,6 +153,7 @@ def main(argv=None):
         model = load_model(args.model)
         if args.keys is None:
             args.keys = len(model["holdout_sources"])
+        args.replay_keys = replay_size(args.minimal_result, args.extra_keys, args.keys)
         flows = class_flows(model, args.keys, args.seed)
         settings = resolve_oracle_settings(args, defaults={"seed": args.seed})
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
@@ -146,6 +167,8 @@ def main(argv=None):
         "model_target_port": settings.source_port,
         "oracle_settings": settings_document(settings),
         "keys_per_class": args.keys,
+        "minimal_result": str(args.minimal_result) if args.minimal_result else None,
+        "replay_keys": args.replay_keys or args.keys,
         "class_sets": {
             index: [flow.source for flow in class_set] for index, class_set in flows.items()
         },
