@@ -11,6 +11,7 @@ from pathlib import Path
 
 from limiter_capacity import resolve_capacity
 from no_key_config import load_no_key_configuration
+from no_key_ground_truth import ground_truth, summary_lines
 from no_key_results import index_result_files, verify_victim_evidence, workflow_outcome
 from no_key_stage_runner import download_if_present, execute_stage
 from no_key_trial_setup import WORKFLOW_STAGES, command_for_stage
@@ -35,6 +36,7 @@ UTC = timezone.utc  # noqa: UP017 - retain compatibility with Python 3.9/3.10
 CONTROLLER_FILES = (
     "scripts/run_no_key_trial.py",
     "scripts/no_key_config.py",
+    "scripts/no_key_ground_truth.py",
     "scripts/no_key_results.py",
     "scripts/no_key_stage_runner.py",
     "scripts/no_key_trial_setup.py",
@@ -257,6 +259,13 @@ def run_trial(config, controller, preflight, result_directory):
                 manifest["status"] = "failed"
                 manifest["finalization_error"] = str(error)
 
+        # Ground truth only evaluates the attack and never changes the trial status
+        if (result_directory / "rss.conf").exists():
+            try:
+                write_json(result_directory / "ground-truth.json", ground_truth(result_directory))
+            except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
+                manifest["ground_truth_error"] = str(error)
+
         manifest["finished_utc"] = datetime.now(UTC).isoformat()
         manifest["result_files"] = index_result_files(result_directory)
         write_json(result_directory / "manifest.json", manifest)
@@ -325,6 +334,11 @@ def main(argv=None):
             f"{'PASS' if passed else 'FAIL'}: victim={victim}, "
             f"workflow={workflow}: {result_directory}"
         )
+
+        ground_truth_path = result_directory / "ground-truth.json"
+        if ground_truth_path.exists():
+            report = json.loads(ground_truth_path.read_text(encoding="utf-8"))
+            print("\n".join(summary_lines(report)))
         return 0 if passed else 1
 
     except (

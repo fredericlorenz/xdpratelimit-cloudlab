@@ -126,6 +126,8 @@ class NoKeyControllerTests(unittest.TestCase):
         self.assertTrue(passed)
         self.assertEqual("passed", manifest["status"])
         self.assertEqual("reset-confirmed", manifest["victim_verification"]["outcome"])
+        # The placeholder rss.conf fails ground truth without failing the trial
+        self.assertIn("ground_truth_error", manifest)
         cleanup.assert_called_once()
 
 
