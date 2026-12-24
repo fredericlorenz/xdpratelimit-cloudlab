@@ -92,20 +92,21 @@ def class_flows(model, keys, seed):
 def fingerprint(oracle, flows, blocks, seed):
     """Return the only class that admits the target in every block, or None."""
     rng = random.Random(f"class-transfer:{seed}:{oracle.settings.source_port}")
+    classes = range(len(flows))
     rows = []
 
     for block in range(blocks):
-        order = list(range(4))
+        order = list(classes)
         rng.shuffle(order)
         outcomes = {}
         for index in order:
             label = f"fingerprint-{block + 1}-class-{index}"
             outcomes[index] = bool(observed_call(oracle, oracle.trial, flows[index], label))
-        rows.append([outcomes[index] for index in range(4)])
+        rows.append([outcomes[index] for index in classes])
 
-    always = [index for index in range(4) if all(row[index] for row in rows)]
-    never = [index for index in range(4) if not any(row[index] for row in rows)]
-    unique = len(always) == 1 and len(never) == 3
+    always = [index for index in classes if all(row[index] for row in rows)]
+    never = [index for index in classes if not any(row[index] for row in rows)]
+    unique = len(always) == 1 and len(never) == len(classes) - 1
     return (always[0] if unique else None), rows
 
 

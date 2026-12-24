@@ -1,8 +1,9 @@
-"""Fit and use a two-bit affine RSS-class model.
+"""Fit and use an affine RSS-class model with a learned number of class bits.
 
 The model partitions attacker-controlled source-address and source-port bits
-into four unlabeled classes. It does not recover the RSS key or physical queue
-numberr. Later admission experiments must identify the active class.
+into 2^k unlabeled classes and learns k from the tuples that share a class. It
+does not recover the RSS key or physical queue number. Later admission
+experiments must identify the active class.
 """
 
 import ipaddress
@@ -10,7 +11,7 @@ import random
 
 
 WIDTH = 32
-TARGET_RANK = WIDTH - 2
+MAX_CLASS_BITS = 4
 
 
 def source_network(value):
@@ -41,8 +42,8 @@ def tuple_vector(item, network):
     return (suffix << 16) | port
 
 
-def nullspace_two(rows):
-    """Return two parity checks when rows span a 30-dimensional subspace."""
+def nullspace(rows):
+    """Return the parity checks of the rows' span when it leaves 1 to MAX_CLASS_BITS free."""
     pivots = {}
     for row in rows:
         if type(row) is not int or not 0 <= row < 1 << WIDTH:
@@ -55,9 +56,9 @@ def nullspace_two(rows):
             else:
                 pivots[pivot] = value
                 break
-        if len(pivots) > TARGET_RANK:
+        if len(pivots) == WIDTH:
             return None
-    if len(pivots) != TARGET_RANK:
+    if WIDTH - len(pivots) > MAX_CLASS_BITS:
         return None
 
     free = [bit for bit in range(WIDTH) if bit not in pivots]
@@ -71,21 +72,31 @@ def nullspace_two(rows):
     return tuple(masks)
 
 
+def class_count(masks):
+    if not 1 <= len(masks) <= MAX_CLASS_BITS:
+        raise ValueError(f"the class model requires 1 to {MAX_CLASS_BITS} parity masks")
+    return 1 << len(masks)
+
+
 def syndrome(value, masks):
-    if len(masks) != 2:
-        raise ValueError("the class model requires two parity masks")
-    return parity(value & masks[0]) | (parity(value & masks[1]) << 1)
+    class_count(masks)
+    return sum(parity(value & mask) << bit for bit, mask in enumerate(masks))
 
 
 def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
-    """Find the two-bit class model supported by the largest tuple subset."""
+    """Find the class model whose support most exceeds the support expected by chance.
+
+    A model with k class bits matches a random tuple with probability 2^-k. Coarser models
+    gain that chance support and finer models lose class members, so the score selects k.
+    The score counts only tuples outside the sample and its base, which every model fits.
+    """
     if (
         type(attempts) is not int
         or attempts < 1
         or type(base_count) is not int
         or base_count < 1
         or type(sample_size) is not int
-        or sample_size < TARGET_RANK
+        or sample_size < WIDTH - 1
     ):
         raise ValueError("invalid consensus search parameters")
     if len(vectors) < sample_size + 1 or len(set(vectors)) != len(vectors):
@@ -101,49 +112,53 @@ def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
             (index, value ^ base) for index, value in enumerate(vectors) if index != base_index
         ]
         sample = rng.sample(differences, sample_size)
-        masks = nullspace_two([value for _, value in sample])
+        masks = nullspace([value for _, value in sample])
         if masks is None:
             continue
 
         support = [
             index for index, value in enumerate(vectors) if syndrome(value ^ base, masks) == 0
         ]
-        if best is None or len(support) > len(best["support"]):
+        used = {index for index, _ in sample} | {base_index}
+        held_out = len(vectors) - len(used)
+        score = len(set(support) - used) - held_out / class_count(masks)
+        if best is None or score > best["score"]:
             best = {
                 "base_index": base_index,
                 "masks": masks,
                 "support": support,
+                "score": score,
                 "attempt": attempt + 1,
             }
-            if len(support) == len(vectors):
-                break
 
     if best is None:
-        raise ValueError("no two-bit consensus class model found")
+        raise ValueError("no consensus class model found")
     return best
 
 
 def port_basis(masks):
-    """Find two source-port bits that independently select all four classes."""
-    bit_syndromes = [syndrome(1 << bit, masks) for bit in range(16)]
-    for first in range(16):
-        for second in range(first + 1, 16):
-            if (
-                bit_syndromes[first]
-                and bit_syndromes[second]
-                and bit_syndromes[first] != bit_syndromes[second]
-            ):
-                return first, second
+    """Find the lowest source-port bits whose flips together reach every class."""
+    basis = []
+    reachable = {0}
+    for bit in range(16):
+        flipped = syndrome(1 << bit, masks)
+        if flipped not in reachable:
+            basis.append(bit)
+            reachable |= {value ^ flipped for value in reachable}
+        if len(basis) == len(masks):
+            return tuple(basis)
     raise ValueError("the fitted classes cannot all be reached through source ports")
 
 
 def choose_port(source_suffix, class_index, masks, basis, rng):
-    if not 0 <= class_index < 4:
-        raise ValueError("class index must be in 0..3")
+    if not 0 <= class_index < class_count(masks):
+        raise ValueError("class index exceeds the class count")
     for _ in range(100):
         port = rng.randrange(1024, 65536)
-        for flip in range(4):
-            candidate = port ^ ((flip & 1) << basis[0]) ^ (((flip >> 1) & 1) << basis[1])
+        for flip in range(class_count(masks)):
+            candidate = port
+            for position, bit in enumerate(basis):
+                candidate ^= ((flip >> position) & 1) << bit
             value = (source_suffix << 16) | candidate
             if candidate and syndrome(value, masks) == class_index:
                 return candidate
@@ -178,7 +193,7 @@ def make_schedules(
         offsets = list(range(1, network.num_addresses - 1))
         rng.shuffle(offsets)
 
-    schedules = {class_index: [] for class_index in range(4)}
+    schedules = {class_index: [] for class_index in range(class_count(masks))}
     sources = []
     for offset in offsets:
         source = str(network.network_address + offset)
@@ -188,7 +203,7 @@ def make_schedules(
             continue
         sources.append(source)
 
-        for class_index in range(4):
+        for class_index in schedules:
             port = choose_port(offset, class_index, masks, basis, rng)
             flow = {
                 "source": source,

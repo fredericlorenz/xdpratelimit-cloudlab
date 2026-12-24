@@ -241,23 +241,35 @@ def fit_candidates(
         fitted.append(
             {
                 "selected_keys": count,
+                "class_bits": len(fit["masks"]),
                 "support": support,
                 "support_fraction": round(support / count, 4),
                 "masks": list(fit["masks"]),
                 "fit_attempt": fit["attempt"],
-                "score": support - count / 4,
+                "score": round(fit["score"], 2),
                 "eligible": support >= math.ceil(minimum * count),
             }
         )
 
+    # Finer models go first because a model finer than the classes fails the screen
     eligible = [row for row in fitted if row.get("eligible")]
-    eligible.sort(key=lambda row: (-row["score"], -row["support_fraction"], -row["selected_keys"]))
+    eligible.sort(
+        key=lambda row: (
+            -row["class_bits"],
+            -row["score"],
+            -row["support_fraction"],
+            -row["selected_keys"],
+        )
+    )
     return fitted, eligible
 
 
 def mask_signature(masks):
-    """Return a basis-independent identifier for a two-mask model."""
-    return tuple(sorted((masks[0], masks[1], masks[0] ^ masks[1])))
+    """Return a basis-independent identifier for the span of the parity masks."""
+    span = {0}
+    for mask in masks:
+        span |= {value ^ mask for value in span}
+    return tuple(sorted(span - {0}))
 
 
 def validate_model(
@@ -281,9 +293,10 @@ def validate_model(
         "active_class": None,
         "status": "screening",
     }
+    classes = range(len(flows))
     rng = random.Random(f"model-validation:{seed}")
     for block in range(blocks):
-        order = list(range(4))
+        order = list(classes)
         rng.shuffle(order)
         outcomes = {}
         for index in order:
@@ -291,11 +304,11 @@ def validate_model(
                 observed_call(oracle, oracle.trial, flows[index], f"{label}-class-{index}")
             )
 
-        result["screen"].append([outcomes[index] for index in range(4)])
+        result["screen"].append([outcomes[index] for index in classes])
         if block == 2:
-            passing = [index for index in range(4) if all(row[index] for row in result["screen"])]
+            passing = [index for index in classes if all(row[index] for row in result["screen"])]
             if len(passing) != 1 or any(
-                row[index] for row in result["screen"] for index in range(4) if index != passing[0]
+                row[index] for row in result["screen"] for index in classes if index != passing[0]
             ):
                 result["status"] = "screen_failed"
                 return result, None
@@ -303,7 +316,7 @@ def validate_model(
         if block >= 3:
             active = result["active_class"]
             if outcomes[active] is not True or any(
-                outcomes[index] for index in range(4) if index != active
+                outcomes[index] for index in classes if index != active
             ):
                 result["status"] = "confirmation_failed"
                 return result, None

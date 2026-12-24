@@ -102,6 +102,7 @@ class ModelExperiment:
             "source_network": str(self.inputs["network"]),
             "destination": settings.destination,
             "destination_port": evidence["destination_port"],
+            "class_bits": len(candidate["masks"]),
             "parity_masks": candidate["masks"],
             "training_tuple_count": candidate["selected_keys"],
             "consensus_count": candidate["support"],
@@ -171,7 +172,8 @@ class ModelExperiment:
             checkpoint["model_checks"].append(evidence)
 
             print(
-                f"model {candidate['support']}/{candidate['selected_keys']}: {evidence['status']}",
+                f"model {candidate['support']}/{candidate['selected_keys']}, "
+                f"{candidate['class_bits']} class bits: {evidence['status']}",
                 flush=True,
             )
             if sequence is None:
