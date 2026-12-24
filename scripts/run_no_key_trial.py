@@ -26,7 +26,9 @@ from trial_remote import (
     detach,
     prepare_nodes,
     remove_victim_routes,
+    route_drain_seconds,
     shell_join,
+    stop_trial_senders,
     text_sha256,
     verify_remote_sync,
     write_json,
@@ -128,6 +130,14 @@ def cleanup_trial(controller, config, settings, remote_directory, state):
         except (OSError, TrialError, subprocess.SubprocessError) as error:
             errors.append(f"{label}: {error}")
 
+    # Senders stop first, because removing a blackhole while chaff still arrives would send the
+    # victim's replies out through its default (control) route
+    senders_stopped = not state["senders_possible"]
+    if state["senders_possible"]:
+        failures = len(errors)
+        attempt("stop trial senders", lambda: stop_trial_senders(controller, remote_directory))
+        senders_stopped = len(errors) == failures
+
     if state["echo_started"]:
         attempt(
             "stop echo endpoint",
@@ -135,7 +145,14 @@ def cleanup_trial(controller, config, settings, remote_directory, state):
         )
     if state["attached"]:
         attempt("detach limiter", lambda: detach(controller, settings))
-    if state["routes_owned"]:
+    if state["routes_owned"] and not senders_stopped:
+        errors.append(
+            "left victim blackhole routes installed because trial senders could not be "
+            "confirmed stopped"
+        )
+    elif state["routes_owned"]:
+        if state["senders_possible"]:
+            time.sleep(route_drain_seconds(settings))
         errors.extend(remove_victim_routes(controller, config["network"]["blackhole_routes"]))
 
     return errors
@@ -181,7 +198,12 @@ def run_trial(config, controller, preflight, result_directory):
         "capacity": capacity,
         "stages": {},
     }
-    state = {"routes_owned": False, "attached": False, "echo_started": False}
+    state = {
+        "routes_owned": False,
+        "attached": False,
+        "echo_started": False,
+        "senders_possible": False,
+    }
 
     try:
         check_victim_routes(controller, config["network"]["blackhole_routes"])
@@ -203,6 +225,7 @@ def run_trial(config, controller, preflight, result_directory):
 
         control_echo(controller, config, remote_directory, "start")
         state["echo_started"] = True
+        state["senders_possible"] = True
         for stage in WORKFLOW_STAGES[config["workflow"]["mode"]]:
             execute_stage(
                 controller, config, remote_directory, result_directory, stage, manifest["stages"]

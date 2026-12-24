@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from run_no_key_trial import plan, run_trial
+from run_no_key_trial import cleanup_trial, plan, run_trial, trial_settings
 
 
 def configuration():
@@ -113,6 +113,7 @@ class NoKeyControllerTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("run_no_key_trial.time.time_ns", return_value=123),
+            patch("run_no_key_trial.time.sleep"),
         ):
             result_directory = Path(directory)
             passed = run_trial(
@@ -129,6 +130,29 @@ class NoKeyControllerTests(unittest.TestCase):
         # The placeholder rss.conf fails ground truth without failing the trial
         self.assertIn("ground_truth_error", manifest)
         cleanup.assert_called_once()
+
+    @patch("run_no_key_trial.remove_victim_routes", return_value=[])
+    @patch("run_no_key_trial.time.sleep")
+    @patch("run_no_key_trial.stop_trial_senders")
+    def test_routes_stay_until_trial_senders_are_stopped(self, stop, sleep, remove):
+        config = configuration()
+        state = {
+            "routes_owned": True,
+            "attached": False,
+            "echo_started": False,
+            "senders_possible": True,
+        }
+
+        stop.return_value = SimpleNamespace(returncode=1)
+        errors = cleanup_trial(Mock(), config, trial_settings(config), "/tmp/trials/1", state)
+        self.assertIn("left victim blackhole routes installed", errors[-1])
+        remove.assert_not_called()
+
+        stop.return_value = SimpleNamespace(returncode=0)
+        errors = cleanup_trial(Mock(), config, trial_settings(config), "/tmp/trials/1", state)
+        self.assertEqual([], errors)
+        sleep.assert_called_once_with(1.0)
+        remove.assert_called_once()
 
 
 if __name__ == "__main__":
