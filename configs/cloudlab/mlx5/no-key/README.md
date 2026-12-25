@@ -1,6 +1,6 @@
-# CloudLab no-key eviction studies
+# CloudLab unknown-key admission studies
 
-These studies evict the target's limiter entry without the victim's RSS key, its indirection table or the limiter's settings. The attacker owns one UDP flow to an echo endpoint on the victim and learns everything else from whether that flow's packets come back. The configs expect a ConnectX-5 victim, so select `c6525-25g` for both nodes. Plan a config first, then run it from a controller with management SSH to both nodes:
+These studies are the admission-based unknown-key attack, with the [timing studies](../timing/README.md) as the timing-based one. They evict the target's limiter entry without the victim's RSS key, its indirection table or the limiter's settings. The attacker owns one UDP flow to an echo endpoint on the victim and learns everything else from whether that flow's packets come back. The configs expect a ConnectX-5 victim, so select `c6525-25g` for both nodes. Plan a config first, then run it from a controller with management SSH to both nodes:
 
 ```sh
 python3 scripts/run_no_key_trial.py --victim cl-victim --attacker cl-sender \
