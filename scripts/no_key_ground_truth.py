@@ -2,14 +2,16 @@
 """Label a no-key trial's flows with their true RSS queues from the saved victim RSS state.
 
 The attacker never receives rss.conf. This offline check uses it only to confirm what the
-attack learned. The queues of the target, the working set, the ranked set and the class-model
-sets and how well each screened class model matches the real queues.
+attack learned. The queues of the target, the working set, the ranked set, the class-model
+sets and the blind random sets and how well each screened class model matches the real queues.
 """
 
 import argparse
 import ipaddress
 import json
+import math
 import random
+import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -17,6 +19,8 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT / "attacker/trafficgen"))
 
+from no_key_attack.blind_sweep import identity_digest  # noqa: E402
+from no_key_attack.network_oracle import candidates  # noqa: E402
 from no_key_attack.rss_class_model import make_schedules, syndrome, tuple_vector  # noqa: E402
 
 # Random tuples per class model for its class-to-queue agreement
@@ -190,6 +194,59 @@ def transfer_report(rss, destination, trial, model, target_source, target_port):
     return targets
 
 
+def binomial_tail(count, threshold, probability):
+    return sum(
+        math.comb(count, hits) * probability**hits * (1 - probability) ** (count - hits)
+        for hits in range(threshold, count + 1)
+    )
+
+
+def blind_report(rss, destination, sweep, target_queue, capacity):
+    """Rebuild each blind random set from its seed and count its flows on the target queue.
+
+    With a per-CPU LRU of capacity entries, a set that puts fewer flows on the target queue
+    cannot evict the target on its own. The expected fraction of sets that reach the capacity
+    follows from the target queue's share of the indirection table.
+    """
+    settings = sweep["oracle_settings"]
+    share = rss.table.count(target_queue) / len(rss.table)
+    groups = {}
+    for trial in sweep["trials"]:
+        flows = candidates(
+            sweep["source_network"], trial["count"], trial["trial_seed"], settings["chaff_port"]
+        )
+        if identity_digest(flows) != trial["identity_sha256"]:
+            raise ValueError("blind sets differ from the sets rebuilt from their seeds")
+        hits = sum(
+            rss.queue(flow.source, flow.source_port, destination, flow.destination_port)
+            == target_queue
+            for flow in flows
+        )
+        groups.setdefault(trial["count"], []).append((hits, trial["admitted"]))
+
+    counts = []
+    for count, group in sorted(groups.items()):
+        hits = [value for value, _ in group]
+        entry = {
+            "identities": count,
+            "trials": len(group),
+            "admitted": sum(admitted for _, admitted in group),
+            "target_queue_flows": {
+                "mean": round(statistics.mean(hits), 2),
+                "min": min(hits),
+                "max": max(hits),
+            },
+        }
+        if capacity:
+            entry["trials_reaching_capacity"] = sum(value >= capacity for value in hits)
+            entry["expected_reaching_capacity"] = round(binomial_tail(count, capacity, share), 4)
+            entry["admitted_below_capacity"] = sum(
+                admitted for value, admitted in group if value < capacity
+            )
+        counts.append(entry)
+    return {"target_queue_share": share, "capacity": capacity, "counts": counts}
+
+
 def ground_truth(trial):
     """Return the true queues of every flow set that the trial's artifacts record."""
     rss = RSS(trial / "rss.conf")
@@ -229,6 +286,18 @@ def ground_truth(trial):
             rss, destination, result, result["source_network"], target_queue
         )
 
+    # Older blind trials wrote the same sweep format under another name
+    for name in ("blind-sweep.json", "blind-comparison.json"):
+        if (trial / name).exists():
+            report["blind_sets"] = blind_report(
+                rss,
+                destination,
+                read(trial / name),
+                target_queue,
+                config["limiter"].get("entries_per_lru"),
+            )
+            break
+
     model_path = trial / "rss-class-model.json"
     if model_path.exists() and (trial / "class-transfer.json").exists():
         report["transfer"] = transfer_report(
@@ -265,6 +334,23 @@ def summary_lines(report):
     rejected = [f"{model['agreement']:.2f}" for model in models if model["status"] != "validated"]
     if rejected:
         lines.append(f"  rejected class models: agreement {', '.join(rejected)}")
+
+    blind = report.get("blind_sets", {})
+    for entry in blind.get("counts", []):
+        flows = entry["target_queue_flows"]
+        line = (
+            f"  blind sets of {entry['identities']}: {entry['admitted']}/{entry['trials']} "
+            f"admitted, {flows['mean']:g} flows on the target queue ({flows['min']} to "
+            f"{flows['max']})"
+        )
+        if blind["capacity"]:
+            line += (
+                f", {entry['trials_reaching_capacity']} reached the capacity of "
+                f"{blind['capacity']} (expected "
+                f"{entry['expected_reaching_capacity'] * entry['trials']:.0f}), "
+                f"{entry['admitted_below_capacity']} admitted below it"
+            )
+        lines.append(line)
 
     for target in report.get("transfer", []):
         lines.append(

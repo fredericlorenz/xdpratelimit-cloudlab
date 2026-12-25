@@ -9,6 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from no_key_ground_truth import RSS, ground_truth, summary_lines
+from no_key_attack.blind_sweep import identity_digest
+from no_key_attack.network_oracle import candidates
 from no_key_attack.rss_class_model import nullspace, syndrome, tuple_vector
 
 # Intel's IPv4 RSS verification vector, as in attacker/trafficgen/tests/test_rss.py
@@ -97,6 +99,56 @@ class GroundTruthTests(unittest.TestCase):
             "  validated class model: 2 bits, agreement 1.00, active class on the target queue",
             summary_lines(report),
         )
+
+    def test_blind_sets_are_rebuilt_and_counted_on_the_target_queue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trial = Path(directory)
+            write_rss(trial / "rss.conf")
+            rss = RSS(trial / "rss.conf")
+            config = {
+                "network": {"victim_experiment_ip": "10.77.0.1"},
+                "limiter": {"target_source": "10.77.0.2", "entries_per_lru": 3},
+                "oracle": {"source_port": 50000, "destination_port": 1234},
+            }
+            (trial / "config.json").write_text(json.dumps(config), encoding="utf-8")
+
+            target_queue = rss.queue("10.77.0.2", 50000, "10.77.0.1", 1234)
+            trials, hits = [], []
+            for seed in range(1, 6):
+                flows = candidates("10.100.0.0/16", 12, seed, 1235)
+                hits.append(
+                    sum(
+                        rss.queue(f.source, f.source_port, "10.77.0.1", 1235) == target_queue
+                        for f in flows
+                    )
+                )
+                trials.append(
+                    {
+                        "count": 12,
+                        "trial_seed": seed,
+                        "identity_sha256": identity_digest(flows),
+                        "admitted": hits[-1] >= 3,
+                    }
+                )
+            sweep = {
+                "source_network": "10.100.0.0/16",
+                "oracle_settings": {"chaff_port": 1235},
+                "trials": trials,
+            }
+            (trial / "blind-sweep.json").write_text(json.dumps(sweep), encoding="utf-8")
+            entry = ground_truth(trial)["blind_sets"]["counts"][0]
+
+            trials[0]["identity_sha256"] = "0" * 64
+            (trial / "blind-sweep.json").write_text(json.dumps(sweep), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "rebuilt from their seeds"):
+                ground_truth(trial)
+
+        self.assertEqual(
+            (min(hits), max(hits)),
+            (entry["target_queue_flows"]["min"], entry["target_queue_flows"]["max"]),
+        )
+        self.assertEqual(sum(value >= 3 for value in hits), entry["trials_reaching_capacity"])
+        self.assertEqual(0, entry["admitted_below_capacity"])
 
 
 if __name__ == "__main__":
