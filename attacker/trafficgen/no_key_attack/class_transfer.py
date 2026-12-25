@@ -90,7 +90,7 @@ def class_flows(model, keys, seed):
 
 
 def fingerprint(oracle, flows, blocks, seed):
-    """Return the only class that admits the target in every block, or None."""
+    """Return the only class that admits the target in every block or None."""
     rng = random.Random(f"class-transfer:{seed}:{oracle.settings.source_port}")
     classes = range(len(flows))
     rows = []

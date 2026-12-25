@@ -140,11 +140,11 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_proxmox_example_does_not_require_cloudlab_setup_marker(self):
         root = Path(__file__).resolve().parents[2]
-        path = root / "configs/proxmox/virtio/smoke.yaml"
+        path = root / "configs/proxmox/virtio/shared-local.yaml"
         if not path.exists():
             self.skipTest("Proxmox configuration is not included in this checkout")
         controller, trials = experiment_config.load_configuration(path)
-        self.assertEqual(1, len(trials))
+        self.assertEqual(3, len(trials))
         self.assertFalse(controller["require_setup_ready"])
 
     def test_config_version_must_be_an_integer(self):
