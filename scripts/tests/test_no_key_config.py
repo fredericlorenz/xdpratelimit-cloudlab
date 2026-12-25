@@ -161,6 +161,16 @@ class NoKeyConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distinct CPUs"):
             load(document)
 
+    def test_netem_is_optional_and_validated(self):
+        document = configuration()
+        document["network"]["netem"] = {"victim": {"delay_ms": 20, "jitter_us": 500}}
+        parsed = load(document)
+        self.assertEqual(100_000, parsed["network"]["netem"]["victim"]["limit_packets"])
+
+        document["network"]["netem"] = {"router": {"delay_ms": 20, "jitter_us": 0}}
+        with self.assertRaisesRegex(ValueError, "network.netem must specify"):
+            load(document)
+
     def test_rank_defaults_are_added_without_mutating_fixture(self):
         document = configuration()
         document["workflow"] = workflow("rank", rank={}, replay={})

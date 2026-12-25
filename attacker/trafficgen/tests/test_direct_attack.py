@@ -5,8 +5,9 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from no_key_attack.calibrate import choose_window
+from no_key_attack.calibrate import ROUND_TRIP_SAMPLES, choose_window, measure_round_trip
 from no_key_attack.direct import discover, load_set
 from no_key_attack.network_oracle import ChaffTuple, OracleError
 
@@ -88,6 +89,22 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(choose_window([105, 99], 10, 5), (59, 7))
         with self.assertRaisesRegex(OracleError, "too short"):
             choose_window([10, 12], 10, 5)
+
+    def test_measured_round_trip_bounds_the_probe_timeout(self):
+        self.assertEqual(choose_window([1000, 1000], 10, 5, 40), (600, 40))
+        with self.assertRaisesRegex(OracleError, "too short"):
+            choose_window([105, 99], 10, 5, 30)
+
+    @patch("no_key_attack.calibrate.time.sleep")
+    def test_round_trip_is_timed_on_admitted_probes(self, _sleep):
+        replies = []
+        oracle = types.SimpleNamespace(
+            target_probe=lambda *_: (replies.pop(0), 0) if replies else (False, 0)
+        )
+        replies.extend([True] * ROUND_TRIP_SAMPLES)
+        self.assertEqual(ROUND_TRIP_SAMPLES, len(measure_round_trip(oracle, 1, 100)))
+        with self.assertRaisesRegex(OracleError, "did not reply"):
+            measure_round_trip(oracle, 1, 100)
 
 
 class ReplaySetTests(unittest.TestCase):

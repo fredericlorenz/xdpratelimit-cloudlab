@@ -141,6 +141,7 @@ class NoKeyControllerTests(unittest.TestCase):
             "attached": False,
             "echo_started": False,
             "senders_possible": True,
+            "netem_points": [],
         }
 
         stop.return_value = SimpleNamespace(returncode=1)
@@ -153,6 +154,29 @@ class NoKeyControllerTests(unittest.TestCase):
         self.assertEqual([], errors)
         sleep.assert_called_once_with(1.0)
         remove.assert_called_once()
+
+    @patch("run_no_key_trial.remove_victim_routes")
+    @patch("run_no_key_trial.time.sleep")
+    @patch("run_no_key_trial.control_netem")
+    @patch("run_no_key_trial.stop_trial_senders", return_value=SimpleNamespace(returncode=0))
+    def test_cleanup_restores_netem_in_reverse_before_routes(self, _stop, netem, _sleep, remove):
+        calls = []
+        netem.side_effect = lambda *args, **_kwargs: (
+            calls.append(args[3]) or SimpleNamespace(returncode=0)
+        )
+        remove.side_effect = lambda *_args: calls.append("routes") or []
+        config = configuration()
+        state = {
+            "routes_owned": True,
+            "attached": False,
+            "echo_started": False,
+            "senders_possible": True,
+            "netem_points": ["victim", "attacker_ingress"],
+        }
+
+        errors = cleanup_trial(Mock(), config, trial_settings(config), "/tmp/trials/1", state)
+        self.assertEqual([], errors)
+        self.assertEqual(["attacker_ingress", "victim", "routes"], calls)
 
 
 if __name__ == "__main__":

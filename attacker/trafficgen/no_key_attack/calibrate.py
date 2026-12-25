@@ -26,16 +26,32 @@ from no_key_attack.oracle_profile import (
 # Flush sources per candidate. Flush and candidate sources spread over the RSS queues alike,
 # so a flush twice the evicting batch overfills the target's LRU list as well.
 FLUSH_FACTOR = 2
+# Admitted probes that time the round trip, each after its own quiet period
+ROUND_TRIP_SAMPLES = 3
+# A probe counts as dropped after this many of the longest measured round trips
+ROUND_TRIP_FACTOR = 2
 
 
-def choose_window(recovery_ms, probe_timeout_ms, settle_ms):
+def choose_window(recovery_ms, probe_timeout_ms, settle_ms, reply_timeout_ms=1):
     """Leave substantial room before the earliest observed natural recovery."""
     shortest = min(recovery_ms)
     deadline = max(1, math.floor(shortest * 0.60))
-    timeout = min(probe_timeout_ms, max(1, deadline // 8))
+    timeout = max(reply_timeout_ms, min(probe_timeout_ms, max(1, deadline // 8)))
     if deadline <= 2 * timeout + settle_ms:
         raise OracleError("recovery window is too short for a reliable probe")
     return deadline, timeout
+
+
+def measure_round_trip(oracle, quiet_ms, max_round_trip_ms):
+    """Time the first probe after each quiet period, which the refilled bucket admits."""
+    samples = []
+    for sample in range(1, ROUND_TRIP_SAMPLES + 1):
+        time.sleep(quiet_ms / 1000)
+        passed, started = oracle.target_probe(0, sample, max_round_trip_ms)
+        if not passed:
+            raise OracleError("owned target did not reply within --max-round-trip-ms")
+        samples.append(round((time.monotonic_ns() - started) / 1_000_000, 3))
+    return samples
 
 
 def measure_round(oracle, trial_id, max_burst, max_recovery_ms, poll_ms, probe_timeout_ms):
@@ -87,6 +103,7 @@ def parser():
     cli.add_argument("--max-quiet-ms", type=int, default=30000)
     cli.add_argument("--poll-ms", type=int, default=5)
     cli.add_argument("--probe-timeout-ms", type=int, default=10)
+    cli.add_argument("--max-round-trip-ms", type=int, default=3000)
     cli.add_argument("--settle-ms", type=int, default=5)
     cli.add_argument("--pace-us", type=int, default=0)
     cli.add_argument("--probe-eviction", action="store_true")
@@ -119,6 +136,7 @@ def validate_arguments(args):
         "max_quiet_ms",
         "poll_ms",
         "probe_timeout_ms",
+        "max_round_trip_ms",
         "flush_keys",
         "chaff_packets_per_key",
         "max_online_packets",
@@ -268,8 +286,6 @@ def main(argv=None):
     except (OSError, ValueError, KeyError) as error:
         cli.error(str(error))
 
-    settings.anchor_timeout_ms = max(50, args.probe_timeout_ms)
-    settings.timeout_ms = args.probe_timeout_ms
     result = empty_result(settings, args)
     oracle = None
     burst = None
@@ -278,6 +294,16 @@ def main(argv=None):
 
     try:
         oracle = NetworkOracle(settings)
+
+        # The path's round trip decides when a missing reply means a drop
+        round_trips = measure_round_trip(oracle, args.quiet_ms, args.max_round_trip_ms)
+        reply_timeout = math.ceil(ROUND_TRIP_FACTOR * max(round_trips))
+        probe_timeout = max(args.probe_timeout_ms, reply_timeout)
+        result["calibration"]["round_trip_ms"] = round_trips
+        result["calibration"]["reply_timeout_ms"] = reply_timeout
+        settings.anchor_timeout_ms = max(50, probe_timeout)
+        settings.timeout_ms = probe_timeout
+
         quiet_ms = args.quiet_ms
         for number in range(args.rounds):
             time.sleep(quiet_ms / 1000)
@@ -287,7 +313,7 @@ def main(argv=None):
                 args.max_burst,
                 args.max_recovery_ms,
                 args.poll_ms,
-                args.probe_timeout_ms,
+                probe_timeout,
             )
             row["quiet_ms"] = quiet_ms
             result["calibration"]["rounds"].append(row)
@@ -307,7 +333,9 @@ def main(argv=None):
         recovery = [row["recovery_ms"] for row in rounds[-2:]]
         if min(recovery) <= 0 or max(recovery) > 1.5 * min(recovery):
             raise OracleError("recovery measurements were inconsistent")
-        deadline, timeout = choose_window(recovery, args.probe_timeout_ms, settings.settle_ms)
+        deadline, timeout = choose_window(
+            recovery, probe_timeout, settings.settle_ms, reply_timeout
+        )
         settings.burst_packets = burst
         settings.timeout_ms = timeout
         settings.deadline_ms = deadline

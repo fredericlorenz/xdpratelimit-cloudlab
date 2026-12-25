@@ -23,9 +23,12 @@ from trial_remote import (
     capture_evidence,
     check_victim_routes,
     cleanup_remote_trial,
+    configured_netem_points,
+    control_netem,
     detach,
     prepare_nodes,
     remove_victim_routes,
+    require_no_leftover_netem,
     route_drain_seconds,
     shell_join,
     stop_trial_senders,
@@ -145,6 +148,13 @@ def cleanup_trial(controller, config, settings, remote_directory, state):
         )
     if state["attached"]:
         attempt("detach limiter", lambda: detach(controller, settings))
+    for point in reversed(state["netem_points"]):
+        attempt(
+            f"restore {point} qdisc",
+            lambda point=point: control_netem(
+                controller, settings, remote_directory, point, "stop", check=False
+            ),
+        )
     if state["routes_owned"] and not senders_stopped:
         errors.append(
             "left victim blackhole routes installed because trial senders could not be "
@@ -203,14 +213,20 @@ def run_trial(config, controller, preflight, result_directory):
         "attached": False,
         "echo_started": False,
         "senders_possible": False,
+        "netem_points": [],
     }
 
     try:
         check_victim_routes(controller, config["network"]["blackhole_routes"])
         check_channel_policy(controller, config)
+        require_no_leftover_netem(controller, settings, remote_directory)
         state["routes_owned"] = True
 
         prepare_nodes(controller, settings, remote_directory)
+        # The start step records its ownership before it changes the qdisc
+        for point in configured_netem_points(settings):
+            state["netem_points"].append(point)
+            control_netem(controller, settings, remote_directory, point, "start")
         resolve_attacker_interface(controller, config)
         attach_and_export(
             controller, settings, trial_id, remote_directory, capacity["derived_max_entries"]

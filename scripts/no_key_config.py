@@ -15,7 +15,13 @@ from config_checks import (
     require_mapping,
     require_string,
 )
-from experiment_config import IRQ_MATCH_MODES, LOCAL_LRU_MODES, MAP_MODES, TRANSFORMS
+from experiment_config import (
+    IRQ_MATCH_MODES,
+    LOCAL_LRU_MODES,
+    MAP_MODES,
+    TRANSFORMS,
+    validate_netem,
+)
 
 WORKFLOW_MODES = {
     "direct",
@@ -208,8 +214,8 @@ def validate_network(network):
         "irq_affinity",
         "blackhole_routes",
     }
-    if not required <= set(network) or not set(network) <= required | {"expected_nic"}:
-        fail(f"network requires {sorted(required)} and optional expected_nic")
+    if not required <= set(network) or not set(network) <= required | {"expected_nic", "netem"}:
+        fail(f"network requires {sorted(required)} and optional expected_nic and netem")
 
     victim = require_ipv4(network["victim_experiment_ip"], "network.victim_experiment_ip")
     attacker = require_ipv4(network["attacker_experiment_ip"], "network.attacker_experiment_ip")
@@ -234,6 +240,9 @@ def validate_network(network):
         require_string(expected["driver"], "network.expected_nic.driver")
         require_string(expected["model"], "network.expected_nic.model")
         require_int(expected["link_speed_mbps"], "network.expected_nic.link_speed_mbps", 1)
+
+    if "netem" in network:
+        validate_netem(network["netem"])
 
 
 def validate_limiter(limiter, network):
