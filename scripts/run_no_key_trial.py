@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one verified no-key RSS/LRU experiment over management SSH."""
+"""Run verified no-key RSS/LRU experiments over management SSH, one trial per seed."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from limiter_capacity import resolve_capacity
-from no_key_config import load_no_key_configuration
+from no_key_config import load_no_key_configuration, trial_configurations
 from no_key_ground_truth import ground_truth, summary_lines
 from no_key_results import index_result_files, verify_victim_evidence, workflow_outcome
 from no_key_stage_runner import download_if_present, execute_stage
@@ -215,6 +215,7 @@ def run_trial(config, controller, preflight, result_directory):
         "senders_possible": False,
         "netem_points": [],
     }
+    interrupted = False
 
     try:
         check_victim_routes(controller, config["network"]["blackhole_routes"])
@@ -249,6 +250,11 @@ def run_trial(config, controller, preflight, result_directory):
 
         manifest["status"] = "executed"
 
+    except KeyboardInterrupt:
+        interrupted = True
+        manifest["status"] = "failed"
+        manifest["error"] = "KeyboardInterrupt"
+
     except (
         OSError,
         ValueError,
@@ -256,7 +262,6 @@ def run_trial(config, controller, preflight, result_directory):
         TrialError,
         subprocess.SubprocessError,
         json.JSONDecodeError,
-        KeyboardInterrupt,
     ) as error:
         manifest["status"] = "failed"
         manifest["error"] = str(error) or type(error).__name__
@@ -311,6 +316,10 @@ def run_trial(config, controller, preflight, result_directory):
         if manifest["status"] == "passed":
             cleanup_remote_trial(controller, remote_directory)
 
+    # The trial is cleaned up and recorded, so the interruption can now stop the session
+    if interrupted:
+        raise KeyboardInterrupt
+
     return manifest["status"] == "passed"
 
 
@@ -321,12 +330,134 @@ def plan(config):
 
     return {
         "mode": mode,
+        "seeds": config["workflow"].get("seeds", [config["workflow"]["seed"]]),
         "attacker_stages": {
             stage: command_for_stage(config, "<trial-directory>", stage)
             for stage in WORKFLOW_STAGES[mode]
         },
         "rss_config_sent_to_attacker": False,
     }
+
+
+def prepare_result_directory(config, config_path):
+    results_root = Path(config["controller"]["results_directory"])
+    workflow = config["workflow"]
+    name = f"no-key-{workflow['mode']}-seed-{workflow['seed']}-{time.time_ns()}"
+    result_directory = results_root / name
+    result_directory.mkdir(parents=True, exist_ok=False)
+    shutil.copyfile(config_path, result_directory / "input-config.yaml")
+    write_json(result_directory / "config.json", config)
+    write_json(result_directory / "controller-source.json", controller_source_state())
+    return result_directory
+
+
+def run_seed(args, config):
+    """Run the trial of one seed and return its result directory."""
+    result_directory = prepare_result_directory(config, args.config)
+    try:
+        log_path = result_directory / "orchestrator.log"
+        log_path.touch()
+        controller = RemoteController(args.victim, args.attacker, config["controller"], log_path)
+        commit, hashes, possible_cpus = verify_remote_sync(controller)
+        preflight = {
+            "commit": commit,
+            "sha256": hashes,
+            "possible_cpus": possible_cpus,
+        }
+        run_trial(config, controller, preflight, result_directory)
+
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TrialError,
+        subprocess.SubprocessError,
+        json.JSONDecodeError,
+    ) as error:
+        if not (result_directory / "manifest.json").exists():
+            failure = {
+                "version": 1,
+                "kind": "no_key_trial",
+                "status": "failed",
+                "phase": "preflight",
+                "error": str(error) or type(error).__name__,
+                "settings": config,
+                "result_files": index_result_files(result_directory),
+            }
+            write_json(result_directory / "manifest.json", failure)
+        raise
+
+    return result_directory
+
+
+def report_trial(result_directory):
+    manifest = json.loads((result_directory / "manifest.json").read_text(encoding="utf-8"))
+    victim = manifest.get("victim_verification", {}).get("outcome", "unknown")
+    workflow = manifest.get("workflow_outcome", {}).get("outcome", "unknown")
+    passed = manifest["status"] == "passed"
+    print(
+        f"{'PASS' if passed else 'FAIL'}: victim={victim}, workflow={workflow}: {result_directory}",
+        flush=True,
+    )
+
+    ground_truth_path = result_directory / "ground-truth.json"
+    if ground_truth_path.exists():
+        report = json.loads(ground_truth_path.read_text(encoding="utf-8"))
+        print("\n".join(summary_lines(report)), flush=True)
+    return manifest
+
+
+def run_session(args, trials, results_root):
+    """Run every seed and record the session, stopping when a trial could leave state behind."""
+    session = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    records = []
+    status = "running"
+
+    try:
+        for number, config in enumerate(trials, 1):
+            seed = config["workflow"]["seed"]
+            print(f"[{number}/{len(trials)}] seed {seed}", flush=True)
+            result_directory = run_seed(args, config)
+            manifest = report_trial(result_directory)
+            records.append(
+                {"seed": seed, "status": manifest["status"], "result": result_directory.as_posix()}
+            )
+
+            # Leftover routes, qdiscs or senders would contaminate the next seed
+            if manifest.get("cleanup_errors"):
+                status = "stopped-after-cleanup-failure"
+                print("stopping: cleanup failed, inspect both nodes", flush=True)
+                break
+        else:
+            status = "completed"
+
+    except KeyboardInterrupt:
+        status = "interrupted"
+        raise
+
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TrialError,
+        subprocess.SubprocessError,
+        json.JSONDecodeError,
+    ):
+        status = "stopped-after-error"
+        raise
+
+    finally:
+        write_json(
+            results_root / f"session-{session}.json",
+            {
+                "created_utc": datetime.now(UTC).isoformat(),
+                "status": status,
+                "planned_seeds": [config["workflow"]["seed"] for config in trials],
+                "trials": records,
+            },
+        )
+
+    return status == "completed" and all(record["status"] == "passed" for record in records)
 
 
 def main(argv=None):
@@ -350,35 +481,11 @@ def main(argv=None):
 
         results_root = Path(config["controller"]["results_directory"])
         results_root.mkdir(parents=True, exist_ok=True)
-        result_directory = results_root / (f"no-key-{config['workflow']['mode']}-{time.time_ns()}")
-        result_directory.mkdir(parents=True, exist_ok=False)
-        shutil.copyfile(args.config, result_directory / "input-config.yaml")
-        write_json(result_directory / "config.json", config)
-        write_json(result_directory / "controller-source.json", controller_source_state())
-
-        log_path = result_directory / "orchestrator.log"
-        log_path.touch()
-        controller = RemoteController(args.victim, args.attacker, config["controller"], log_path)
-        commit, hashes, possible_cpus = verify_remote_sync(controller)
-        preflight = {
-            "commit": commit,
-            "sha256": hashes,
-            "possible_cpus": possible_cpus,
-        }
-        passed = run_trial(config, controller, preflight, result_directory)
-        manifest = json.loads((result_directory / "manifest.json").read_text(encoding="utf-8"))
-        victim = manifest.get("victim_verification", {}).get("outcome", "unknown")
-        workflow = manifest.get("workflow_outcome", {}).get("outcome", "unknown")
-        print(
-            f"{'PASS' if passed else 'FAIL'}: victim={victim}, "
-            f"workflow={workflow}: {result_directory}"
-        )
-
-        ground_truth_path = result_directory / "ground-truth.json"
-        if ground_truth_path.exists():
-            report = json.loads(ground_truth_path.read_text(encoding="utf-8"))
-            print("\n".join(summary_lines(report)))
+        passed = run_session(args, trial_configurations(config), results_root)
         return 0 if passed else 1
+
+    except KeyboardInterrupt:
+        parser.exit(130, "interrupted\n")
 
     except (
         OSError,
@@ -388,22 +495,6 @@ def main(argv=None):
         subprocess.SubprocessError,
         json.JSONDecodeError,
     ) as error:
-        if (
-            "result_directory" in locals()
-            and result_directory.is_dir()
-            and not (result_directory / "manifest.json").exists()
-        ):
-            failure = {
-                "version": 1,
-                "kind": "no_key_trial",
-                "status": "failed",
-                "phase": "preflight",
-                "error": str(error) or type(error).__name__,
-                "settings": config,
-                "result_files": index_result_files(result_directory),
-            }
-            write_json(result_directory / "manifest.json", failure)
-
         parser.exit(1, f"ERROR: {str(error) or type(error).__name__}\n")
 
 

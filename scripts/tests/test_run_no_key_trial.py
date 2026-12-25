@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from run_no_key_trial import cleanup_trial, plan, run_trial, trial_settings
+from run_no_key_trial import cleanup_trial, plan, run_session, run_trial, trial_settings
 
 
 def configuration():
@@ -177,6 +177,25 @@ class NoKeyControllerTests(unittest.TestCase):
         errors = cleanup_trial(Mock(), config, trial_settings(config), "/tmp/trials/1", state)
         self.assertEqual([], errors)
         self.assertEqual(["attacker_ingress", "victim", "routes"], calls)
+
+    @patch("run_no_key_trial.report_trial")
+    @patch("run_no_key_trial.run_seed")
+    def test_session_stops_after_a_cleanup_failure(self, run_seed, report):
+        run_seed.side_effect = lambda _args, config: Path(f"seed-{config['workflow']['seed']}")
+        report.side_effect = [
+            {"status": "passed"},
+            {"status": "failed", "cleanup_errors": ["remove route 10.100.0.0/16"]},
+        ]
+        trials = [{"workflow": {"seed": seed}} for seed in (707, 708, 709)]
+
+        with tempfile.TemporaryDirectory() as directory:
+            passed = run_session(None, trials, Path(directory))
+            session = json.loads(next(Path(directory).glob("session-*.json")).read_text())
+
+        self.assertFalse(passed)
+        self.assertEqual(2, run_seed.call_count)
+        self.assertEqual("stopped-after-cleanup-failure", session["status"])
+        self.assertEqual([707, 708], [trial["seed"] for trial in session["trials"]])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from no_key_config import load_no_key_configuration
+from no_key_config import load_no_key_configuration, trial_configurations
 
 CONFIG_ROOT = Path(__file__).resolve().parents[2] / "configs"
 
@@ -169,6 +169,17 @@ class NoKeyConfigurationTests(unittest.TestCase):
 
         document["network"]["netem"] = {"router": {"delay_ms": 20, "jitter_us": 0}}
         with self.assertRaisesRegex(ValueError, "network.netem must specify"):
+            load(document)
+
+    def test_seed_list_runs_one_trial_per_seed(self):
+        document = configuration()
+        document["workflow"]["seed"] = [707, 711]
+        trials = trial_configurations(load(document))
+        self.assertEqual([707, 711], [trial["workflow"]["seed"] for trial in trials])
+        self.assertNotIn("seeds", trials[0]["workflow"])
+
+        document["workflow"]["seed"] = [707, 707]
+        with self.assertRaisesRegex(ValueError, "seeds must not contain duplicates"):
             load(document)
 
     def test_rank_defaults_are_added_without_mutating_fixture(self):

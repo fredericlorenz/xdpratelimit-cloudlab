@@ -356,6 +356,13 @@ def normalize_workflow(workflow):
     normalized = {"mode": mode}
     for name in WORKFLOW_COMMON_FIELDS:
         normalized[name] = workflow[name]
+
+    # A list of seeds runs one independent trial per seed, each with its own candidates
+    if isinstance(workflow["seed"], list):
+        normalized["seeds"] = workflow["seed"]
+        normalized["seed"] = workflow["seed"][0] if workflow["seed"] else None
+    else:
+        normalized["seeds"] = [workflow["seed"]]
     normalized.update(flatten_section(workflow, "profile", PROFILE_FIELDS, require_all=True))
 
     for section, fields in sections.items():
@@ -369,7 +376,7 @@ def validate_workflow(workflow):
     if mode not in WORKFLOW_MODES:
         fail(f"workflow.mode must be one of {sorted(WORKFLOW_MODES)}")
 
-    base_fields = {"mode", *BASE_WORKFLOW_INTS}
+    base_fields = {"mode", "seeds", *BASE_WORKFLOW_INTS}
     allowed_fields = set(base_fields)
     if mode in {"direct", "class-model"}:
         allowed_fields.add("replay_cycles")
@@ -388,6 +395,7 @@ def validate_workflow(workflow):
     if not base_fields <= set(workflow) or not set(workflow) <= allowed_fields:
         fail(f"invalid workflow fields for {mode}")
 
+    validate_positive_list(workflow, "seeds")
     for name in BASE_WORKFLOW_INTS:
         require_int(workflow.get(name), f"workflow.{name}", 1)
 
@@ -530,3 +538,15 @@ def load_no_key_configuration(path):
         fail("non-direct workflows require a /16 candidate network")
 
     return document
+
+
+def trial_configurations(config):
+    """Return one single-seed configuration per configured seed."""
+    trials = []
+    for seed in config["workflow"]["seeds"]:
+        trial = copy.deepcopy(config)
+        trial["workflow"]["seed"] = seed
+        del trial["workflow"]["seeds"]
+        trials.append(trial)
+
+    return trials
