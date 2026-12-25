@@ -30,7 +30,7 @@ Every workflow starts with `profile`:
 | `rank` | `rank.yaml` | Which few candidates of the working set share the target's queue and do they keep evicting it without flushes? | `rank`, `rank-replay` |
 | `rank-generalization` | `rank-generalization.yaml` | Does the ranked set predict fresh sources on the target's queue? | `rank`, `rank-generalization` |
 | `class-model` | `class-model.yaml` | Can admission outcomes alone learn the RSS classes and do the learned classes evict this and other target flows? | `class-model`, `class-model-replay`, `class-minimal`, `class-transfer` |
-| `blind` | none yet | How often does a random set of a given size evict the target? This is the control for the ranked and learned sets. | `blind` |
+| `blind` | `blind.yaml` | How often does a random set of a given size evict the target? This is the control for the ranked and learned sets. | `blind` |
 
 `rank` group-tests random subsets of the working set. It first finds the subset size that evicts in about half the trials (`rank.calibration_sizes: auto`), then runs `rank.trials` subsets of that size. A candidate's score is the admission rate with it minus the rate without it. Growing prefixes of the ranking are tested until one evicts reliably (`rank.evaluation_sizes: auto`), redundant candidates are pruned and the selected set is tested in 30 holdout trials. Ten random sets of the same size are the control. `rank-replay` replays the selected set for `replay.cycles` cycles without flushes, after a normal flush and after a flush that sends one packet per source (`replay.start_states`), with 0 and 2 extra candidates (`replay.extra_keys`).
 
