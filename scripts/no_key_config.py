@@ -3,6 +3,7 @@
 
 import copy
 import ipaddress
+import itertools
 import re
 
 import yaml
@@ -19,7 +20,12 @@ from experiment_config import (
     IRQ_MATCH_MODES,
     LOCAL_LRU_MODES,
     MAP_MODES,
+    MATRIX_NAME_KEYS,
     TRANSFORMS,
+    deep_merge,
+    dotted_get,
+    dotted_set,
+    safe_name,
     validate_netem,
 )
 
@@ -46,6 +52,12 @@ WORKFLOW_COMMON_FIELDS = (
     "chaff_packets_per_key",
     "max_online_packets",
 )
+TRIAL_SECTIONS = {"network", "rss", "limiter", "oracle", "workflow"}
+ARM_NAME_KEYS = {
+    **MATRIX_NAME_KEYS,
+    "limiter.rate_pps": "rate",
+    "network.queue_count": "queues",
+}
 
 PROFILE_FIELDS = {
     "quiet_ms": "quiet_ms",
@@ -356,13 +368,6 @@ def normalize_workflow(workflow):
     normalized = {"mode": mode}
     for name in WORKFLOW_COMMON_FIELDS:
         normalized[name] = workflow[name]
-
-    # A list of seeds runs one independent trial per seed, each with its own candidates
-    if isinstance(workflow["seed"], list):
-        normalized["seeds"] = workflow["seed"]
-        normalized["seed"] = workflow["seed"][0] if workflow["seed"] else None
-    else:
-        normalized["seeds"] = [workflow["seed"]]
     normalized.update(flatten_section(workflow, "profile", PROFILE_FIELDS, require_all=True))
 
     for section, fields in sections.items():
@@ -376,7 +381,7 @@ def validate_workflow(workflow):
     if mode not in WORKFLOW_MODES:
         fail(f"workflow.mode must be one of {sorted(WORKFLOW_MODES)}")
 
-    base_fields = {"mode", "seeds", *BASE_WORKFLOW_INTS}
+    base_fields = {"mode", *BASE_WORKFLOW_INTS}
     allowed_fields = set(base_fields)
     if mode in {"direct", "class-model"}:
         allowed_fields.add("replay_cycles")
@@ -395,7 +400,6 @@ def validate_workflow(workflow):
     if not base_fields <= set(workflow) or not set(workflow) <= allowed_fields:
         fail(f"invalid workflow fields for {mode}")
 
-    validate_positive_list(workflow, "seeds")
     for name in BASE_WORKFLOW_INTS:
         require_int(workflow.get(name), f"workflow.{name}", 1)
 
@@ -452,11 +456,9 @@ def validate_workflow(workflow):
         )
 
 
-def load_no_key_configuration(path):
-    document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    required = {"controller", "network", "rss", "limiter", "oracle", "workflow"}
-    if not isinstance(document, dict) or document.get("version") != 1:
-        fail("expected a version 1 no-key configuration")
+def validate_document(document):
+    """Validate and normalize the settings of one trial."""
+    required = {"controller", *TRIAL_SECTIONS}
     if set(document) != required | {"version"}:
         fail(f"configuration sections must be {sorted(required)}")
 
@@ -540,13 +542,77 @@ def load_no_key_configuration(path):
     return document
 
 
-def trial_configurations(config):
-    """Return one single-seed configuration per configured seed."""
-    trials = []
-    for seed in config["workflow"]["seeds"]:
-        trial = copy.deepcopy(config)
-        trial["workflow"]["seed"] = seed
-        del trial["workflow"]["seeds"]
-        trials.append(trial)
+def drop_nulls(mapping):
+    """Remove null values, so an override can delete a default such as entries_per_lru."""
+    return {
+        key: drop_nulls(value) if isinstance(value, dict) else value
+        for key, value in mapping.items()
+        if value is not None
+    }
 
-    return trials
+
+def experiment_runs(document, index, experiment):
+    """Return one validated run per matrix combination of an experiment."""
+    experiment = require_mapping(experiment, f"experiments[{index}]")
+    if not {"name"} <= set(experiment) <= {"name", "overrides", "matrix"}:
+        fail(f"experiments[{index}] requires a name and accepts overrides and matrix")
+    require_string(experiment["name"], f"experiments[{index}].name")
+
+    overrides = require_mapping(experiment.get("overrides", {}), f"experiments[{index}].overrides")
+    base = drop_nulls(deep_merge(document["defaults"], overrides))
+    if set(base) != TRIAL_SECTIONS:
+        fail(f"defaults and overrides may only hold {sorted(TRIAL_SECTIONS)}")
+
+    matrix = require_mapping(experiment.get("matrix", {}), f"experiments[{index}].matrix")
+    for path, values in matrix.items():
+        dotted_get(base, path)
+        if not isinstance(values, list) or not values:
+            fail(f"matrix value for {path} must be a nonempty list")
+
+    runs = []
+    for combination in itertools.product(*matrix.values()):
+        trial = copy.deepcopy(base)
+        labels = []
+        for path, value in zip(matrix, combination):
+            dotted_set(trial, path, value)
+            # Seeds repeat an arm, so they name the trial and not the arm
+            if path != "workflow.seed":
+                labels.append(f"{ARM_NAME_KEYS.get(path, safe_name(path))}-{safe_name(value)}")
+
+        settings = {"version": 1, "controller": copy.deepcopy(document["controller"]), **trial}
+        arm = "_".join([safe_name(experiment["name"]), *labels])[:80].rstrip("-_")
+        runs.append({"arm": arm, "settings": validate_document(settings)})
+
+    return runs
+
+
+def load_no_key_runs(path):
+    """Return the validated runs of a configuration, one per arm and seed.
+
+    A flat configuration is one run named after its mode. A configuration with defaults and
+    experiments runs every matrix combination of every experiment.
+    """
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict) or document.get("version") != 1:
+        fail("expected a version 1 no-key configuration")
+    if "experiments" not in document:
+        settings = validate_document(document)
+        return [{"arm": settings["workflow"]["mode"], "settings": settings}]
+
+    if set(document) != {"version", "controller", "defaults", "experiments"}:
+        fail("matrix configurations require version, controller, defaults and experiments")
+    require_mapping(document["controller"], "controller")
+    require_mapping(document["defaults"], "defaults")
+    experiments = document["experiments"]
+    if not isinstance(experiments, list) or not experiments:
+        fail("experiments must be a nonempty list")
+
+    runs = []
+    for index, experiment in enumerate(experiments):
+        runs.extend(experiment_runs(document, index, experiment))
+
+    trials = [(run["arm"], run["settings"]["workflow"]["seed"]) for run in runs]
+    if len(set(trials)) != len(trials):
+        fail("experiments must not repeat an arm with the same seed")
+
+    return runs

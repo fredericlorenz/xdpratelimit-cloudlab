@@ -72,7 +72,12 @@ class BenchmarkComplete(Exception):
 
 def configuration_kind(path):
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if isinstance(document, dict) and {"oracle", "workflow"} <= set(document):
+    if not isinstance(document, dict):
+        return "standard"
+
+    # A no-key matrix keeps its trial sections under defaults
+    sections = document.get("defaults") if "experiments" in document else document
+    if isinstance(sections, dict) and {"oracle", "workflow"} <= set(sections):
         return "no-key"
 
     return "standard"

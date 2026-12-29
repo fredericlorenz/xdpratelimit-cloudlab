@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from no_key_config import load_no_key_configuration, trial_configurations
+from no_key_config import load_no_key_runs
 
 CONFIG_ROOT = Path(__file__).resolve().parents[2] / "configs"
 
@@ -82,11 +82,15 @@ def configuration():
     }
 
 
-def load(document):
+def load_runs(document):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "config.yaml"
         path.write_text(yaml.safe_dump(document), encoding="utf-8")
-        return load_no_key_configuration(path)
+        return load_no_key_runs(path)
+
+
+def load(document):
+    return load_runs(document)[0]["settings"]
 
 
 class NoKeyConfigurationTests(unittest.TestCase):
@@ -98,7 +102,7 @@ class NoKeyConfigurationTests(unittest.TestCase):
         )
         for name in names:
             with self.subTest(name=name):
-                parsed = load_no_key_configuration(CONFIG_ROOT / name)
+                parsed = load_no_key_runs(CONFIG_ROOT / name)[0]["settings"]
                 self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
                 self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
 
@@ -109,7 +113,7 @@ class NoKeyConfigurationTests(unittest.TestCase):
         )
         for name in names:
             with self.subTest(name=name):
-                parsed = load_no_key_configuration(CONFIG_ROOT / name)
+                parsed = load_no_key_runs(CONFIG_ROOT / name)[0]["settings"]
                 self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
                 self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
 
@@ -172,16 +176,56 @@ class NoKeyConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "network.netem must specify"):
             load(document)
 
-    def test_seed_list_runs_one_trial_per_seed(self):
-        document = configuration()
-        document["workflow"]["seed"] = [707, 711]
-        trials = trial_configurations(load(document))
-        self.assertEqual([707, 711], [trial["workflow"]["seed"] for trial in trials])
-        self.assertNotIn("seeds", trials[0]["workflow"])
+    def test_matrix_runs_one_validated_trial_per_arm_and_seed(self):
+        defaults = configuration()
+        controller = defaults.pop("controller")
+        del defaults["version"]
+        experiments = [
+            {
+                "name": "local",
+                "matrix": {"limiter.entries_per_lru": [16, 64], "workflow.seed": [707, 708]},
+            },
+            {
+                "name": "common",
+                "overrides": {
+                    "limiter": {
+                        "map_mode": "shared-global",
+                        "entries_per_lru": None,
+                        "max_entries": 64,
+                    }
+                },
+            },
+        ]
+        document = {
+            "version": 1,
+            "controller": controller,
+            "defaults": defaults,
+            "experiments": experiments,
+        }
 
-        document["workflow"]["seed"] = [707, 707]
-        with self.assertRaisesRegex(ValueError, "seeds must not contain duplicates"):
-            load(document)
+        runs = load_runs(document)
+        self.assertEqual(
+            [
+                ("local_lru-entries-16", 707),
+                ("local_lru-entries-16", 708),
+                ("local_lru-entries-64", 707),
+                ("local_lru-entries-64", 708),
+                ("common", 707),
+            ],
+            [(run["arm"], run["settings"]["workflow"]["seed"]) for run in runs],
+        )
+        self.assertEqual(
+            {"max_entries": 64},
+            {
+                key: value
+                for key, value in runs[-1]["settings"]["limiter"].items()
+                if "entries" in key
+            },
+        )
+
+        experiments.append(experiments[1])
+        with self.assertRaisesRegex(ValueError, "must not repeat an arm"):
+            load_runs(document)
 
     def test_rank_defaults_are_added_without_mutating_fixture(self):
         document = configuration()

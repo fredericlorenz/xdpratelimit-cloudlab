@@ -181,15 +181,19 @@ class NoKeyControllerTests(unittest.TestCase):
     @patch("run_no_key_trial.report_trial")
     @patch("run_no_key_trial.run_seed")
     def test_session_stops_after_a_cleanup_failure(self, run_seed, report):
-        run_seed.side_effect = lambda _args, config: Path(f"seed-{config['workflow']['seed']}")
+        run_seed.side_effect = lambda _args, run: Path(
+            f"seed-{run['settings']['workflow']['seed']}"
+        )
         report.side_effect = [
             {"status": "passed"},
             {"status": "failed", "cleanup_errors": ["remove route 10.100.0.0/16"]},
         ]
-        trials = [{"workflow": {"seed": seed}} for seed in (707, 708, 709)]
+        runs = [
+            {"arm": "direct", "settings": {"workflow": {"seed": seed}}} for seed in (707, 708, 709)
+        ]
 
         with tempfile.TemporaryDirectory() as directory:
-            passed = run_session(None, trials, Path(directory))
+            passed = run_session(None, runs, Path(directory))
             session = json.loads(next(Path(directory).glob("session-*.json")).read_text())
 
         self.assertFalse(passed)

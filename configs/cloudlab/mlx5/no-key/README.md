@@ -40,13 +40,31 @@ Every workflow starts with `profile`:
 
 `blind` draws a fresh random set for every trial: `blind.trials` blocks, each with one set of every size in `blind.sizes` in shuffled order.
 
-## Seeds and repetitions
+## Arms, seeds and repetitions
 
-`workflow.seed` picks the candidate pool and the random choices of every stage. A list such as `seed: [707, 711, 715]` runs one complete trial per seed in its own result directory, so each repetition draws independent candidates. The runner moves on after a failed trial but stops when cleanup failed, a preflight check failed or the run was interrupted, because leftover routes, qdiscs or senders would affect the next seed. `session-*.json` in `results_directory` lists the planned seeds and the status of every trial.
+A config with the sections above at the top level runs one trial. To run several, move them under `defaults` and list `experiments`, as in the known-key studies. Every experiment has a `name`, optional `overrides` that are merged into the defaults and an optional `matrix` that runs every combination of its dotted paths:
+
+```yaml
+defaults:
+  limiter: {entries_per_lru: 16, ...}
+  workflow: {mode: rank, seed: 707, ...}
+experiments:
+  - name: local
+    matrix:
+      limiter.entries_per_lru: [16, 64]
+      workflow.seed: [707, 708, 709]
+  - name: common
+    overrides:
+      limiter: {map_mode: shared-global, entries_per_lru: null, max_entries: 64}
+```
+
+A `null` override removes a default. The experiment name and every matrix value except the seed name the arm, such as `local_lru-entries-64`. `workflow.seed` picks the candidate pool and the random choices of every stage, so the seeds of one arm repeat it with independent candidates.
+
+The runner moves on after a failed trial but stops when cleanup failed, a preflight check failed or the run was interrupted, because leftover routes, qdiscs or senders would affect the next trial. `session-*.json` in `results_directory` lists the planned arms and seeds and the status of every trial.
 
 ## Results
 
-Each trial writes `no-key-MODE-seed-SEED-ID/` under `results_directory`:
+Each trial writes `no-key-ARM-seed-SEED-ID/` under `results_directory`, where a single-trial config uses its mode as the arm:
 
 | File | Content |
 |---|---|
@@ -62,7 +80,7 @@ Each trial writes `no-key-MODE-seed-SEED-ID/` under `results_directory`:
 
 A trial `passed` when every stage completed, the victim confirmed at least one reset and cleanup succeeded. Whether the attack worked is in the admissions. `ground-truth.json` is written after the trial from the victim's `rss.conf` with a port of the generator's Toeplitz hash. It reports the share of each learned set on the target's queue, how well each class model matches the real queues and, for blind sets, how often the target's queue received at least `limiter.entries_per_lru` sources. It only evaluates the attack and never changes the status.
 
-`scripts/summarize_no_key_trials.py` pools the trials of every config found under the given directories: pass and reset counts, median packets, time, set size and target-queue share, plus summed admissions per replay, transfer and blind size. `--output` writes the full summary as JSON.
+`scripts/summarize_no_key_trials.py` pools the seeds of every arm found under the given directories: pass and reset counts, median packets, time, set size and target-queue share, plus summed admissions per replay, transfer and blind size. `--output` writes the full summary as JSON.
 
 ```sh
 python3 scripts/summarize_no_key_trials.py results/raw/cloudlab/mlx5/no-key --output summary.json

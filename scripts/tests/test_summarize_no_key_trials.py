@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from summarize_no_key_trials import summarize
 
 
-def write_rank_trial(root, seed, status, selected_size, admitted):
-    trial = root / f"no-key-rank-seed-{seed}"
+def write_rank_trial(root, seed, status, selected_size, admitted, arm="rank"):
+    trial = root / f"no-key-{arm}-seed-{seed}"
     trial.mkdir()
     files = {
         "oracle-profile.json": {"total_packets_sent": 9000},
@@ -24,6 +24,7 @@ def write_rank_trial(root, seed, status, selected_size, admitted):
 
     manifest = {
         "kind": "no_key_trial",
+        "arm": arm,
         "status": status,
         "settings": {
             "controller": {"results_directory": "results/no-key/rank"},
@@ -55,15 +56,20 @@ def write_rank_trial(root, seed, status, selected_size, admitted):
 
 
 class SummarizeNoKeyTrialsTests(unittest.TestCase):
-    def test_trials_of_one_configuration_are_pooled(self):
+    def test_trials_of_one_arm_are_pooled(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write_rank_trial(root, 707, "passed", 17, 99)
             write_rank_trial(root, 708, "passed", 19, 97)
             write_rank_trial(root, 709, "failed", 40, 0)
+            write_rank_trial(root, 707, "passed", 70, 100, arm="rank_lru-entries-64")
             summary = summarize([root])
 
-        group = summary["configurations"][0]
+        # Arms of one results directory stay apart
+        self.assertEqual(
+            ["rank", "rank_lru-entries-64"], [group["arm"] for group in summary["arms"]]
+        )
+        group = summary["arms"][0]
         self.assertEqual(
             (3, 2, [707, 708, 709]), (group["trials"], group["passed"], group["seeds"])
         )

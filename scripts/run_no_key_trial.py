@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run verified no-key RSS/LRU experiments over management SSH, one trial per seed."""
+"""Run verified no-key RSS/LRU experiments over management SSH, one trial per arm and seed."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from limiter_capacity import resolve_capacity
-from no_key_config import load_no_key_configuration, trial_configurations
+from no_key_config import load_no_key_runs
 from no_key_ground_truth import ground_truth, summary_lines
 from no_key_results import index_result_files, verify_victim_evidence, workflow_outcome
 from no_key_stage_runner import download_if_present, execute_stage
@@ -190,7 +190,7 @@ def capture_and_verify(
     return verification
 
 
-def run_trial(config, controller, preflight, result_directory):
+def run_trial(config, controller, preflight, result_directory, arm=None):
     trial_id = time.time_ns()
     remote_root = config["controller"]["remote_trial_root"].rstrip("/")
     remote_directory = f"{remote_root}/{trial_id}"
@@ -199,6 +199,7 @@ def run_trial(config, controller, preflight, result_directory):
     manifest = {
         "version": 1,
         "kind": "no_key_trial",
+        "arm": arm or config["workflow"]["mode"],
         "trial_id": trial_id,
         "created_utc": datetime.now(UTC).isoformat(),
         "status": "running",
@@ -330,7 +331,7 @@ def plan(config):
 
     return {
         "mode": mode,
-        "seeds": config["workflow"].get("seeds", [config["workflow"]["seed"]]),
+        "seed": config["workflow"]["seed"],
         "attacker_stages": {
             stage: command_for_stage(config, "<trial-directory>", stage)
             for stage in WORKFLOW_STAGES[mode]
@@ -339,10 +340,9 @@ def plan(config):
     }
 
 
-def prepare_result_directory(config, config_path):
+def prepare_result_directory(arm, config, config_path):
     results_root = Path(config["controller"]["results_directory"])
-    workflow = config["workflow"]
-    name = f"no-key-{workflow['mode']}-seed-{workflow['seed']}-{time.time_ns()}"
+    name = f"no-key-{arm}-seed-{config['workflow']['seed']}-{time.time_ns()}"
     result_directory = results_root / name
     result_directory.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(config_path, result_directory / "input-config.yaml")
@@ -351,9 +351,10 @@ def prepare_result_directory(config, config_path):
     return result_directory
 
 
-def run_seed(args, config):
-    """Run the trial of one seed and return its result directory."""
-    result_directory = prepare_result_directory(config, args.config)
+def run_seed(args, run):
+    """Run the trial of one arm and seed and return its result directory."""
+    config = run["settings"]
+    result_directory = prepare_result_directory(run["arm"], config, args.config)
     try:
         log_path = result_directory / "orchestrator.log"
         log_path.touch()
@@ -364,7 +365,7 @@ def run_seed(args, config):
             "sha256": hashes,
             "possible_cpus": possible_cpus,
         }
-        run_trial(config, controller, preflight, result_directory)
+        run_trial(config, controller, preflight, result_directory, run["arm"])
 
     except (
         OSError,
@@ -378,6 +379,7 @@ def run_seed(args, config):
             failure = {
                 "version": 1,
                 "kind": "no_key_trial",
+                "arm": run["arm"],
                 "status": "failed",
                 "phase": "preflight",
                 "error": str(error) or type(error).__name__,
@@ -407,23 +409,23 @@ def report_trial(result_directory):
     return manifest
 
 
-def run_session(args, trials, results_root):
-    """Run every seed and record the session, stopping when a trial could leave state behind."""
+def run_session(args, runs, results_root):
+    """Run every arm and seed and record the session, stopping when a trial could leave state."""
     session = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    planned = [{"arm": run["arm"], "seed": run["settings"]["workflow"]["seed"]} for run in runs]
     records = []
     status = "running"
 
     try:
-        for number, config in enumerate(trials, 1):
-            seed = config["workflow"]["seed"]
-            print(f"[{number}/{len(trials)}] seed {seed}", flush=True)
-            result_directory = run_seed(args, config)
+        for number, (run, trial) in enumerate(zip(runs, planned), 1):
+            print(f"[{number}/{len(runs)}] {trial['arm']} seed {trial['seed']}", flush=True)
+            result_directory = run_seed(args, run)
             manifest = report_trial(result_directory)
             records.append(
-                {"seed": seed, "status": manifest["status"], "result": result_directory.as_posix()}
+                {**trial, "status": manifest["status"], "result": result_directory.as_posix()}
             )
 
-            # Leftover routes, qdiscs or senders would contaminate the next seed
+            # Leftover routes, qdiscs or senders would contaminate the next trial
             if manifest.get("cleanup_errors"):
                 status = "stopped-after-cleanup-failure"
                 print("stopping: cleanup failed, inspect both nodes", flush=True)
@@ -452,7 +454,7 @@ def run_session(args, trials, results_root):
             {
                 "created_utc": datetime.now(UTC).isoformat(),
                 "status": status,
-                "planned_seeds": [config["workflow"]["seed"] for config in trials],
+                "planned_trials": planned,
                 "trials": records,
             },
         )
@@ -472,16 +474,20 @@ def main(argv=None):
     try:
         if args.victim == args.attacker:
             raise ValueError("victim and attacker SSH destinations must differ")
-        config = load_no_key_configuration(args.config)
+        runs = load_no_key_runs(args.config)
         if args.allow_dirty:
-            config["controller"]["require_clean"] = False
+            for run in runs:
+                run["settings"]["controller"]["require_clean"] = False
         if args.plan:
-            print(json.dumps(plan(config), indent=2))
+            print(
+                json.dumps([{"arm": run["arm"], **plan(run["settings"])} for run in runs], indent=2)
+            )
             return 0
 
-        results_root = Path(config["controller"]["results_directory"])
+        # Every run shares the controller section and therefore the results directory
+        results_root = Path(runs[0]["settings"]["controller"]["results_directory"])
         results_root.mkdir(parents=True, exist_ok=True)
-        passed = run_session(args, trial_configurations(config), results_root)
+        passed = run_session(args, runs, results_root)
         return 0 if passed else 1
 
     except KeyboardInterrupt:

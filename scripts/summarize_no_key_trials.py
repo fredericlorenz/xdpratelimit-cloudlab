@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Summarize no-key trials per configuration for the results tables.
+"""Summarize no-key trials per arm for the results tables.
 
 Each trial contributes its status, the victim's reset evidence, the packets and time of every
-stage, the share of the attack set on the target queue and its admissions. Trials of one
-configuration, which share a results directory and mode, are then pooled. Admissions are summed
-and costs are given as medians over the passed trials.
+stage, the share of the attack set on the target queue and its admissions. Trials of one arm,
+which share a results directory and differ only in their seed, are then pooled. Admissions are
+summed and costs are given as medians over the passed trials.
 """
 
 import argparse
@@ -82,6 +82,8 @@ def trial_row(trial, manifest):
     return {
         "trial": trial.name,
         "configuration": config.get("controller", {}).get("results_directory"),
+        # Trials from before matrix configurations have no arm and one setting per mode
+        "arm": manifest.get("arm", workflow.get("mode")),
         "mode": workflow.get("mode"),
         "seed": workflow.get("seed"),
         "status": manifest.get("status"),
@@ -116,10 +118,11 @@ def median(values):
 
 
 def pool(rows):
-    """Pool the trials of one configuration."""
+    """Pool the trials of one arm."""
     passed = [row for row in rows if row["status"] == "passed"]
     summary = {
         "configuration": rows[0]["configuration"],
+        "arm": rows[0]["arm"],
         "mode": rows[0]["mode"],
         "trials": len(rows),
         "passed": len(passed),
@@ -193,11 +196,11 @@ def summarize(paths):
     rows = find_trials(paths)
     groups = {}
     for row in rows:
-        groups.setdefault((row["configuration"], row["mode"]), []).append(row)
+        groups.setdefault((row["configuration"], row["arm"], row["mode"]), []).append(row)
 
     return {
         "schema_version": 1,
-        "configurations": [pool(group) for group in groups.values()],
+        "arms": [pool(group) for group in groups.values()],
         "trials": rows,
     }
 
@@ -208,9 +211,12 @@ def ratio(admitted, total_count):
 
 def summary_lines(summary):
     lines = []
-    for group in summary["configurations"]:
+    for group in summary["arms"]:
+        label = (
+            group["mode"] if group["arm"] == group["mode"] else f"{group['arm']}, {group['mode']}"
+        )
         lines.append(
-            f"{group['configuration']} ({group['mode']}): {group['passed']}/{group['trials']} "
+            f"{group['configuration']} ({label}): {group['passed']}/{group['trials']} "
             f"passed, {group['reset_confirmed']} reset-confirmed, seeds {group['seeds']}"
         )
 
