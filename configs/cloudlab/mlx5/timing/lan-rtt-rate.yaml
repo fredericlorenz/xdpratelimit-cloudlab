@@ -88,7 +88,8 @@ defaults:
 
 experiments:
   # Each trial sends three probes on the owned flow, so a run spaces its trials
-  # 3 / rate_pps apart plus a 10% margin. 10000 pps keeps the shared 5 ms.
+  # 3 / rate_pps apart plus a 10% margin. 10000 pps keeps the shared 5 ms. The last
+  # arm repeats 10 pps with C2, the deepest idle state, disabled on the receive CPUs.
   - name: rate-10000-pool-805
     overrides:
       limiter:
@@ -123,6 +124,16 @@ experiments:
       timing:
         seed: 805
         interval_ms: 330
+    matrix:
+      timing.order_seed: [1, 2, 3, 4]
+  - name: rate-10-no-c2-pool-805
+    overrides:
+      limiter:
+        rate_pps: 10
+      timing:
+        seed: 805
+        interval_ms: 330
+        disabled_idle_states: [C2]
     matrix:
       timing.order_seed: [1, 2, 3, 4]
   - name: rate-10000-pool-806
@@ -161,6 +172,16 @@ experiments:
         interval_ms: 330
     matrix:
       timing.order_seed: [1, 2, 3, 4]
+  - name: rate-10-no-c2-pool-806
+    overrides:
+      limiter:
+        rate_pps: 10
+      timing:
+        seed: 806
+        interval_ms: 330
+        disabled_idle_states: [C2]
+    matrix:
+      timing.order_seed: [1, 2, 3, 4]
   - name: rate-10000-pool-807
     overrides:
       limiter:
@@ -195,5 +216,15 @@ experiments:
       timing:
         seed: 807
         interval_ms: 330
+    matrix:
+      timing.order_seed: [1, 2, 3, 4]
+  - name: rate-10-no-c2-pool-807
+    overrides:
+      limiter:
+        rate_pps: 10
+      timing:
+        seed: 807
+        interval_ms: 330
+        disabled_idle_states: [C2]
     matrix:
       timing.order_seed: [1, 2, 3, 4]

@@ -34,7 +34,7 @@ The compared settings alternate run by run (pool by pool where netem, the queue 
 | `lan-rtt-probe-queue.yaml` | Target | Does the shift appear on every probe queue? | 48 |
 | `lan-rtt-idle-states.yaml` | Victim | Do deep CPU idle states cause the shift to reverse at slow pacing? | 24 |
 | `lan-rtt-queue-count.yaml` | Victim | Does the shift persist with 8 instead of 4 receive queues? | 24 |
-| `lan-rtt-rate.yaml` | Limiter | How does the limiter's rate change the measurement when the probes stay within it? | 48 |
+| `lan-rtt-rate.yaml` | Limiter | How does the limiter's rate change the measurement when the probes stay within it and do idle states explain it at 10 packets/s? | 60 |
 | `lan-rtt-capacity.yaml` | Limiter | Does ranking still find an evicting set with 64, 256 or 1024 entries per CPU and what does it cost? | 90 |
 | `lan-rtt-common-lru.yaml` | Limiter | Does ranking still pay off when all receive CPUs share one 64-entry LRU? | 30 |
 | `lan-rtt-background.yaml` | Victim | Does background traffic on the victim hide the shift? | 48 |
