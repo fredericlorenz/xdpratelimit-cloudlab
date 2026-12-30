@@ -215,7 +215,7 @@ def confirmed_batch(oracle, pool, ranking, sizes, label):
 
 
 def fit_candidates(
-    batch, training, network, sizes, attempts, minimum, seed, first_count, second_count
+    batch, training, network, sizes, attempts, minimum, seed, first_count, second_count, bits=None
 ):
     if any(not 35 <= count <= len(batch) for count in sizes):
         raise ValueError("fit sizes must contain 35..len(batch) candidates")
@@ -231,7 +231,12 @@ def fit_candidates(
 
         try:
             fit = fit_consensus(
-                vectors, attempts=attempts, base_count=12, sample_size=34, seed=fit_seed
+                vectors,
+                attempts=attempts,
+                base_count=12,
+                sample_size=34,
+                seed=fit_seed,
+                bits=bits,
             )
         except ValueError as error:
             fitted.append({"selected_keys": count, "error": str(error)})

@@ -88,6 +88,7 @@ experiments:
           initial_keys: 512
         class_model:
           replay_cycles: 100
+          bits: 2
         minimal:
           cycles: 1000
           start_states: [flush, single-packet-flush]

@@ -200,8 +200,7 @@ def blind_command(config, remote_directory):
 def class_model_command(config, remote_directory):
     oracle = config["oracle"]
     workflow = config["workflow"]
-
-    return executable(config) + [
+    command = executable(config) + [
         "learn-class-model",
         "--oracle-profile",
         f"{remote_directory}/oracle-profile.json",
@@ -220,6 +219,10 @@ def class_model_command(config, remote_directory):
         "--schedule-output",
         f"{remote_directory}/class-model-schedule.json",
     ]
+    if "class_bits" in workflow:
+        command.extend(("--class-bits", workflow["class_bits"]))
+
+    return command
 
 
 def class_model_replay_command(config, remote_directory):

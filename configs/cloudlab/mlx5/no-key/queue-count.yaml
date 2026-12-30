@@ -75,6 +75,7 @@ experiments:
           max_keys: 1024
         class_model:
           replay_cycles: 100
+          bits: 1
         minimal:
           cycles: 200
           start_states: [flush]
@@ -111,6 +112,7 @@ experiments:
           max_keys: 1024
         class_model:
           replay_cycles: 100
+          bits: 2
         minimal:
           cycles: 200
           start_states: [flush]
@@ -147,6 +149,7 @@ experiments:
           max_keys: 1024
         class_model:
           replay_cycles: 100
+          bits: 3
         minimal:
           cycles: 200
           start_states: [flush]

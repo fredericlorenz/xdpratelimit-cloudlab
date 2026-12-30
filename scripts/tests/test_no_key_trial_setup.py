@@ -124,6 +124,11 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertIn("/tmp/trial/rss-class-model.json", transfer)
         self.assertIn("/tmp/trial/class-minimal.json", transfer)
         self.assertEqual([50002, 50004], ports)
+        self.assertNotIn("--class-bits", learning)
+
+        config["workflow"]["class_bits"] = 2
+        learning = command_for_stage(config, "/tmp/trial", "class-model")
+        self.assertEqual(2, learning[learning.index("--class-bits") + 1])
 
     def test_rank_generalization_command_contains_counts_and_seeds(self):
         command = command_for_stage(

@@ -39,6 +39,7 @@ def new_result(args, inputs):
             "batch_sizes": inputs["batch_sizes"],
             "fit_fractions": FIT_FRACTIONS,
             "fit_attempts": args.fit_attempts,
+            "class_bits": args.class_bits,
             "min_support_fraction": args.min_support_fraction,
             "confirm_blocks": args.confirm_blocks,
             "replay_cycles": args.replay_cycles,
@@ -132,6 +133,7 @@ class ModelExperiment:
             self.args.seed,
             first_count,
             second_count,
+            self.args.class_bits,
         )
         checkpoint["fits"] = fitted
 

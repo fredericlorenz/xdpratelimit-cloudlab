@@ -83,7 +83,7 @@ RANK_FIELDS = {
 STAGE_FIELDS = {
     "direct": {"direct": {"replay_cycles": "replay_cycles"}},
     "class-model": {
-        "class_model": {"replay_cycles": "replay_cycles"},
+        "class_model": {"replay_cycles": "replay_cycles", "bits": "class_bits"},
         "minimal": {
             "cycles": "class_minimal_cycles",
             "start_states": "class_minimal_start_states",
@@ -397,6 +397,7 @@ def validate_workflow(workflow):
         allowed_fields.update(TRANSFER_DEFAULTS)
         allowed_fields.update(CLASS_MINIMAL_DEFAULTS)
         allowed_fields.add("transfer_target_ports")
+        allowed_fields.add("class_bits")
     if mode in {"rank", "rank-generalization"}:
         allowed_fields.update(RANK_DEFAULTS)
     if mode == "rank":
@@ -425,6 +426,8 @@ def validate_workflow(workflow):
     if mode == "class-model" and workflow["initial_keys"] < 112:
         fail("class-model learning requires at least 112 initial keys")
     if mode == "class-model":
+        if "class_bits" in workflow:
+            require_int(workflow["class_bits"], "workflow.class_model.bits", 1, 4)
         validate_set_replay(workflow, "class_minimal")
         validate_transfer(workflow)
 

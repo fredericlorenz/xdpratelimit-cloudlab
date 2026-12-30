@@ -1,7 +1,8 @@
-"""Fit and use an affine RSS-class model with a learned number of class bits.
+"""Fit and use an affine RSS-class model with a learned or fixed number of class bits.
 
 The model partitions attacker-controlled source-address and source-port bits
-into 2^k unlabeled classes and learns k from the tuples that share a class. It
+into 2^k unlabeled classes and learns k from the tuples that share a class
+unless k is given. It
 does not recover the RSS key or physical queue number. Later admission
 experiments must identify the active class.
 """
@@ -83,12 +84,13 @@ def syndrome(value, masks):
     return sum(parity(value & mask) << bit for bit, mask in enumerate(masks))
 
 
-def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
+def fit_consensus(vectors, *, attempts, base_count, sample_size, seed, bits=None):
     """Find the class model whose support most exceeds the support expected by chance.
 
     A model with k class bits matches a random tuple with probability 2^-k. Coarser models
     gain that chance support and finer models lose class members, so the score selects k.
     The score counts only tuples outside the sample and its base, which every model fits.
+    With bits given, only models with that many class bits are considered.
     """
     if (
         type(attempts) is not int
@@ -97,6 +99,7 @@ def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
         or base_count < 1
         or type(sample_size) is not int
         or sample_size < WIDTH - 1
+        or (bits is not None and (type(bits) is not int or not 1 <= bits <= MAX_CLASS_BITS))
     ):
         raise ValueError("invalid consensus search parameters")
     if len(vectors) < sample_size + 1 or len(set(vectors)) != len(vectors):
@@ -113,7 +116,7 @@ def fit_consensus(vectors, *, attempts, base_count, sample_size, seed):
         ]
         sample = rng.sample(differences, sample_size)
         masks = nullspace([value for _, value in sample])
-        if masks is None:
+        if masks is None or (bits is not None and len(masks) != bits):
             continue
 
         support = [

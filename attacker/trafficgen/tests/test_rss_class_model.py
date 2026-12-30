@@ -1,4 +1,4 @@
-"""Checks for the affine RSS-class hypothesis with a learned number of class bits."""
+"""Checks for the affine RSS-class hypothesis with a learned or fixed number of class bits."""
 
 import ipaddress
 import random
@@ -44,6 +44,22 @@ class QuotientFitTests(unittest.TestCase):
                         for index in fitted["support"]
                     )
                 )
+
+    def test_fixed_bits_restrict_the_fit_to_that_class_count(self):
+        rng = random.Random(43)
+        basis = port_basis(MASKS)
+        vectors = []
+        for index in range(144):
+            source = rng.randrange(1, 65535)
+            port = choose_port(source, 0 if index < 130 else 1 + index % 3, MASKS, basis, rng)
+            vectors.append((source << 16) | port)
+
+        for bits in (1, 2):
+            with self.subTest(bits=bits):
+                fitted = fit_consensus(
+                    vectors, attempts=3000, base_count=12, sample_size=34, seed=118, bits=bits
+                )
+                self.assertEqual(bits, len(fitted["masks"]))
 
     def test_fit_requires_distinct_vectors_and_enough_samples(self):
         with self.assertRaisesRegex(ValueError, "distinct tuples"):

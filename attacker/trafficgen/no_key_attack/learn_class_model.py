@@ -12,6 +12,7 @@ from no_key_attack.class_model_experiment import ModelExperiment, new_result
 from no_key_attack.model_learning import batch_sizes, parse_counts, save_checkpoint
 from no_key_attack.network_oracle import NetworkOracle, failure_message
 from no_key_attack.oracle_profile import add_profile_options, resolve_oracle_settings
+from no_key_attack.rss_class_model import MAX_CLASS_BITS
 
 
 def parser():
@@ -25,6 +26,8 @@ def parser():
     cli.add_argument("--first-checkpoints", default="200,250,300,350,400,450,500")
     cli.add_argument("--second-checkpoints", default="100,150,200,250,300")
     cli.add_argument("--fit-attempts", type=int, default=20000)
+    # Without a fixed count the fit learns the class bits and may stop at a coarser model
+    cli.add_argument("--class-bits", type=int)
     cli.add_argument("--min-support-fraction", type=float, default=0.68)
     cli.add_argument("--confirm-blocks", type=int, default=20)
     cli.add_argument("--replay-cycles", type=int, default=1000)
@@ -46,6 +49,8 @@ def validate_arguments(args):
         raise ValueError("model search counts must be positive")
     if args.replay_cycles < 1:
         raise ValueError("replay cycle count must be positive")
+    if args.class_bits is not None and not 1 <= args.class_bits <= MAX_CLASS_BITS:
+        raise ValueError(f"class bits must be in 1..{MAX_CLASS_BITS}")
     if args.max_online_packets < 1:
         raise ValueError("online packet budget must be positive")
     if args.min_excluded_observations <= 0 or args.stability_window < 1:
