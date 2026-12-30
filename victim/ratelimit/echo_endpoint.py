@@ -12,6 +12,7 @@ from pathlib import Path
 from sender_validation import DEFAULT_COOKIE_LIFETIME_SECONDS, AdmissionMap, handle_packet
 
 PROBE_MAGIC = b"RSST"
+SO_RCVBUFFORCE = getattr(socket, "SO_RCVBUFFORCE", 33)
 
 
 def main(argv=None):
@@ -26,12 +27,17 @@ def main(argv=None):
     parser.add_argument(
         "--validation-lifetime-seconds", type=int, default=DEFAULT_COOKIE_LIFETIME_SECONDS
     )
+    parser.add_argument(
+        "--receive-buffer", type=int, help="socket receive buffer in bytes for long probe bursts"
+    )
     args = parser.parse_args(argv)
 
     if not 1 <= args.port <= 65535:
         parser.error("port must be in 1..65535")
     if not 1 <= args.validation_lifetime_seconds <= 3600:
         parser.error("validation lifetime must be in 1..3600 seconds")
+    if args.receive_buffer is not None and args.receive_buffer < 1:
+        parser.error("receive buffer must be positive")
     try:
         ipaddress.IPv4Address(args.bind)
     except ipaddress.AddressValueError as error:
@@ -55,6 +61,9 @@ def main(argv=None):
                 server.setsockopt(
                     socket.SOL_SOCKET, socket.SO_BINDTODEVICE, args.interface.encode() + b"\0"
                 )
+
+            if args.receive_buffer:
+                server.setsockopt(socket.SOL_SOCKET, SO_RCVBUFFORCE, args.receive_buffer)
 
             server.bind((args.bind, args.port))
             server.settimeout(0.5)

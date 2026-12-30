@@ -11,6 +11,8 @@ from dataclasses import dataclass
 MAGIC = b"RSST"
 UDP = 17
 PACKET_SIZE = 44
+PROBE_RECEIVE_BUFFER = 4 << 20
+SO_RCVBUFFORCE = getattr(socket, "SO_RCVBUFFORCE", 33)
 
 
 class OracleError(RuntimeError):
@@ -122,6 +124,7 @@ class NetworkOracle:
                 self.probe.setsockopt(
                     socket.SOL_SOCKET, socket.SO_BINDTODEVICE, settings.interface.encode() + b"\0"
                 )
+                self.probe.setsockopt(socket.SOL_SOCKET, SO_RCVBUFFORCE, PROBE_RECEIVE_BUFFER)
                 self.probe.bind((settings.source, settings.source_port))
                 self.probe.connect((settings.destination, settings.destination_port))
             except BaseException:

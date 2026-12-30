@@ -38,6 +38,7 @@ from trial_remote import (
 )
 
 UTC = timezone.utc  # noqa: UP017 - retain compatibility with Python 3.9/3.10
+ECHO_RECEIVE_BUFFER = 4 << 20
 CONTROLLER_FILES = (
     "scripts/run_no_key_trial.py",
     "scripts/no_key_config.py",
@@ -116,6 +117,9 @@ def control_echo(controller, config, remote_directory, action, check=True):
         remote_directory,
         config["network"]["victim_experiment_ip"],
         config["oracle"]["destination_port"],
+        "",
+        "",
+        ECHO_RECEIVE_BUFFER,
     ]
     return controller.remote_command(
         "victim", command, f"{action} no-key echo endpoint", check=check
