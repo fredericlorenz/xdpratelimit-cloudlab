@@ -60,6 +60,7 @@ MAP_MODES = {
 LOCAL_LRU_MODES = {"shared-local", "percpu-local"}
 EXPECTATIONS = {"reset", "retained", "protected", "busy", "either", "missteered"}
 TRANSFORMS = {"auto", "none", "symmetric-or-xor"}
+RSS_KEYS = {"nic", "seeded"}
 KEY_MODES = {"source", "flow"}
 PROTOCOLS = {"udp", "tcp"}
 CHAFF_MODES = {"steered", "random"}
@@ -132,7 +133,7 @@ ALLOWED_SECTIONS = {
         "reply_capable_sources",
         "netem",
     },
-    "rss": {"input_transform", "apply_equal"},
+    "rss": {"input_transform", "apply_equal", "key"},
     "limiter": {
         "rate_pps",
         "burst",
@@ -187,6 +188,7 @@ OPTIONAL_SECTIONS = (
 OPTIONAL_FIELDS = {
     "verification": {"map_memory_budget_bytes"},
     "network": {"blackhole_routes", "expected_nic", "reply_capable_sources", "netem"},
+    "rss": {"key"},
     "limiter": {"entries_per_lru", "max_entries"}
     | VALIDATION_LIMITER_FIELDS
     | PROTECTED_STATE_LIMITER_FIELDS,
@@ -552,6 +554,9 @@ def validate_trial(trial):
     if rss["input_transform"] not in TRANSFORMS:
         fail(f"rss.input_transform must be one of {sorted(TRANSFORMS)}")
     require_bool(rss["apply_equal"], "rss.apply_equal")
+    rss.setdefault("key", "nic")
+    if rss["key"] not in RSS_KEYS:
+        fail(f"rss.key must be one of {sorted(RSS_KEYS)}")
 
     limiter = trial["limiter"]
     validate_limiter(limiter)
@@ -759,7 +764,29 @@ def expand_experiments(document):
                 )
 
     validate_replay_sources(expanded)
+    assign_rss_key_seeds(expanded)
     return expanded
+
+
+def assign_rss_key_seeds(expanded):
+    """Derive a seeded RSS key from each timing pool and give a replay its pool's key."""
+    pools = {}
+    for entry in expanded:
+        trial = entry["settings"]
+        if "timing" in trial:
+            pools.setdefault(entry["experiment"], (trial["rss"]["key"], trial["timing"]["seed"]))
+        if trial["rss"]["key"] != "seeded":
+            continue
+        if "timing" in trial:
+            trial["rss"]["key_seed"] = trial["timing"]["seed"]
+        elif "replay" in trial:
+            # The ranked candidates share the probe's queue only under the pool's key
+            key, seed = pools[trial["replay"]["ranking_from"]]
+            if key != "seeded":
+                fail("a replay with a seeded RSS key must rank runs with a seeded key")
+            trial["rss"]["key_seed"] = seed
+        else:
+            fail("rss.key seeded requires timing or replay trials")
 
 
 def load_configuration(path):

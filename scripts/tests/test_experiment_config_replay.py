@@ -55,6 +55,17 @@ class ReplayConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "names no earlier experiment: ranking"):
             experiment_config.expand_experiments(reordered)
 
+    def test_seeded_rss_keys_follow_the_timing_pool(self):
+        seeded = document()
+        seeded["defaults"]["rss"]["key"] = "seeded"
+        trials = experiment_config.expand_experiments(seeded)
+        self.assertEqual({805}, {trial["settings"]["rss"]["key_seed"] for trial in trials})
+
+        mixed = document()
+        mixed["experiments"][1]["overrides"]["rss"] = {"key": "seeded"}
+        with self.assertRaisesRegex(ValueError, "must rank runs with a seeded key"):
+            experiment_config.expand_experiments(mixed)
+
     def test_replay_routes_cover_the_flush_network(self):
         with self.assertRaisesRegex(ValueError, "do not cover the replay flush network"):
             experiment_config.expand_experiments(document(routes=["10.100.0.0/14"]))
