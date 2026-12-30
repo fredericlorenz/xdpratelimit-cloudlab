@@ -7,7 +7,7 @@ python3 scripts/run_trial.py --victim cl-victim --attacker cl-sender \
   --config configs/cloudlab/mlx5/timing/CONFIG.yaml --plan
 ```
 
-Remove `--plan` to collect data. Running the controller on the victim node shortens a run from about 80 s to about 6 s.
+Remove `--plan` to collect data. A 256-candidate run takes about 10 s from a controller on a third node that shares its SSH connections (`ControlMaster auto` and `ControlPersist 10m` in its SSH config) and about 6 s with the controller on the victim.
 
 Each run measures a pool of blind candidates, fresh sources whose RSS queue the attacker does not know. For every candidate it sends a baseline probe to an echo endpoint on the victim, then the candidate's chaff burst with a second probe inside it. Candidates that share the probe's queue should show a larger RTT shift. `timing-analysis.json` holds `auc_same_greater` and `median_effect_us`. `placement-verification.json` checks every predicted queue against the victim's counters. A `passed` run means valid placement, not a detected effect.
 
@@ -18,22 +18,24 @@ Every config uses the same operating point and varies one setting from it:
 - kernel receive timestamps (`rtt_source: kernel`), because the user-space RTT also counts the rest of the burst being sent
 - 640 prefill keys, so every receive CPU's 16-entry LRU is full before the first candidate
 - a shuffled candidate order per run (`order_seed`), so drift cannot favour the same candidates in every repeat
-- the candidate pools of `timing.seed` 805, 806 and 807 in `10.101-10.103.0.0/16`, inside the `10.100.0.0/14` blackhole
+- the candidate pools of `timing.seed` 805, 806 and 807 in `10.101-10.103.0.0/16`, inside the `10.100.0.0/14` blackhole. `lan-rtt-ranking.yaml` adds pools 808 to 814, which reuse the four networks of `10.(100 + seed % 4).0.0/16` with their own source ports and RSS keys
 - a seeded RSS key per pool (`rss.key: seeded`), derived from `timing.seed`, so every arm of a pool and its replays share one key and the key left by earlier runs does not matter
 
-The compared settings alternate run by run (pool by pool where netem or the queue count changes), so drift affects every arm alike.
+The compared settings alternate run by run (pool by pool where netem, the queue count, the limiter rate or the capacity changes), so drift affects every arm alike.
 
 ## Studies
 
 | Config | Facet | Question | Runs |
 |---|---|---|---|
-| `lan-rtt-ranking.yaml` | Outcome | Do the top-ranked candidates of a 256-candidate pool evict the target, while random sets of the same size do not? | 30 |
+| `lan-rtt-ranking.yaml` | Outcome | Do the top-ranked candidates of a 256-candidate pool evict the target, while random sets of the same size do not? | 100 |
 | `lan-rtt-burst-size.yaml` | Attacker | How does the shift grow from 2 to 32 packets per candidate? | 60 |
 | `lan-rtt-probe-placement.yaml` | Attacker | Does a probe inside the burst see more than a probe after it? | 24 |
 | `lan-rtt-pacing.yaml` | Path | Does the shift survive a burst spread over up to 750 µs? | 60 |
 | `lan-rtt-probe-queue.yaml` | Target | Does the shift appear on every probe queue? | 48 |
 | `lan-rtt-idle-states.yaml` | Victim | Do deep CPU idle states cause the shift to reverse at slow pacing? | 24 |
 | `lan-rtt-queue-count.yaml` | Victim | Does the shift persist with 8 instead of 4 receive queues? | 24 |
+| `lan-rtt-rate.yaml` | Limiter | How does the limiter's rate change the measurement when the probes stay within it? | 48 |
+| `lan-rtt-capacity.yaml` | Limiter | Does ranking still find an evicting set with 64, 256 or 1024 entries per CPU and what does it cost? | 90 |
 | `lan-rtt-background.yaml` | Victim | Does background traffic on the victim hide the shift? | 48 |
 | `lan-rtt-map-insertion.yaml` | Mechanism | Does the shift need a limiter insertion? | 24 |
 | `lan-rtt-xdp-drop.yaml` | Mechanism | Does the shift need the chaff to pass XDP into the network stack? | 24 |
