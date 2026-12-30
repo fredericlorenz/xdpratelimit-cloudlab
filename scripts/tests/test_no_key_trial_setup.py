@@ -43,6 +43,7 @@ def configuration(mode):
             "rank_calibration_sizes": [4, 8, 12, 16],
             "rank_calibration_repeats": 12,
             "rank_evaluation_sizes": [16, 24, 32],
+            "rank_prune": True,
             "blind_sizes": [16, 32, 64],
             "blind_trials": 20,
             "generalization_counts": [16, 20, 24],
@@ -83,6 +84,10 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertIn("4000000", map(str, profile))
         self.assertEqual("4,8,12,16", rank[rank.index("--calibration-sizes") + 1])
         self.assertEqual("16,24,32", rank[rank.index("--evaluation-sizes") + 1])
+        self.assertNotIn("--no-prune", rank)
+
+        config["workflow"]["rank_prune"] = False
+        self.assertIn("--no-prune", command_for_stage(config, "/tmp/trial", "rank"))
 
     def test_rank_replay_command_lists_start_states_and_margins(self):
         command = command_for_stage(configuration("rank"), "/tmp/trial", "rank-replay")

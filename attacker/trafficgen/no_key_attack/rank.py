@@ -46,6 +46,11 @@ def parser():
         default=64,
         help="group-test keys; use 0 for calibrated threshold",
     )
+    cli.add_argument(
+        "--no-prune",
+        action="store_true",
+        help="keep the evaluated prefix instead of removing redundant candidates one by one",
+    )
     add_profile_options(cli)
     return cli
 
@@ -285,7 +290,9 @@ class RankExperiment:
             return
 
         selected = self.select_ranked(ranked, subset_size)
-        selected, pruning = self.prune(selected)
+        pruning = None
+        if not self.args.no_prune:
+            selected, pruning = self.prune(selected)
 
         self.result["pruning"] = pruning
         self.result["selected_size"] = len(selected)

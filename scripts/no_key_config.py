@@ -73,6 +73,7 @@ RANK_FIELDS = {
     "calibration_sizes": "rank_calibration_sizes",
     "calibration_repeats": "rank_calibration_repeats",
     "evaluation_sizes": "rank_evaluation_sizes",
+    "prune": "rank_prune",
 }
 STAGE_FIELDS = {
     "direct": {"direct": {"replay_cycles": "replay_cycles"}},
@@ -114,6 +115,7 @@ RANK_DEFAULTS = {
     "rank_calibration_repeats": 12,
     "rank_calibration_sizes": "auto",
     "rank_evaluation_sizes": "auto",
+    "rank_prune": True,
 }
 SET_REPLAY_DEFAULTS = {
     "cycles": 1000,
@@ -425,6 +427,7 @@ def validate_workflow(workflow):
             fail("workflow.rank_subset_size must be smaller than workflow.initial_keys")
         validate_size_spec(workflow, "rank_calibration_sizes")
         validate_size_spec(workflow, "rank_evaluation_sizes")
+        require_bool(workflow["rank_prune"], "workflow.rank_prune")
 
     if mode == "rank":
         validate_set_replay(workflow, "rank_replay")

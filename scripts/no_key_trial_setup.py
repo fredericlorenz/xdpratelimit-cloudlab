@@ -122,6 +122,7 @@ def direct_command(config, remote_directory):
 
 def rank_command(config, remote_directory):
     workflow = config["workflow"]
+    pruning = [] if workflow["rank_prune"] else ["--no-prune"]
 
     return executable(config) + [
         "rank",
@@ -143,6 +144,7 @@ def rank_command(config, remote_directory):
         workflow["seed"],
         "--output",
         f"{remote_directory}/rank-result.json",
+        *pruning,
     ]
 
 
