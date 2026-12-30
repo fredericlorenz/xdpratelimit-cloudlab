@@ -85,6 +85,7 @@ experiments:
         max_entries: 64
       workflow:
         mode: rank
+        max_online_packets: 8000000
         blind: null
         direct: null
     matrix:
