@@ -52,7 +52,7 @@ if [[ -n $expected_driver || -n $expected_model || -n $expected_link_speed ]]; t
         exit 1
     fi
 
-    link_info=$(ethtool "$iface")
+    link_info=$(sudo ethtool "$iface")
     actual_link=$(awk -F': ' '$1 ~ /^[[:space:]]*Link detected$/ {print tolower($2); exit}' \
         <<< "$link_info")
     actual_speed=$(awk -F': ' '$1 ~ /^[[:space:]]*Speed$/ {
