@@ -111,7 +111,8 @@ def model_agreement(rss, destination, network, masks, destination_port):
 
     Agreement is the fraction of tuples on their class's most common queue. A correct model
     reaches 1.0 and a model that matches the queues by chance reaches about the largest
-    queue share.
+    queue share. Coarsening is the fraction of tuples in their queue's most common class, so a
+    model that merges whole queues into fewer classes still reaches 1.0.
     """
     network = ipaddress.ip_network(network)
     rng = random.Random(1)
@@ -127,8 +128,14 @@ def model_agreement(rss, destination, network, masks, destination_port):
         table.setdefault(label, Counter())[queue] += 1
 
     agreement = sum(max(counts.values()) for counts in table.values()) / MODEL_SAMPLES
+    by_queue = {}
+    for label, counts in table.items():
+        for queue, count in counts.items():
+            by_queue.setdefault(queue, Counter())[label] += count
+    coarsening = sum(max(counts.values()) for counts in by_queue.values()) / MODEL_SAMPLES
     return {
         "agreement": round(agreement, 4),
+        "coarsening": round(coarsening, 4),
         "class_queues": {
             str(label): {str(queue): counts[queue] for queue in sorted(counts)}
             for label, counts in sorted(table.items())
@@ -150,9 +157,13 @@ def class_model_report(rss, destination, result, network, target_queue):
             **model_agreement(rss, destination, network, masks, check["destination_port"]),
         }
         if check.get("active_class") is not None:
-            active_queue = report["class_majority_queues"][str(check["active_class"])]
+            classes = report["class_queues"]
+            active = classes.get(str(check["active_class"]), {})
+            on_target = active.get(str(target_queue), 0)
+            target_total = sum(counts.get(str(target_queue), 0) for counts in classes.values())
             report["active_class"] = check["active_class"]
-            report["active_class_on_target_queue"] = active_queue == target_queue
+            report["target_queue_in_active_class"] = round(on_target / target_total, 4)
+            report["active_class_on_target_queue"] = round(on_target / sum(active.values()), 4)
         models.append(report)
     return models
 
@@ -326,14 +337,19 @@ def summary_lines(report):
     models = report.get("class_models", [])
     for model in models:
         if "active_class_on_target_queue" in model:
-            placement = "on" if model["active_class_on_target_queue"] else "off"
             lines.append(
                 f"  {model['status']} class model: {model['class_bits']} bits, agreement "
-                f"{model['agreement']:.2f}, active class {placement} the target queue"
+                f"{model['agreement']:.2f}, coarsening {model['coarsening']:.2f}, active class "
+                f"holds {model['target_queue_in_active_class']:.0%} of the target queue and is "
+                f"{model['active_class_on_target_queue']:.0%} on it"
             )
-    rejected = [f"{model['agreement']:.2f}" for model in models if model["status"] != "validated"]
+    rejected = [
+        f"{model['agreement']:.2f}/{model['coarsening']:.2f}"
+        for model in models
+        if model["status"] != "validated"
+    ]
     if rejected:
-        lines.append(f"  rejected class models: agreement {', '.join(rejected)}")
+        lines.append(f"  rejected class models (agreement/coarsening): {', '.join(rejected)}")
 
     blind = report.get("blind_sets", {})
     for entry in blind.get("counts", []):

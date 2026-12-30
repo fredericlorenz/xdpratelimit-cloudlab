@@ -92,11 +92,14 @@ class GroundTruthTests(unittest.TestCase):
         self.assertEqual(len(masks), 2)
         model = report["class_models"][0]
         self.assertEqual(model["agreement"], 1.0)
-        self.assertTrue(model["active_class_on_target_queue"])
+        self.assertEqual(model["coarsening"], 1.0)
+        self.assertEqual(model["target_queue_in_active_class"], 1.0)
+        self.assertEqual(model["active_class_on_target_queue"], 1.0)
         self.assertEqual(report["class_schedule"]["flows"], len(same_queue))
         self.assertEqual(report["class_schedule"]["target_queue_fraction"], 1.0)
         self.assertIn(
-            "  validated class model: 2 bits, agreement 1.00, active class on the target queue",
+            "  validated class model: 2 bits, agreement 1.00, coarsening 1.00, active class holds "
+            "100% of the target queue and is 100% on it",
             summary_lines(report),
         )
 
