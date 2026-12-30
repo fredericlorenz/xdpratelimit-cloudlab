@@ -130,6 +130,14 @@ class NoKeyConfigurationTests(unittest.TestCase):
         parsed = load(document)
         self.assertEqual(64, parsed["limiter"]["max_entries"])
 
+    def test_refill_cap_defaults_to_the_calibrator_and_bounds_the_quiet_period(self):
+        self.assertEqual(30_000, load(configuration())["workflow"]["max_quiet_ms"])
+
+        document = configuration()
+        document["workflow"]["profile"]["max_quiet_ms"] = 1000
+        with self.assertRaisesRegex(ValueError, "must not exceed"):
+            load(document)
+
     def test_ambiguous_entries_field_is_rejected(self):
         document = configuration()
         document["limiter"]["entries"] = 64

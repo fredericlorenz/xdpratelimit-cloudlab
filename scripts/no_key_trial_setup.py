@@ -82,6 +82,8 @@ def profile_command(config, remote_directory):
         workflow["max_online_packets"],
         "--quiet-ms",
         workflow["quiet_ms"],
+        "--max-quiet-ms",
+        workflow["max_quiet_ms"],
         "--rounds",
         workflow["rounds"],
         "--max-burst",

@@ -29,6 +29,7 @@ def configuration(mode):
         "workflow": {
             "mode": mode,
             "quiet_ms": 2000,
+            "max_quiet_ms": 120_000,
             "rounds": 3,
             "max_burst": 8,
             "initial_keys": 128,
@@ -82,6 +83,7 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         rank = command_for_stage(config, "/tmp/trial", "rank")
 
         self.assertIn("4000000", map(str, profile))
+        self.assertEqual("120000", str(profile[profile.index("--max-quiet-ms") + 1]))
         self.assertEqual("4,8,12,16", rank[rank.index("--calibration-sizes") + 1])
         self.assertEqual("16,24,32", rank[rank.index("--evaluation-sizes") + 1])
         self.assertNotIn("--no-prune", rank)

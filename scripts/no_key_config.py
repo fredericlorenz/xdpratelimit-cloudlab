@@ -66,7 +66,10 @@ PROFILE_FIELDS = {
     "initial_keys": "initial_keys",
     "max_keys": "max_keys",
     "validation_cycles": "profile_cycles",
+    "max_quiet_ms": "max_quiet_ms",
 }
+# The calibrator's cap on the quiet period that refills the target's burst
+PROFILE_DEFAULTS = {"max_quiet_ms": 30_000}
 RANK_FIELDS = {
     "trials": "rank_trials",
     "subset_size": "rank_subset_size",
@@ -345,12 +348,12 @@ def validate_set_replay(workflow, prefix):
         fail(f"workflow.{prefix}_extra_keys must not contain duplicates")
 
 
-def flatten_section(workflow, section, fields, *, require_all=False):
+def flatten_section(workflow, section, fields, *, required=()):
     values = require_mapping(workflow[section], f"workflow.{section}")
     if not set(values) <= set(fields):
         fail(f"invalid workflow.{section} fields")
-    if require_all and set(values) != set(fields):
-        fail(f"workflow.{section} fields must be {sorted(fields)}")
+    if not set(required) <= set(values):
+        fail(f"workflow.{section} requires {sorted(required)}")
 
     return {
         internal: values[external] for external, internal in fields.items() if external in values
@@ -370,7 +373,8 @@ def normalize_workflow(workflow):
     normalized = {"mode": mode}
     for name in WORKFLOW_COMMON_FIELDS:
         normalized[name] = workflow[name]
-    normalized.update(flatten_section(workflow, "profile", PROFILE_FIELDS, require_all=True))
+    required = set(PROFILE_FIELDS) - set(PROFILE_DEFAULTS)
+    normalized.update(flatten_section(workflow, "profile", PROFILE_FIELDS, required=required))
 
     for section, fields in sections.items():
         normalized.update(flatten_section(workflow, section, fields))
@@ -384,7 +388,7 @@ def validate_workflow(workflow):
         fail(f"workflow.mode must be one of {sorted(WORKFLOW_MODES)}")
 
     base_fields = {"mode", *BASE_WORKFLOW_INTS}
-    allowed_fields = set(base_fields)
+    allowed_fields = base_fields | set(PROFILE_DEFAULTS)
     if mode in {"direct", "class-model"}:
         allowed_fields.add("replay_cycles")
     if mode == "class-model":
@@ -405,6 +409,11 @@ def validate_workflow(workflow):
     for name in BASE_WORKFLOW_INTS:
         require_int(workflow.get(name), f"workflow.{name}", 1)
 
+    for name, value in PROFILE_DEFAULTS.items():
+        workflow.setdefault(name, value)
+        require_int(workflow[name], f"workflow.{name}", 1)
+    if workflow["quiet_ms"] > workflow["max_quiet_ms"]:
+        fail("workflow.quiet_ms must not exceed workflow.max_quiet_ms")
     if workflow["rounds"] < 2:
         fail("workflow.rounds must be at least two")
     if workflow["max_keys"] < workflow["initial_keys"]:

@@ -21,7 +21,7 @@ Every measurement is one oracle trial. The attacker flushes the LRU with fresh s
 
 Every workflow starts with `profile`:
 - It times the round trip with three probes after quiet periods and counts a missing reply as a drop after twice the longest one.
-- It counts the replies to `profile.max_burst` + 1 back-to-back probes as the burst and times the next admitted probe from their first send as the recovery per token, over `profile.rounds` rounds. The deadline is 60% of the shortest recovery and a control without chaff must stay blocked at the deadline.
+- It counts the replies to `profile.max_burst` + 1 back-to-back probes as the burst and times the next admitted probe from their first send as the recovery per token, over `profile.rounds` rounds. Between rounds it waits until the measured burst has refilled, at most `profile.max_quiet_ms` (30 s by default). The deadline is 60% of the shortest recovery and a control without chaff must stay blocked at the deadline.
 - It doubles a batch of fresh candidates from `profile.initial_keys` up to `profile.max_keys` until one batch evicts the target and keeps evicting it in `profile.validation_cycles` back-to-back cycles. This working set feeds the later stages. The flush grows to twice the batch.
 
 | Mode | Config | Question | Stages after `profile` |

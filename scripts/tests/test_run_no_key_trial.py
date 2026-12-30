@@ -47,6 +47,7 @@ def configuration():
         "workflow": {
             "mode": "direct",
             "quiet_ms": 2000,
+            "max_quiet_ms": 30_000,
             "rounds": 3,
             "max_burst": 8,
             "initial_keys": 64,
