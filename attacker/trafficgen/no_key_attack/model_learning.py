@@ -34,8 +34,12 @@ def batch_sizes(pool_size):
     return sizes
 
 
-def fit_sizes(batch_size):
-    return sorted({max(MIN_FIT_KEYS, round(fraction * batch_size)) for fraction in FIT_FRACTIONS})
+def fit_sizes(batch_size, bits=None):
+    # Finer classes leave fewer target flows in the batch, so 3 bits fit 5/8 as many keys
+    scale = 1 if bits is None else min(1, 5 / (1 << bits))
+    return sorted(
+        {max(MIN_FIT_KEYS, round(fraction * scale * batch_size)) for fraction in FIT_FRACTIONS}
+    )
 
 
 def largest_class(flows, masks, network):

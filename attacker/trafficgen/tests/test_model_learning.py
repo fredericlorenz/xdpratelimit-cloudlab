@@ -125,6 +125,8 @@ class SizingTests(unittest.TestCase):
         self.assertEqual(batch_sizes(512), [160, 176, 192])
         self.assertEqual(fit_sizes(320), [128, 144, 160])
         self.assertEqual(fit_sizes(64), [35])
+        self.assertEqual(fit_sizes(160, 2), [64, 72, 80])
+        self.assertEqual(fit_sizes(160, 3), [40, 45, 50])
         with self.assertRaisesRegex(ValueError, "working set"):
             batch_sizes(64)
 

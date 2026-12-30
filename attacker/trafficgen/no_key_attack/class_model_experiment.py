@@ -127,7 +127,7 @@ class ModelExperiment:
             batch,
             training,
             self.inputs["network"],
-            fit_sizes(len(batch)),
+            fit_sizes(len(batch), self.args.class_bits),
             self.args.fit_attempts,
             self.args.min_support_fraction,
             self.args.seed,
