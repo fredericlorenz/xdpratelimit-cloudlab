@@ -36,6 +36,7 @@ The compared settings alternate run by run (pool by pool where netem, the queue 
 | `lan-rtt-queue-count.yaml` | Victim | Does the shift persist with 8 instead of 4 receive queues? | 24 |
 | `lan-rtt-rate.yaml` | Limiter | How does the limiter's rate change the measurement when the probes stay within it? | 48 |
 | `lan-rtt-capacity.yaml` | Limiter | Does ranking still find an evicting set with 64, 256 or 1024 entries per CPU and what does it cost? | 90 |
+| `lan-rtt-common-lru.yaml` | Limiter | Does ranking still pay off when all receive CPUs share one 64-entry LRU? | 30 |
 | `lan-rtt-background.yaml` | Victim | Does background traffic on the victim hide the shift? | 48 |
 | `lan-rtt-map-insertion.yaml` | Mechanism | Does the shift need a limiter insertion? | 24 |
 | `lan-rtt-xdp-drop.yaml` | Mechanism | Does the shift need the chaff to pass XDP into the network stack? | 24 |
