@@ -6,12 +6,21 @@ diagnostics=/local/cloudlab-node-diagnostics.txt
 log=/local/cloudlab-setup.log
 status=/local/cloudlab-setup.status
 
+# The victim and attacker build and inspect their NICs, the controller only drives them over SSH
+role=${1:-node}
+if [[ $role != node && $role != controller ]]; then
+    echo "Usage: sudo bash cloudlab/setup.sh [node|controller]" >&2
+    exit 2
+fi
+
 if [[ $EUID -ne 0 ]]; then
     echo "Run this provisioning script as root (sudo bash cloudlab/setup.sh)." >&2
     exit 1
 fi
 mkdir -p /local
-install -d -m 1777 /tmp/xdp-rss-trials
+if [[ $role == node ]]; then
+    install -d -m 1777 /tmp/xdp-rss-trials
+fi
 exec > >(tee -a "$log") 2>&1
 trap 'code=$?; if (( code != 0 )); then printf "failed (exit %s)\n" "$code" >"$status"; fi' EXIT
 printf 'running\n' >"$status"
@@ -19,6 +28,22 @@ date -u
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
+
+if [[ $role == controller ]]; then
+    apt-get install -y --no-install-recommends git openssh-client python3 python3-yaml rsync tmux
+    {
+        printf 'UTC=%s\n' "$(date -u +%FT%TZ)"
+        printf 'ROLE=controller\n'
+        printf 'REPOSITORY_COMMIT=%s\n' "$(git -C "$repo" rev-parse HEAD)"
+        python3 -c 'import sys, yaml; print("PYTHON=" + sys.version.split()[0], "PYYAML=" + yaml.__version__)'
+        printf '\n## ip -br address\n'
+        ip -br address
+    } | tee "$diagnostics"
+
+    printf 'ready\n' >"$status"
+    exit 0
+fi
+
 apt-get install -y --no-install-recommends \
     build-essential \
     clang \

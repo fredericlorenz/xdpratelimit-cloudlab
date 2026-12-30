@@ -1,7 +1,8 @@
-"""Allocate two bare-metal nodes for the RSS-steered XDP eviction experiments.
+"""Allocate bare-metal nodes for the RSS-steered XDP eviction experiments.
 
 The victim and attacker are connected through an isolated experiment link.
 CloudLab supplies separate control-network interfaces for SSH and management.
+An optional controller node drives both over the control network only.
 
 Instructions:
 After the experiment starts, the repository setup service builds both programs
@@ -59,6 +60,18 @@ context.defineParameter(
     ),
 )
 context.defineParameter(
+    "controller_hardware_type",
+    "Controller node type",
+    portal.ParameterType.STRING,
+    "none",
+    [("none", "No controller node")] + HARDWARE_TYPES,
+    longDescription=(
+        "Add a node that runs the trial controller. It has no experiment "
+        "interface, so it reaches the victim and attacker over the control "
+        "network only and cannot add traffic to the experiment link."
+    ),
+)
+context.defineParameter(
     "disk_image",
     "Disk-image URN",
     portal.ParameterType.IMAGE,
@@ -107,5 +120,16 @@ if params.experiment_link_kbps:
     experiment_link.bandwidth = params.experiment_link_kbps
 experiment_link.addInterface(victim_iface)
 experiment_link.addInterface(attacker_iface)
+
+if params.controller_hardware_type != "none":
+    controller = request.RawPC("controller")
+    controller.hardware_type = params.controller_hardware_type
+    controller.disk_image = params.disk_image
+    controller.addService(
+        pg.Execute(
+            shell="bash",
+            command="sudo /bin/bash /local/repository/cloudlab/setup.sh controller",
+        )
+    )
 
 context.printRequestRSpec(request)
