@@ -41,6 +41,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100
@@ -90,7 +91,8 @@ defaults:
 experiments:
   - name: no-xdp
     overrides:
-      timing: {attach_limiter: true}
+      timing:
+        attach_limiter: true
     matrix:
       timing.seed: [805, 806, 807]
       timing.order_seed: [1, 2, 3, 4]

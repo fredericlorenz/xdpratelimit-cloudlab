@@ -43,6 +43,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100
@@ -92,43 +93,61 @@ defaults:
 experiments:
   - name: no-delay-pool-805
     overrides:
-      timing: {seed: 805}
+      timing:
+        seed: 805
     matrix:
       timing.order_seed: [1, 2]
   - name: both-17ms-pool-805
     overrides:
       network:
         netem:
-          attacker: {delay_ms: 17, jitter_us: 0}
-          attacker_ingress: {delay_ms: 17, jitter_us: 0}
-      timing: {seed: 805}
+          attacker:
+            delay_ms: 17
+            jitter_us: 0
+          attacker_ingress:
+            delay_ms: 17
+            jitter_us: 0
+      timing:
+        seed: 805
     matrix:
       timing.order_seed: [1, 2]
   - name: no-delay-pool-806
     overrides:
-      timing: {seed: 806}
+      timing:
+        seed: 806
     matrix:
       timing.order_seed: [1, 2]
   - name: both-17ms-pool-806
     overrides:
       network:
         netem:
-          attacker: {delay_ms: 17, jitter_us: 0}
-          attacker_ingress: {delay_ms: 17, jitter_us: 0}
-      timing: {seed: 806}
+          attacker:
+            delay_ms: 17
+            jitter_us: 0
+          attacker_ingress:
+            delay_ms: 17
+            jitter_us: 0
+      timing:
+        seed: 806
     matrix:
       timing.order_seed: [1, 2]
   - name: no-delay-pool-807
     overrides:
-      timing: {seed: 807}
+      timing:
+        seed: 807
     matrix:
       timing.order_seed: [1, 2]
   - name: both-17ms-pool-807
     overrides:
       network:
         netem:
-          attacker: {delay_ms: 17, jitter_us: 0}
-          attacker_ingress: {delay_ms: 17, jitter_us: 0}
-      timing: {seed: 807}
+          attacker:
+            delay_ms: 17
+            jitter_us: 0
+          attacker_ingress:
+            delay_ms: 17
+            jitter_us: 0
+      timing:
+        seed: 807
     matrix:
       timing.order_seed: [1, 2]

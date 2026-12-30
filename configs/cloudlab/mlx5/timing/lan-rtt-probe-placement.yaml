@@ -39,6 +39,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100

@@ -40,6 +40,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100
@@ -89,40 +90,49 @@ defaults:
 experiments:
   - name: queues-4-pool-805
     overrides:
-      timing: {seed: 805}
+      timing:
+        seed: 805
     matrix:
       timing.order_seed: [1, 2, 3, 4]
   - name: queues-8-pool-805
     overrides:
       network:
         queue_count: 8
-        irq_affinity: {cpus: [0, 1, 2, 3, 4, 5, 6, 7]}
-      timing: {seed: 805}
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7]
+      timing:
+        seed: 805
     matrix:
       timing.order_seed: [1, 2, 3, 4]
   - name: queues-4-pool-806
     overrides:
-      timing: {seed: 806}
+      timing:
+        seed: 806
     matrix:
       timing.order_seed: [1, 2, 3, 4]
   - name: queues-8-pool-806
     overrides:
       network:
         queue_count: 8
-        irq_affinity: {cpus: [0, 1, 2, 3, 4, 5, 6, 7]}
-      timing: {seed: 806}
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7]
+      timing:
+        seed: 806
     matrix:
       timing.order_seed: [1, 2, 3, 4]
   - name: queues-4-pool-807
     overrides:
-      timing: {seed: 807}
+      timing:
+        seed: 807
     matrix:
       timing.order_seed: [1, 2, 3, 4]
   - name: queues-8-pool-807
     overrides:
       network:
         queue_count: 8
-        irq_affinity: {cpus: [0, 1, 2, 3, 4, 5, 6, 7]}
-      timing: {seed: 807}
+        irq_affinity:
+          cpus: [0, 1, 2, 3, 4, 5, 6, 7]
+      timing:
+        seed: 807
     matrix:
       timing.order_seed: [1, 2, 3, 4]

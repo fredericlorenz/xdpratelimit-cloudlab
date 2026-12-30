@@ -44,6 +44,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100
@@ -93,154 +94,79 @@ defaults:
 experiments:
   - name: pool-805
     overrides:
-      timing: {seed: 805}
+      timing:
+        seed: 805
     matrix:
       timing.order_seed: [1, 2, 3, 4, 5, 6]
-  - name: ranked-1-pool-805
+  - name: replay-pool-805
     overrides:
       timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
+      limiter:
+        rate_pps: 1
+        burst: 1
+        target_source: 10.77.0.2
+      verification:
+        expect: either
+        drain_seconds: 0.5
       replay:
         ranking_from: pool-805
         selection: ranked
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
-  - name: random-1-pool-805
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-805
-        selection: random
         random_seed: 1
         selected_count: 64
         prefix_sizes: [16, 24, 32, 48, 64]
         cycles: 10
-  - name: ranked-2-pool-805
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-805
-        selection: ranked
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
-  - name: random-2-pool-805
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-805
-        selection: random
-        random_seed: 2
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
+    matrix:
+      replay.random_seed: [1, 2]
+      replay.selection: [ranked, random]
   - name: pool-806
     overrides:
-      timing: {seed: 806}
+      timing:
+        seed: 806
     matrix:
       timing.order_seed: [1, 2, 3, 4, 5, 6]
-  - name: ranked-1-pool-806
+  - name: replay-pool-806
     overrides:
       timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
+      limiter:
+        rate_pps: 1
+        burst: 1
+        target_source: 10.77.0.2
+      verification:
+        expect: either
+        drain_seconds: 0.5
       replay:
         ranking_from: pool-806
         selection: ranked
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
-  - name: random-1-pool-806
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-806
-        selection: random
         random_seed: 1
         selected_count: 64
         prefix_sizes: [16, 24, 32, 48, 64]
         cycles: 10
-  - name: ranked-2-pool-806
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-806
-        selection: ranked
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
-  - name: random-2-pool-806
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-806
-        selection: random
-        random_seed: 2
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
+    matrix:
+      replay.random_seed: [1, 2]
+      replay.selection: [ranked, random]
   - name: pool-807
     overrides:
-      timing: {seed: 807}
+      timing:
+        seed: 807
     matrix:
       timing.order_seed: [1, 2, 3, 4, 5, 6]
-  - name: ranked-1-pool-807
+  - name: replay-pool-807
     overrides:
       timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
+      limiter:
+        rate_pps: 1
+        burst: 1
+        target_source: 10.77.0.2
+      verification:
+        expect: either
+        drain_seconds: 0.5
       replay:
         ranking_from: pool-807
         selection: ranked
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
-  - name: random-1-pool-807
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-807
-        selection: random
         random_seed: 1
         selected_count: 64
         prefix_sizes: [16, 24, 32, 48, 64]
         cycles: 10
-  - name: ranked-2-pool-807
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-807
-        selection: ranked
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
-  - name: random-2-pool-807
-    overrides:
-      timing: null
-      limiter: {rate_pps: 1, burst: 1, target_source: 10.77.0.2}
-      verification: {expect: either, drain_seconds: 0.5}
-      replay:
-        ranking_from: pool-807
-        selection: random
-        random_seed: 2
-        selected_count: 64
-        prefix_sizes: [16, 24, 32, 48, 64]
-        cycles: 10
+    matrix:
+      replay.random_seed: [1, 2]
+      replay.selection: [ranked, random]

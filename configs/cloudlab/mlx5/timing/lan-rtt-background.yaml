@@ -42,6 +42,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100
@@ -93,7 +94,9 @@ experiments:
     overrides:
       network:
         blackhole_routes: [10.100.0.0/14, 10.200.0.0/16]
-      timing: {background_pps: 0, background_seconds: 10}
+      timing:
+        background_pps: 0
+        background_seconds: 10
     matrix:
       timing.seed: [805, 806, 807]
       timing.order_seed: [1, 2, 3, 4]

@@ -42,6 +42,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100
@@ -93,9 +94,15 @@ experiments:
     overrides:
       network:
         netem:
-          attacker: {delay_ms: 17, jitter_us: 0}
-          attacker_ingress: {delay_ms: 17, jitter_us: 424}
-      timing: {passes: 4, loaded_probes: 1}
+          attacker:
+            delay_ms: 17
+            jitter_us: 0
+          attacker_ingress:
+            delay_ms: 17
+            jitter_us: 424
+      timing:
+        passes: 4
+        loaded_probes: 1
     matrix:
       timing.seed: [805, 806, 807]
       timing.order_seed: [10, 20, 30, 40]

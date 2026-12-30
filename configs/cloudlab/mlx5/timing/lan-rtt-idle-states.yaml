@@ -43,6 +43,7 @@ defaults:
   rss:
     input_transform: symmetric-or-xor
     apply_equal: true
+    key: seeded
   limiter:
     rate_pps: 10000
     burst: 100
@@ -92,8 +93,10 @@ defaults:
 experiments:
   - name: idle-states
     overrides:
-      traffic: {rate_pps: 20000}
-      timing: {disabled_idle_states: []}
+      traffic:
+        rate_pps: 20000
+      timing:
+        disabled_idle_states: []
     matrix:
       timing.seed: [805, 806, 807]
       timing.order_seed: [1, 2, 3, 4]

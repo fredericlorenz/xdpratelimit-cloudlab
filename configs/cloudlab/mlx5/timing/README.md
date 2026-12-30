@@ -19,6 +19,7 @@ Every config uses the same operating point and varies one setting from it:
 - 640 prefill keys, so every receive CPU's 16-entry LRU is full before the first candidate
 - a shuffled candidate order per run (`order_seed`), so drift cannot favour the same candidates in every repeat
 - the candidate pools of `timing.seed` 805, 806 and 807 in `10.101-10.103.0.0/16`, inside the `10.100.0.0/14` blackhole
+- a seeded RSS key per pool (`rss.key: seeded`), derived from `timing.seed`, so every arm of a pool and its replays share one key and the key left by earlier runs does not matter
 
 The compared settings alternate run by run (pool by pool where netem or the queue count changes), so drift affects every arm alike.
 
@@ -43,6 +44,8 @@ The compared settings alternate run by run (pool by pool where netem or the queu
 
 `configs/cloudlab/connectx4-mlx5/timing/` repeats `lan-rtt-ranking.yaml` and `lan-rtt-idle-states.yaml` on an `xl170` victim (ConnectX-4 Lx, Intel Xeon E5-2640 v4), where the shift and its reversal were first seen. Select `xl170` for both nodes. The idle-state study there disables the Xeon's `C3` and `C6`.
 
+`configs/cloudlab/intel-e810/timing/` and `configs/cloudlab/broadcom-bcm57414/timing/` repeat `lan-rtt-ranking.yaml` on an E810-XXV and a BCM57414 victim with the NIC's own RSS transform. The attacker stays a `c6525-25g`, because its receive timestamps are part of the measurement.
+
 ## Victim conditions
 
 - `timing.disabled_idle_states` disables the named cpuidle states (`/sys/devices/system/cpu/cpu0/cpuidle/state*/name`) on the receive CPUs for one run. The manifest records the usage of every state as `idle_states`. A run that entered a disabled state fails.
@@ -51,7 +54,7 @@ The compared settings alternate run by run (pool by pool where netem or the queu
 
 ## Ranking and replay
 
-The ranking configs run the whole attack in one session. A replay entry names the timing entry it learns from in `replay.ranking_from` and must use its probe source port, because the probe flow is the target. Before it changes either node, the controller ranks that entry's passed runs with `attacker/trafficgen/rank_timing_candidates.py`, which sees no queue labels. `replay.selection: ranked` takes the top `selected_count` candidates. `random` draws as many from the same pool (`random_seed`) as a control. The attacker replays growing prefixes of the set (`prefix_sizes`) against a 1 pps, burst 1 limiter until one admits the blocked target in all `cycles` cycles. An admission before the target's next token needs an eviction, so the victim must confirm one target insertion per admitted cycle.
+The ranking configs run the whole attack in one session. A replay entry names the timing entry it learns from in `replay.ranking_from` and must use its probe source port, because the probe flow is the target. Its matrix over `replay.random_seed` and `replay.selection` alternates ranked and random replays. Before it changes either node, the controller ranks that entry's passed runs with `attacker/trafficgen/rank_timing_candidates.py`, which sees no queue labels. `replay.selection: ranked` takes the top `selected_count` candidates. `random` draws as many from the same pool (`random_seed`) as a control. The attacker replays growing prefixes of the set (`prefix_sizes`) against a 1 pps, burst 1 limiter until one admits the blocked target in all `cycles` cycles. An admission before the target's next token needs an eviction, so the victim must confirm one target insertion per admitted cycle.
 
 A replay entry sets `timing: null` to drop the timing defaults. `verification.expect: either` keeps the run valid when the set resets nothing. The blackhole routes must also cover the flush pool `replay.flush_network` (default `10.192.0.0/11`). `replay-verification.json` holds the outcome, the smallest prefix that reset the target and the precision of the set. To see how precision grows with the repeats, rank subsets of a pool's runs offline with `rank_timing_candidates.py`: one `--holdout` per `timing.json`, `--rtt-source kernel --aggregate mean`.
 
