@@ -19,8 +19,16 @@ if [[ $EUID -ne 0 ]]; then
 fi
 mkdir -p /local
 if [[ $role == node ]]; then
-    install -d -m 1777 /tmp/xdp-rss-trials
+    install -d -m 1777 /tmp/xdp-rss-trials /tmp/xdp-no-key-trials
 fi
+
+# Every project member may run trials, so the checkout and its build outputs stay group-writable
+share_repository() {
+    git config --file "$repo/.git/config" core.sharedRepository group
+    chgrp -R "$(stat -c %G "$repo")" "$repo"
+    chmod -R g+rwX "$repo"
+    find "$repo" -type d -exec chmod g+s {} +
+}
 exec > >(tee -a "$log") 2>&1
 trap 'code=$?; if (( code != 0 )); then printf "failed (exit %s)\n" "$code" >"$status"; fi' EXIT
 printf 'running\n' >"$status"
@@ -40,6 +48,7 @@ if [[ $role == controller ]]; then
         ip -br address
     } | tee "$diagnostics"
 
+    share_repository
     printf 'ready\n' >"$status"
     exit 0
 fi
@@ -80,6 +89,7 @@ bpftool version
 
 make -B -C "$repo/victim/ratelimit"
 make -B -C "$repo/attacker/trafficgen"
+share_repository
 
 experiment_iface=$(
     ip -o -4 addr show |

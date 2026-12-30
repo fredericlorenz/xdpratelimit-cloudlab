@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -104,6 +105,8 @@ def main():
             parser.error(f"CloudLab setup is not ready: {status!r}")
 
     if args.build:
+        # The other project members must be able to rebuild over these outputs
+        os.umask(0o002)
         run("make", "-B", "-C", repo / "victim/ratelimit")
         run("make", "-B", "-C", repo / "attacker/trafficgen")
 
