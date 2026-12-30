@@ -11,7 +11,7 @@ Remove `--plan` to collect data. `scripts/run_trial.py` accepts the same configs
 
 ## What the attacker knows
 
-The attacker knows its own flow (`limiter.target_source`, `oracle.source_port` and the victim's `oracle.destination_port`), the victim's address and two spoofable source networks: `oracle.candidate_network` for candidates and `oracle.flush_network` for flushes. It does not know the RSS key or table, the queue count, the target's queue, the map mode, the key mode, the map size or the rate and burst. The controller exports the victim's RSS configuration to `rss.conf` in the result directory but never sends it to the attacker (`--plan` shows `rss_config_sent_to_attacker: false`).
+The attacker knows its own flow (`limiter.target_source`, `oracle.source_port` and the victim's `oracle.destination_port`), the victim's address and two spoofable source networks: `oracle.candidate_network` for candidates and `oracle.flush_network` for flushes. It does not know the RSS key or table, the queue count, the target's queue, the map mode, the key mode, the map size or the rate and burst. The controller exports the victim's RSS configuration to `rss.conf` in the result directory but never sends it to the attacker (`--plan` shows `rss_config_sent_to_attacker: false`). `rss.key: seeded` replaces the key the NIC drew at boot with one derived from `workflow.seed`, so every seed meets its own key and target queue.
 
 ## The admission oracle
 

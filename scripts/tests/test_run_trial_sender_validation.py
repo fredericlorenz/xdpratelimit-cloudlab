@@ -34,9 +34,9 @@ class SenderValidationCommandTests(unittest.TestCase):
 
         run_trial.attach_and_export(controller, settings, 123, "/tmp/trials/123", 512)
         loader = controller.remote_command.call_args.args[1]
-        self.assertEqual([1, 1234, 80, 12], loader[-12:-8])
-        self.assertEqual([0, 4, ""], loader[-8:-5])
-        self.assertEqual([0, 4096, "", "table", 1], loader[-5:])
+        self.assertEqual([1, 1234, 80, 12], loader[-13:-9])
+        self.assertEqual([0, 4, ""], loader[-9:-6])
+        self.assertEqual([0, 4096, "", "table", 1, ""], loader[-6:])
 
         control_echo_endpoint(controller, settings, 123, "/tmp/trials/123", "start")
         endpoint = controller.remote_command.call_args.args[1]

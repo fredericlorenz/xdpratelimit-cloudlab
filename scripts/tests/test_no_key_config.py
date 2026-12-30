@@ -138,6 +138,14 @@ class NoKeyConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must not exceed"):
             load(document)
 
+    def test_rss_key_defaults_to_the_nic_and_rejects_unknown_sources(self):
+        self.assertEqual("nic", load(configuration())["rss"]["key"])
+
+        document = configuration()
+        document["rss"]["key"] = "random"
+        with self.assertRaisesRegex(ValueError, "rss.key must be one of"):
+            load(document)
+
     def test_ambiguous_entries_field_is_rejected(self):
         document = configuration()
         document["limiter"]["entries"] = 64

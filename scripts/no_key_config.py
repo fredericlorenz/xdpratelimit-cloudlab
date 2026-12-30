@@ -53,6 +53,8 @@ WORKFLOW_COMMON_FIELDS = (
     "max_online_packets",
 )
 TRIAL_SECTIONS = {"network", "rss", "limiter", "oracle", "workflow"}
+# nic keeps the key the driver drew at boot, seeded sets one derived from workflow.seed
+RSS_KEYS = {"nic", "seeded"}
 ARM_NAME_KEYS = {
     **MATRIX_NAME_KEYS,
     "limiter.rate_pps": "rate",
@@ -485,8 +487,11 @@ def validate_document(document):
     validate_workflow(document["workflow"])
 
     rss = document["rss"]
-    if set(rss) != {"input_transform", "apply_equal"}:
-        fail("rss requires input_transform and apply_equal")
+    rss.setdefault("key", "nic")
+    if set(rss) != {"input_transform", "apply_equal", "key"}:
+        fail("rss takes input_transform, apply_equal and optionally key")
+    if rss["key"] not in RSS_KEYS:
+        fail(f"rss.key must be one of {sorted(RSS_KEYS)}")
     if rss["input_transform"] not in TRANSFORMS:
         fail(f"rss.input_transform must be one of {sorted(TRANSFORMS)}")
     if rss["apply_equal"] is not True:

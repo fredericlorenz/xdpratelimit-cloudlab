@@ -51,7 +51,10 @@ CONTROLLER_FILES = (
 
 
 def trial_settings(config):
-    settings = {name: config[name] for name in ("network", "rss", "limiter")}
+    settings = {name: config[name] for name in ("network", "limiter")}
+    settings["rss"] = dict(config["rss"])
+    if settings["rss"].pop("key") == "seeded":
+        settings["rss"]["key_seed"] = config["workflow"]["seed"]
     settings["traffic"] = {"destination_port": config["oracle"]["destination_port"]}
     settings["verification"] = {"drain_seconds": 0}
     return settings

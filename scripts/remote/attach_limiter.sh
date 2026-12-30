@@ -30,9 +30,15 @@ sketch_seed=${23:-}
 program_variant=${24:-table}
 # 0 leaves XDP off for a control run that still exports the same RSS setup
 attach_program=${25:-1}
+# Empty keeps the NIC's RSS key, a number sets a key derived from it
+rss_key_seed=${26:-}
 
 if [[ $attach_program != 0 && $attach_program != 1 ]]; then
     echo "attach_program must be 0 or 1" >&2
+    exit 2
+fi
+if [[ -n $rss_key_seed && ! $rss_key_seed =~ ^[0-9]+$ ]]; then
+    echo "rss_key_seed must be a non-negative integer" >&2
     exit 2
 fi
 if [[ $validate_senders != 0 && $validate_senders != 1 ]]; then
@@ -140,6 +146,26 @@ fi
 
 if [[ $apply_equal == 1 ]]; then
     sudo ethtool -X "$iface" equal "$queue_count"
+fi
+
+rss_key() {
+    sudo ethtool -x "$iface" | awk 'found == 1 {print; found = 2} /^RSS hash key:/ {found = 1}'
+}
+if [[ -n $rss_key_seed ]]; then
+    # The derived key keeps the length of the NIC's own key
+    key=$(python3 -c '
+import hashlib
+import sys
+
+size = len(sys.argv[1].split(":"))
+key = hashlib.shake_256(f"rss-key-{sys.argv[2]}".encode()).digest(size)
+print(":".join(f"{byte:02x}" for byte in key))
+' "$(rss_key)" "$rss_key_seed")
+    sudo ethtool -X "$iface" hkey "$key"
+    if [[ $(rss_key) != "$key" ]]; then
+        printf '%s did not take the seeded RSS key\n' "$iface" >&2
+        exit 1
+    fi
 fi
 
 transform_args=()

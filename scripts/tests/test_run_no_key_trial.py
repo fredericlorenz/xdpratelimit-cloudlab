@@ -27,7 +27,7 @@ def configuration():
             "irq_affinity": {"enabled": True, "cpus": [0, 1, 2, 3]},
             "blackhole_routes": ["10.100.0.0/16", "10.192.0.0/11"],
         },
-        "rss": {"input_transform": "symmetric-or-xor", "apply_equal": True},
+        "rss": {"input_transform": "symmetric-or-xor", "apply_equal": True, "key": "nic"},
         "limiter": {
             "rate_pps": 1,
             "burst": 1,
@@ -68,6 +68,13 @@ class NoKeyControllerTests(unittest.TestCase):
         self.assertEqual(["profile", "direct"], list(document["attacker_stages"]))
         self.assertFalse(document["rss_config_sent_to_attacker"])
         self.assertNotIn("rss.conf", json.dumps(document))
+
+    def test_seeded_rss_key_follows_the_workflow_seed(self):
+        config = configuration()
+        self.assertNotIn("key_seed", trial_settings(config)["rss"])
+
+        config["rss"]["key"] = "seeded"
+        self.assertEqual(707, trial_settings(config)["rss"]["key_seed"])
 
     @patch("run_no_key_trial.cleanup_remote_trial")
     @patch(

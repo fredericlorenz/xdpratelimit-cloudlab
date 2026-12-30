@@ -391,6 +391,7 @@ def attach_and_export(controller, settings, trial_id, remote_dir, max_entries):
         "" if limiter.get("sketch_seed") is None else limiter["sketch_seed"],
         limiter.get("program_variant", "sketch" if limiter.get("sketch_rows") else "table"),
         int(settings.get("timing", {}).get("attach_limiter", True)),
+        rss.get("key_seed", ""),
     ]
     controller.remote_command("victim", command, "attach limiter and export RSS")
 
