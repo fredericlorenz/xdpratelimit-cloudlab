@@ -7,7 +7,7 @@ python3 scripts/run_no_key_trial.py --victim cl-victim --attacker cl-sender \
   --config configs/cloudlab/mlx5/no-key/CONFIG.yaml --plan
 ```
 
-Remove `--plan` to collect data. `scripts/run_trial.py` accepts the same configs and hands them to this runner.
+Remove `--plan` to collect data. `scripts/run_trial.py` accepts the same configs and hands them to this runner. `nic-transfer.yaml` in `configs/cloudlab/intel-e810/no-key/` and `configs/cloudlab/broadcom-bcm57414/no-key/` repeats the attack on the E810-XXV and the BCM57414, like the known-key `nic-boundary.yaml`. For Intel, request a 25 Gb/s experiment link.
 
 ## What the attacker knows
 
@@ -24,21 +24,38 @@ Every workflow starts with `profile`:
 - It counts the replies to `profile.max_burst` + 1 back-to-back probes as the burst and times the next admitted probe from their first send as the recovery per token, over `profile.rounds` rounds. Between rounds it waits until the measured burst has refilled, at most `profile.max_quiet_ms` (30 s by default). The deadline is 60% of the shortest recovery and a control without chaff must stay blocked at the deadline.
 - It doubles a batch of fresh candidates from `profile.initial_keys` up to `profile.max_keys` until one batch evicts the target and keeps evicting it in `profile.validation_cycles` back-to-back cycles. This working set feeds the later stages. The flush grows to twice the batch.
 
-| Mode | Config | Question | Stages after `profile` |
+| Mode | Studies | Question | Stages after `profile` |
 |---|---|---|---|
-| `direct` | `direct.yaml` | Does the discovered working set evict the target again? | `direct` |
-| `rank` | `rank.yaml` | Which few candidates of the working set share the target's queue and do they keep evicting it without flushes? | `rank`, `rank-replay` |
-| `rank-generalization` | `rank-generalization.yaml` | Does the ranked set predict fresh sources on the target's queue? | `rank`, `rank-generalization` |
-| `class-model` | `class-model.yaml` | Can admission outcomes alone learn the RSS classes and do the learned classes evict this and other target flows? | `class-model`, `class-model-replay`, `class-minimal`, `class-transfer` |
-| `blind` | `blind.yaml` | How often does a random set of a given size evict the target? This is the control for the ranked and learned sets. | `blind` |
+| `direct` | `rate-ceiling.yaml`, `map-organization.yaml` | Does the discovered working set evict the target again? | `direct` |
+| `rank` | `end-to-end.yaml`, `wan.yaml`, `burst-payoff.yaml`, `capacity-scaling.yaml`, `map-organization.yaml` | Which few candidates of the working set share the target's queue and do they keep evicting it without flushes? | `rank`, `rank-replay` |
+| `rank-generalization` | `generalization.yaml` | Does the ranked set predict fresh sources on the target's queue? | `rank`, `rank-generalization` |
+| `class-model` | `generalization.yaml`, `capacity-scaling.yaml`, `queue-count.yaml` | Can admission outcomes alone learn the RSS classes and do the learned classes evict this and other target flows? | `class-model`, `class-model-replay`, `class-minimal`, `class-transfer` |
+| `blind` | `blind-baseline.yaml`, `queue-count.yaml`, `map-organization.yaml` | How often does a random set of a given size evict the target? This is the control for the ranked and learned sets. | `blind` |
 
 `rank` group-tests random subsets of the working set. It first finds the subset size that evicts in about half the trials (`rank.calibration_sizes: auto`), then runs `rank.trials` subsets of that size. A candidate's score is the admission rate with it minus the rate without it. Growing prefixes of the ranking are tested until one evicts reliably (`rank.evaluation_sizes: auto`), redundant candidates are pruned one at a time, which `rank.prune: false` skips for large maps, and the selected set is tested in 30 holdout trials. Ten random sets of the same size are the control. `rank-replay` replays the selected set for `replay.cycles` cycles without flushes, after a normal flush and after a flush that sends one packet per source (`replay.start_states`), with 0 and 2 extra candidates (`replay.extra_keys`). A missed cycle leaves the target blocked, so the replay sends a normal flush instead of waiting for the target's burst to refill.
 
 `rank-generalization` uses that the Toeplitz hash is XOR-linear. It fits which source-port change keeps a tuple in the ranked set's class when its address changes and predicts ports for fresh addresses from `generalization.seeds`. The same addresses with random ports are the control, each count in `generalization.counts` tested `generalization.repeats` times.
 
-`class-model` ranks the working set in two stages and fits affine RSS classes to the evicting candidates: parity masks over the source address and port bits, with the number of class bits learned from the data. Fresh holdout sources validate the model, which also identifies the target's class. The model never recovers the key or a queue number. `class-model-replay` replays fresh sources of the target's class, `class-minimal` finds the shortest such set and replays it like `rank-replay`. `class-transfer` fingerprints the class of the flows in `transfer.target_ports` with `transfer.screen_blocks` screens and replays the matching class for `transfer.cycles` cycles. `class-model.yaml` uses a 10 packets/s, burst 10 limiter.
+`class-model` ranks the working set in two stages and fits affine RSS classes to the evicting candidates: parity masks over the source address and port bits, with the number of class bits learned from the data. Fresh holdout sources validate the model, which also identifies the target's class. The model never recovers the key or a queue number. `class-model-replay` replays fresh sources of the target's class, `class-minimal` finds the shortest such set and replays it like `rank-replay`. `class-transfer` fingerprints the class of the flows in `transfer.target_ports` with `transfer.screen_blocks` screens and replays the matching class for `transfer.cycles` cycles.
 
 `blind` draws a fresh random set for every trial: `blind.trials` blocks, each with one set of every size in `blind.sizes` in shuffled order.
+
+## Studies
+
+Every study shares one operating point and varies one setting from it: a shared-local limiter with 16 entries per CPU, four queues pinned to CPUs 0–3, rate 1 packet/s and burst 10 like the known-key baseline, two packets per candidate and an RSS key derived from the seed (`rss.key: seeded`).
+
+| Config | Question | Arms | Outcome | Runs |
+|---|---|---|---|---|
+| `end-to-end.yaml` | Can an attacker without the key evict the target end to end, how reliably and at what cost? | `rank` with 10 seeds, 1000 replay cycles per start state with 0 and 2 extra candidates | passed seeds, packets and time, selected size, its share on the target's queue and the replay admissions | 10 |
+| `blind-baseline.yaml` | How much does learning save compared to random sources? | random sets of 16 to 128 sources, 100 per size and seed | admission per size next to the learned set size | 3 |
+| `generalization.yaml` | Does the learned knowledge evict the target with sources never probed? | `rank-generalization` with 12 to 18 predicted sources against random ports, `class-model` with replay, minimal set and three transfer flows | predicted against control admissions per count, class bits, minimal size and transfer admissions | 10 |
+| `capacity-scaling.yaml` | Does learning still work at realistic map sizes and which method scales? | `rank` and `class-model` at 16, 64, 256 and 1024 entries per CPU, with profile, flush, budget and replay extras scaled to the capacity | passed seeds, selected or minimal size against the capacity, share on the target's queue, packets and time | 24 |
+| `queue-count.yaml` | How does the queue count change the advantage over random sources? | `class-model` and `blind` with 2, 4 and 8 queues, blind sizes 0.5 to 2 times queues × 16 | learned class bits and minimal size against the blind admission curve | 18 |
+| `wan.yaml` | Does a WAN path cost precision or only time? | `rank` on the LAN and behind a 34 ms round trip with 424 µs jitter, replays with 0 to 4 extra candidates | share on the target's queue, replay admissions per extra count, time | 6 |
+| `rate-ceiling.yaml` | Up to which limiter rate does the oracle work? | `direct` at 1 to 100 packets/s with burst 10 and burst 1 | the rate at which the profile or the replay starts to fail and whether it depends on the burst | 36 |
+| `burst-payoff.yaml` | How much traffic gets past the limiter per eviction and how does it grow with the burst? | `rank` with burst 1, 10 and 100 at 1 packet/s, 1000 replay cycles from a flush with 0 and 2 extra candidates | admitted packets per second and chaff packets per admitted packet against the burst | 9 |
+| `map-organization.yaml` | Does the attacker notice when steering brings nothing or eviction is impossible? | `rank` and `blind` on a 64-entry common LRU, `direct` on a 64-entry hash | ranked set about as large as a blind one with little preference for the target's queue, the hash's profile fails | 9 |
+| `nic-transfer.yaml` | Does the attack carry over to another RSS implementation? | `rank` and `class-model` on the E810-XXV and the BCM57414 | passed seeds, set sizes, class bits and their agreement with the real queues | 6 per NIC |
 
 ## Arms, seeds and repetitions
 

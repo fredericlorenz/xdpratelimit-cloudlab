@@ -1,0 +1,91 @@
+version: 1
+
+# How much traffic gets past the limiter per eviction and how does it grow with the burst?
+controller:
+  remote_repository: /local/repository
+  remote_trial_root: /tmp/xdp-no-key-trials
+  results_directory: results/raw/cloudlab/mlx5/no-key/burst-payoff
+  command_timeout_seconds: 7200
+  require_clean: true
+  require_same_commit: true
+  require_setup_ready: true
+  build: true
+  run_tests: true
+  ssh_options: [-o, BatchMode=yes, -o, ConnectTimeout=10]
+
+defaults:
+  network:
+    victim_experiment_ip: 10.77.0.1
+    attacker_experiment_ip: 10.77.0.2
+    queue_count: 4
+    stop_irqbalance: true
+    disable_rps: true
+    allow_queue_reconfiguration: true
+    expected_nic:
+      driver: mlx5_core
+      model: ConnectX-5
+      link_speed_mbps: 25000
+    irq_affinity:
+      enabled: true
+      name_pattern: "mlx5_comp{queue}@"
+      cpus: [0, 1, 2, 3]
+    blackhole_routes: [10.100.0.0/16, 10.192.0.0/11]
+  rss:
+    input_transform: symmetric-or-xor
+    apply_equal: true
+    key: seeded
+  # The known-key baseline's rate and burst. 16 entries per CPU keep every learning stage short.
+  limiter:
+    rate_pps: 1
+    burst: 10
+    entries_per_lru: 16
+    key: source
+    map_mode: shared-local
+    target_source: 10.77.0.2
+  oracle:
+    interface: auto
+    source_port: 50000
+    destination_port: 1234
+    chaff_port: 1235
+    candidate_network: 10.100.0.0/16
+    flush_network: 10.192.0.0/11
+  workflow:
+    mode: rank
+    seed: 701
+    chaff_packets_per_key: 2
+    max_online_packets: 4000000
+    profile:
+      quiet_ms: 2000
+      max_quiet_ms: 120000
+      rounds: 3
+      max_burst: 128
+      initial_keys: 128
+      max_keys: 1024
+      validation_cycles: 3
+    rank:
+      trials: 500
+      subset_size: 0
+      calibration_sizes: auto
+      calibration_repeats: 12
+      evaluation_sizes: auto
+    replay:
+      cycles: 1000
+      start_states: [flush]
+      extra_keys: [0, 2]
+
+experiments:
+  - name: burst-1
+    overrides:
+      limiter:
+        burst: 1
+    matrix:
+      workflow.seed: [701, 702, 703]
+  - name: burst-10
+    matrix:
+      workflow.seed: [701, 702, 703]
+  - name: burst-100
+    overrides:
+      limiter:
+        burst: 100
+    matrix:
+      workflow.seed: [701, 702, 703]

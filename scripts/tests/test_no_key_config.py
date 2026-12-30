@@ -94,28 +94,13 @@ def load(document):
 
 
 class NoKeyConfigurationTests(unittest.TestCase):
-    def test_cloudlab_direct_class_model_and_blind_plans_are_valid(self):
-        names = (
-            "cloudlab/mlx5/no-key/direct.yaml",
-            "cloudlab/mlx5/no-key/class-model.yaml",
-            "cloudlab/mlx5/no-key/blind.yaml",
-        )
-        for name in names:
-            with self.subTest(name=name):
-                parsed = load_no_key_runs(CONFIG_ROOT / name)[0]["settings"]
-                self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
-                self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
-
-    def test_cloudlab_rank_workflows_are_valid(self):
-        names = (
-            "cloudlab/mlx5/no-key/rank.yaml",
-            "cloudlab/mlx5/no-key/rank-generalization.yaml",
-        )
-        for name in names:
-            with self.subTest(name=name):
-                parsed = load_no_key_runs(CONFIG_ROOT / name)[0]["settings"]
-                self.assertEqual("shared-local", parsed["limiter"]["map_mode"])
-                self.assertEqual(16, parsed["limiter"]["entries_per_lru"])
+    def test_cloudlab_configs_are_valid_for_their_nic(self):
+        models = {"mlx5": "ConnectX-5", "intel-e810": "E810-XXV", "broadcom-bcm57414": "BCM57414"}
+        for path in sorted(CONFIG_ROOT.glob("cloudlab/*/no-key/*.yaml")):
+            with self.subTest(config=path.relative_to(CONFIG_ROOT).as_posix()):
+                for run in load_no_key_runs(path):
+                    network = run["settings"]["network"]
+                    self.assertEqual(models[path.parts[-3]], network["expected_nic"]["model"])
 
     def test_valid_local_lru_uses_per_partition_capacity(self):
         parsed = load(configuration())
