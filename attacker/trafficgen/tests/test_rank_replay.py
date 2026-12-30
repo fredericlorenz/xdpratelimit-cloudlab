@@ -48,20 +48,20 @@ class RankReplayTests(unittest.TestCase):
         self.assertEqual([pool[1], pool[3]], sets[0])
         self.assertEqual([pool[1], pool[3], pool[0], pool[4]], sets[2])
 
-    def test_replay_records_misses_and_continues_from_each_start_state(self):
-        oracle = ReplayOracle([True, False, True, True, True, True])
+    def test_replay_records_misses_and_restarts_with_a_normal_flush_after_one(self):
+        oracle = ReplayOracle([True, True, True, True, False, True])
         flows = [ChaffTuple("10.100.0.1", 20000, 1235)]
         result = {"runs": []}
 
         run_replays(oracle, {0: flows}, ["flush", "single-packet-flush"], 3, result)
 
         first, second = result["runs"]
-        self.assertEqual([None, 1], oracle.flushes)
-        self.assertEqual([True, False, True], oracle.anchors[:3])
-        self.assertEqual(2, first["admitted"])
-        self.assertEqual([2], first["missed_cycles"])
+        self.assertEqual([None, 1, None], oracle.flushes)
+        self.assertEqual([True, False, False, True, False, True], oracle.anchors)
+        self.assertEqual(3, first["admitted"])
         self.assertEqual(2, first["chaff_packets_per_cycle"])
-        self.assertEqual(3, second["admitted"])
+        self.assertEqual(2, second["admitted"])
+        self.assertEqual([2], second["missed_cycles"])
         self.assertEqual("complete", result["status"])
 
 

@@ -129,15 +129,19 @@ def source_prefix(sequence, sources):
 
 
 def replay_cycles(oracle, sequence, result, measure_timing=False, prepare=None, stop_on_miss=True):
-    """Replay without flushes between cycles.
+    """Replay without flushes between admitted cycles.
 
-    A run without stop_on_miss records missed cycles and is complete once every cycle ran.
+    A run without stop_on_miss records missed cycles and is complete once every cycle ran. A
+    normal flush after each miss evicts the target's blocked entry, so the next cycle starts at
+    once instead of after a full refill.
     """
     (prepare or oracle.flush)()
     first_admitted = None
     phase = 1
 
-    for _cycle in range(result["requested_cycles"]):
+    for cycle in range(result["requested_cycles"]):
+        if cycle and first_admitted is None:
+            oracle.flush()
         started, phase = oracle.target_blocked(1, phase, first_admitted)
         chaff_started = time.monotonic_ns()
         oracle.send_chaff(sequence)

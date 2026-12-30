@@ -175,54 +175,71 @@ class NetworkOracle:
         if self.settings.settle_ms:
             time.sleep(self.settings.settle_ms / 1000)
 
-    def target_probe(self, trial_id, phase, timeout_ms):
-        self.ensure_budget(1)
-        payload = MAGIC + struct.pack(
-            "!III", self.sequence & 0xFFFFFFFF, trial_id & 0xFFFFFFFF, phase & 0xFFFFFFFF
-        )
-        self.sequence += 1
-        started = time.monotonic_ns()
-        self.probe.send(payload)
-        self.sent_packets += 1
-        deadline = time.monotonic() + timeout_ms / 1000
+    def probe_batch(self, trial_id, phase, count, expected, timeout_ms, grace_ms):
+        self.ensure_budget(count)
+        payloads = set()
+        started = None
+        for offset in range(count):
+            payload = MAGIC + struct.pack(
+                "!III",
+                self.sequence & 0xFFFFFFFF,
+                trial_id & 0xFFFFFFFF,
+                (phase + offset) & 0xFFFFFFFF,
+            )
+            self.sequence += 1
+            payloads.add(payload)
+            if started is None:
+                started = time.monotonic_ns()
+            self.probe.send(payload)
+            self.sent_packets += 1
+        sent = time.monotonic()
 
-        while True:
-            remaining = deadline - time.monotonic()
+        echoed = 0
+        while payloads:
+            wait_ms = timeout_ms if echoed >= expected else max(timeout_ms, grace_ms)
+            remaining = sent + wait_ms / 1000 - time.monotonic()
             if remaining <= 0:
-                return False, started
+                break
             self.probe.settimeout(remaining)
             try:
                 received = self.probe.recv(2048)
             except socket.timeout:
-                return False, started
-            if received == payload:
-                return True, started
+                break
+            if received in payloads:
+                payloads.remove(received)
+                echoed += 1
+        return echoed, started
+
+    def target_probe(self, trial_id, phase, timeout_ms):
+        echoed, started = self.probe_batch(trial_id, phase, 1, 0, timeout_ms, timeout_ms)
+        return echoed == 1, started
 
     def target_blocked(self, trial_id, phase, first_admitted=None):
-        """Exhaust the target's burst and confirm a blocked probe."""
-        if first_admitted is None:
-            anchor, started = self.target_probe(trial_id, phase, self.settings.anchor_timeout_ms)
-            phase += 1
-            if not anchor:
-                time.sleep(self.settings.recovery_wait_ms / 1000)
-                anchor, started = self.target_probe(
-                    trial_id, phase, self.settings.anchor_timeout_ms
-                )
-                phase += 1
-            if not anchor:
+        count = self.settings.burst_packets + (first_admitted is None)
+
+        def exhaust(phase):
+            echoed, started = self.probe_batch(
+                trial_id,
+                phase,
+                count,
+                count - 1,
+                self.settings.timeout_ms,
+                self.settings.anchor_timeout_ms,
+            )
+            return echoed, started, phase + count
+
+        echoed, started, phase = exhaust(phase)
+        if first_admitted is None and echoed == 0:
+            time.sleep(self.settings.recovery_wait_ms / 1000)
+            echoed, started, phase = exhaust(phase)
+            if echoed == 0:
                 raise OracleError("target anchor did not receive an echo")
-        else:
+        if first_admitted is not None:
             started = first_admitted
 
-        for _ in range(self.settings.burst_packets - 1):
-            admitted, _ = self.target_probe(trial_id, phase, self.settings.anchor_timeout_ms)
-            phase += 1
-            if not admitted:
-                raise IncompleteTrialError("target burst ended before the calibrated count")
-
-        baseline, _ = self.target_probe(trial_id, phase, self.settings.timeout_ms)
-        phase += 1
-        if baseline:
+        if echoed < count - 1:
+            raise IncompleteTrialError("target burst ended before the calibrated count")
+        if echoed == count:
             raise OracleError("target allowance recovered before chaff; recalibrate burst or rate")
         return started, phase
 

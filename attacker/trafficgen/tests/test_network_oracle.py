@@ -1,12 +1,14 @@
 """Offline tests for raw packet construction and target-state handling."""
 
 import ipaddress
+import socket
 import struct
 import types
 import unittest
 
 from no_key_attack.network_oracle import (
     ChaffTuple,
+    IncompleteTrialError,
     NetworkOracle,
     OracleError,
     candidates,
@@ -55,34 +57,64 @@ class TargetStateTests(unittest.TestCase):
         with self.assertRaisesRegex(OracleError, "budget exhausted"):
             oracle.ensure_budget(2)
 
-    def test_target_blocked_consumes_burst_and_reuses_first_admission(self):
+    def test_target_blocked_sends_one_probe_more_than_the_remaining_burst(self):
         class Fake:
             settings = types.SimpleNamespace(
-                anchor_timeout_ms=20,
-                timeout_ms=5,
-                recovery_wait_ms=1050,
-                burst_packets=3,
+                anchor_timeout_ms=20, timeout_ms=5, recovery_wait_ms=0, burst_packets=3
             )
 
+            def __init__(self, *echoes):
+                self.echoes = list(echoes)
+                self.batches = []
+
+            def probe_batch(self, trial_id, phase, count, expected, timeout_ms, grace_ms):
+                self.batches.append((phase, count, expected))
+                return self.echoes.pop(0), phase * 1_000_000
+
+        fresh = Fake(3)
+        self.assertEqual((1_000_000, 5), NetworkOracle.target_blocked(fresh, 1, 1))
+        self.assertEqual([(1, 4, 3)], fresh.batches)
+
+        chained = Fake(2)
+        started, phase = NetworkOracle.target_blocked(chained, 1, 10, first_admitted=9_000_000)
+        self.assertEqual((9_000_000, 13, [(10, 3, 2)]), (started, phase, chained.batches))
+
+        retried = Fake(0, 3)
+        self.assertEqual((5_000_000, 9), NetworkOracle.target_blocked(retried, 1, 1))
+
+        with self.assertRaises(IncompleteTrialError):
+            NetworkOracle.target_blocked(Fake(2), 1, 1)
+        with self.assertRaisesRegex(OracleError, "recovered before chaff"):
+            NetworkOracle.target_blocked(Fake(4), 1, 1)
+        with self.assertRaisesRegex(OracleError, "anchor did not receive"):
+            NetworkOracle.target_blocked(Fake(0, 0), 1, 1)
+
+    def test_probe_batch_counts_only_its_own_echoes(self):
+        class Socket:
             def __init__(self):
-                self.phases = []
+                self.replies = [b"stale"]
 
-            def target_probe(self, trial_id, phase, timeout_ms):
-                self.phases.append(phase)
-                return len(self.phases) != 4, phase * 1_000_000
+            def send(self, payload):
+                self.replies.append(payload)
 
-        fake = Fake()
-        started, phase = NetworkOracle.target_blocked(fake, 1, 1)
-        self.assertEqual((started, phase, fake.phases), (1_000_000, 5, [1, 2, 3, 4]))
+            def settimeout(self, _seconds):
+                pass
 
-        class Reused(Fake):
-            def target_probe(self, trial_id, phase, timeout_ms):
-                self.phases.append(phase)
-                return len(self.phases) != 3, phase * 1_000_000
+            def recv(self, _size):
+                if len(self.replies) > 1:
+                    return self.replies.pop(0)
+                raise socket.timeout
 
-        reused = Reused()
-        started, phase = NetworkOracle.target_blocked(reused, 1, 10, first_admitted=9_000_000)
-        self.assertEqual((started, phase, reused.phases), (9_000_000, 13, [10, 11, 12]))
+        oracle = object.__new__(NetworkOracle)
+        oracle.settings = types.SimpleNamespace(max_online_packets=10)
+        oracle.sent_packets = 0
+        oracle.sequence = 1
+        oracle.probe = Socket()
+
+        echoed, started = oracle.probe_batch(1, 1, 4, 3, 5, 20)
+
+        self.assertEqual((3, 4, 5), (echoed, oracle.sent_packets, oracle.sequence))
+        self.assertIsInstance(started, int)
 
     def test_flush_wraps_around_the_source_pool(self):
         oracle = object.__new__(NetworkOracle)

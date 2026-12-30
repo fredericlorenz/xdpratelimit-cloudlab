@@ -15,13 +15,13 @@ The attacker knows its own flow (`limiter.target_source`, `oracle.source_port` a
 
 ## The admission oracle
 
-Every measurement is one oracle trial. The attacker flushes the LRU with fresh sources from the flush network, spends the target's allowance until a probe is dropped, sends the chaff under test and probes once more before the deadline. A reply before the target's next token means the chaff evicted the target's entry, which the limiter then recreated with a full bucket. Without eviction the probe is dropped. The blackhole routes on the victim must cover both spoofed networks, so the victim drops its replies to spoofed sources instead of sending them out through its default route.
+Every measurement is one oracle trial. The attacker flushes the LRU with fresh sources from the flush network, sends one probe more than the target's burst back to back, checks that all but one reply, sends the chaff under test and probes once more before the deadline. A reply before the target's next token means the chaff evicted the target's entry, which the limiter then recreated with a full bucket. Without eviction the probe is dropped. The blackhole routes on the victim must cover both spoofed networks, so the victim drops its replies to spoofed sources instead of sending them out through its default route.
 
 ## Stages
 
 Every workflow starts with `profile`:
 - It times the round trip with three probes after quiet periods and counts a missing reply as a drop after twice the longest one.
-- It measures the burst and the recovery time per token over `profile.rounds` rounds. The deadline is 60% of the shortest recovery and a control without chaff must stay blocked at the deadline.
+- It counts the replies to `profile.max_burst` + 1 back-to-back probes as the burst and times the next admitted probe from their first send as the recovery per token, over `profile.rounds` rounds. The deadline is 60% of the shortest recovery and a control without chaff must stay blocked at the deadline.
 - It doubles a batch of fresh candidates from `profile.initial_keys` up to `profile.max_keys` until one batch evicts the target and keeps evicting it in `profile.validation_cycles` back-to-back cycles. This working set feeds the later stages. The flush grows to twice the batch.
 
 | Mode | Config | Question | Stages after `profile` |
@@ -32,7 +32,7 @@ Every workflow starts with `profile`:
 | `class-model` | `class-model.yaml` | Can admission outcomes alone learn the RSS classes and do the learned classes evict this and other target flows? | `class-model`, `class-model-replay`, `class-minimal`, `class-transfer` |
 | `blind` | `blind.yaml` | How often does a random set of a given size evict the target? This is the control for the ranked and learned sets. | `blind` |
 
-`rank` group-tests random subsets of the working set. It first finds the subset size that evicts in about half the trials (`rank.calibration_sizes: auto`), then runs `rank.trials` subsets of that size. A candidate's score is the admission rate with it minus the rate without it. Growing prefixes of the ranking are tested until one evicts reliably (`rank.evaluation_sizes: auto`), redundant candidates are pruned and the selected set is tested in 30 holdout trials. Ten random sets of the same size are the control. `rank-replay` replays the selected set for `replay.cycles` cycles without flushes, after a normal flush and after a flush that sends one packet per source (`replay.start_states`), with 0 and 2 extra candidates (`replay.extra_keys`).
+`rank` group-tests random subsets of the working set. It first finds the subset size that evicts in about half the trials (`rank.calibration_sizes: auto`), then runs `rank.trials` subsets of that size. A candidate's score is the admission rate with it minus the rate without it. Growing prefixes of the ranking are tested until one evicts reliably (`rank.evaluation_sizes: auto`), redundant candidates are pruned and the selected set is tested in 30 holdout trials. Ten random sets of the same size are the control. `rank-replay` replays the selected set for `replay.cycles` cycles without flushes, after a normal flush and after a flush that sends one packet per source (`replay.start_states`), with 0 and 2 extra candidates (`replay.extra_keys`). A missed cycle leaves the target blocked, so the replay sends a normal flush instead of waiting for the target's burst to refill.
 
 `rank-generalization` uses that the Toeplitz hash is XOR-linear. It fits which source-port change keeps a tuple in the ranked set's class when its address changes and predicts ports for fresh addresses from `generalization.seeds`. The same addresses with random ports are the control, each count in `generalization.counts` tested `generalization.repeats` times.
 

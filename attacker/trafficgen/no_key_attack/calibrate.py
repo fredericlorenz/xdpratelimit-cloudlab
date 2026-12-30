@@ -55,14 +55,9 @@ def measure_round_trip(oracle, quiet_ms, max_round_trip_ms):
 
 
 def measure_round(oracle, trial_id, max_burst, max_recovery_ms, poll_ms, probe_timeout_ms):
-    admitted = 0
-    last_admitted = None
-    for phase in range(1, max_burst + 2):
-        passed, started = oracle.target_probe(trial_id, phase, probe_timeout_ms)
-        if not passed:
-            break
-        admitted += 1
-        last_admitted = started
+    admitted, burst_sent = oracle.probe_batch(
+        trial_id, 1, max_burst + 1, 0, probe_timeout_ms, probe_timeout_ms
+    )
     if admitted == 0:
         raise OracleError("owned target did not reply after the quiet period")
     if admitted > max_burst:
@@ -77,8 +72,8 @@ def measure_round(oracle, trial_id, max_burst, max_recovery_ms, poll_ms, probe_t
         if passed:
             return {
                 "burst_packets": admitted,
-                "recovery_ms": round((started - last_admitted) / 1_000_000, 3),
-                "last_admitted_ns": last_admitted,
+                "recovery_ms": round((started - burst_sent) / 1_000_000, 3),
+                "burst_sent_ns": burst_sent,
                 "next_admitted_ns": started,
             }
     raise OracleError("no recovery observed before --max-recovery-ms")
