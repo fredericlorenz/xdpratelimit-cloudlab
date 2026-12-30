@@ -127,8 +127,10 @@ class NoKeyTrialSetupTests(unittest.TestCase):
         self.assertNotIn("--class-bits", learning)
 
         config["workflow"]["class_bits"] = 2
+        config["workflow"]["class_first_checkpoints"] = [200, 600, 1000]
         learning = command_for_stage(config, "/tmp/trial", "class-model")
         self.assertEqual(2, learning[learning.index("--class-bits") + 1])
+        self.assertEqual("200,600,1000", learning[learning.index("--first-checkpoints") + 1])
 
     def test_rank_generalization_command_contains_counts_and_seeds(self):
         command = command_for_stage(

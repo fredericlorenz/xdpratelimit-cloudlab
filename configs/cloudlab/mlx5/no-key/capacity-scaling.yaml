@@ -236,6 +236,7 @@ experiments:
         class_model:
           replay_cycles: 100
           bits: 2
+          first_checkpoints: [200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000]
         minimal:
           cycles: 200
           start_states: [flush]

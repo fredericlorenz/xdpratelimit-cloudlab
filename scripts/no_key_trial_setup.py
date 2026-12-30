@@ -221,6 +221,9 @@ def class_model_command(config, remote_directory):
     ]
     if "class_bits" in workflow:
         command.extend(("--class-bits", workflow["class_bits"]))
+    if "class_first_checkpoints" in workflow:
+        points = ",".join(map(str, workflow["class_first_checkpoints"]))
+        command.extend(("--first-checkpoints", points))
 
     return command
 
