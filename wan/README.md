@@ -126,12 +126,15 @@ Overview of the recorded runs to a Hetzner server in Germany. The estimate uses 
 | --- | --- | --- | --- | --- | --- |
 | Finland data center, Linux (3 runs) | waited | 70,612 | 57 µs | 0.88 / 0.94 | 49 s |
 | Finland data center, Linux | pipelined | 120,000 | 2 µs | 1.00 / 1.00 | 10 s |
+| Stockholm fibre, wired Linux | waited | 18,709 | 45 µs | 0.81 / 0.94 | 62 s |
+| Stockholm fibre, wired Linux | pipelined | 120,000 | 0.3 µs | 1.00 / 1.00 | 10 s |
 | Home, Linux laptop on Wi-Fi | waited | 17,387 | 255 µs | 0.50 / 0.62 | 64 s |
 | Munich DSL, wired Mac | waited | 36,095 | 927 µs | 0.31 / 0.31 | 32 s |
 | Munich DSL, wired Mac | pipelined | 119,985 | 16 µs | 0.31 / 0.75 | 10 s |
 
 - The robust SD only describes the core of the noise. On the Munich path, 37% of the pipelined trials are more than 500 µs off, which limits the precision.
 - The Munich path spread the 150 µs burst to about 1.5 ms at the server. The estimate does not model this.
+- The Stockholm path compressed the burst to 31–64 µs and moved the two probes as one block. The loaded probe arrived after all chaff in the waited run and before all chaff in the pipelined run, so the pipelined row does not hold on this path.
 
 ## Limitations
 
