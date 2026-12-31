@@ -1,8 +1,8 @@
 version: 1
 
 # Does ranking still find evicting candidates behind a 34 ms round trip with jitter?
-# The attacker's egress adds 17 ms and its ingress 17 ms with 424 us of jitter,
-# the combined width of 300 us in each direction. Only the replies are jittered, so
+# The attacker's egress adds 17 ms and its ingress 17 ms with 85 us of jitter,
+# the combined width of 60 us in each direction. Only the replies are jittered, so
 # the forward path keeps each burst in order, as real paths delay back-to-back
 # packets mostly alike. Every run measures its pool of 128 candidates in four
 # sequential passes. After eight runs the controller ranks the pool and replays the
@@ -104,7 +104,7 @@ experiments:
             jitter_us: 0
           attacker_ingress:
             delay_ms: 17
-            jitter_us: 424
+            jitter_us: 85
       timing:
         seed: 805
         passes: 4
@@ -127,7 +127,7 @@ experiments:
             jitter_us: 0
           attacker_ingress:
             delay_ms: 17
-            jitter_us: 424
+            jitter_us: 85
       replay:
         ranking_from: pool-805
         selection: ranked
@@ -148,7 +148,7 @@ experiments:
             jitter_us: 0
           attacker_ingress:
             delay_ms: 17
-            jitter_us: 424
+            jitter_us: 85
       timing:
         seed: 806
         passes: 4
@@ -171,7 +171,7 @@ experiments:
             jitter_us: 0
           attacker_ingress:
             delay_ms: 17
-            jitter_us: 424
+            jitter_us: 85
       replay:
         ranking_from: pool-806
         selection: ranked
@@ -192,7 +192,7 @@ experiments:
             jitter_us: 0
           attacker_ingress:
             delay_ms: 17
-            jitter_us: 424
+            jitter_us: 85
       timing:
         seed: 807
         passes: 4
@@ -215,7 +215,7 @@ experiments:
             jitter_us: 0
           attacker_ingress:
             delay_ms: 17
-            jitter_us: 424
+            jitter_us: 85
       replay:
         ranking_from: pool-807
         selection: ranked

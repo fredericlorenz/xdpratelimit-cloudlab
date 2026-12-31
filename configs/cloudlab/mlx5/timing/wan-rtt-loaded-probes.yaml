@@ -1,7 +1,7 @@
 version: 1
 
 # Do more loaded probes per trial recover the shift that return jitter hides? The
-# path is that of the WAN ranking runs: 17 ms each way with 424 us of jitter on the
+# path is that of the WAN ranking runs: 17 ms each way with 85 us of jitter on the
 # replies only. netem delays every reply independently, so the mean of three loaded
 # probes should vary less than a single one. Every run measures its pool in four
 # sequential passes. The probe counts alternate run by run.
@@ -99,7 +99,7 @@ experiments:
             jitter_us: 0
           attacker_ingress:
             delay_ms: 17
-            jitter_us: 424
+            jitter_us: 85
       timing:
         passes: 4
         loaded_probes: 1
