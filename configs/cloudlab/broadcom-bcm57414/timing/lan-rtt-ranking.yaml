@@ -108,6 +108,9 @@ experiments:
       replay:
         ranking_from: pool-805
         selection: ranked
+        # A deep idle state can make same-queue probes faster, so the ranking takes the side
+        # where the expected minority of same-queue candidates lies
+        direction: auto
         random_seed: 1
         selected_count: 64
         prefix_sizes: [16, 24, 32, 48, 64]
@@ -134,6 +137,7 @@ experiments:
       replay:
         ranking_from: pool-806
         selection: ranked
+        direction: auto
         random_seed: 1
         selected_count: 64
         prefix_sizes: [16, 24, 32, 48, 64]
@@ -160,6 +164,7 @@ experiments:
       replay:
         ranking_from: pool-807
         selection: ranked
+        direction: auto
         random_seed: 1
         selected_count: 64
         prefix_sizes: [16, 24, 32, 48, 64]

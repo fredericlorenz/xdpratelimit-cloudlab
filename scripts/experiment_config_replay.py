@@ -9,6 +9,7 @@ SELECTIONS = {"ranked", "random"}
 REPLAY_EXPECTATIONS = {"reset", "either"}
 RANKING_AGGREGATES = {"median", "mean", "trimmed"}
 RANKING_RTT_SOURCES = {"user", "kernel"}
+RANKING_DIRECTIONS = {"slower", "faster", "auto"}
 # The oracle gives up on a cycle after 900 ms, before the target's next token at 1 pps
 REPLAY_LIMITER_RATE_PPS = 1
 
@@ -24,6 +25,7 @@ REPLAY_DEFAULTS = {
     "minimum_repeats": 5,
     "rtt_source": "kernel",
     "aggregate": "mean",
+    "direction": "slower",
     "chaff_port": 1235,
     "flush_network": "10.192.0.0/11",
     "flush_keys": 512,
@@ -52,6 +54,8 @@ def validate_replay(trial, rtt_bound_ms):
         fail(f"replay.rtt_source must be one of {sorted(RANKING_RTT_SOURCES)}")
     if replay["aggregate"] not in RANKING_AGGREGATES:
         fail(f"replay.aggregate must be one of {sorted(RANKING_AGGREGATES)}")
+    if replay["direction"] not in RANKING_DIRECTIONS:
+        fail(f"replay.direction must be one of {sorted(RANKING_DIRECTIONS)}")
 
     for key, minimum, maximum in (
         ("random_seed", 0, 2**32 - 1),

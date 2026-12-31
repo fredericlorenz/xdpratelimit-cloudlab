@@ -31,11 +31,16 @@ def build_schedule(controller, settings, ranking_runs, work_dir):
         replay["rtt_source"],
         "--aggregate",
         replay["aggregate"],
+        "--direction",
+        replay["direction"],
         "--output",
         str(work_dir / "ranking.json"),
         "--schedule-output",
         str(work_dir / "replay-schedule.json"),
     ]
+    # auto takes the side where the expected same-queue minority, one in queue_count, lies
+    if replay["direction"] == "auto":
+        command += ["--queue-count", str(settings["network"]["queue_count"])]
     if replay["selection"] == "random":
         command += ["--random-seed", str(replay["random_seed"])]
 

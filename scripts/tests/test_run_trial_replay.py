@@ -11,7 +11,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_trial
-from run_trial_replay import NO_RESET, verify_replay
+from experiment_config_replay import REPLAY_DEFAULTS
+from run_trial_replay import NO_RESET, build_schedule, verify_replay
 from test_run_trial import defaults
 
 
@@ -111,6 +112,24 @@ class ReplayTrialTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("no passed ranking runs", manifest["error"])
         routes.assert_not_called()
+
+    def test_auto_direction_gives_the_ranker_the_queue_count(self):
+        settings = replay_settings()
+        settings["replay"] = REPLAY_DEFAULTS | settings["replay"] | {"direction": "auto"}
+        settings["network"]["queue_count"] = 4
+        commands = []
+        controller = SimpleNamespace(
+            local=lambda command, *_args, **_kwargs: (
+                commands.append(command) or SimpleNamespace(returncode=0)
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            build_schedule(controller, settings, [Path(directory)], Path(directory))
+
+        command = " ".join(commands[0])
+        self.assertIn("--direction auto", command)
+        self.assertIn("--queue-count 4", command)
 
 
 if __name__ == "__main__":
